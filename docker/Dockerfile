@@ -1,16 +1,16 @@
 # syntax=docker/dockerfile:1
 # Reusable agent tool runtime. Build with: docker build -f docker/Dockerfile -t ai-dev-workflow docker
-FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 
 ARG UV_VERSION=0.13.10
-ARG SERENA_REVISION=23c06ff715409b2e9dc9be7ca26b7b2fbf356b7c
+ARG SERENA_REVISION=46f5dca7a0847be965bee988b4efa3ca14cedb3b
 ARG SUPERPOWERS_REVISION=22f0b463e7a5e579904dd6211a520321035526f7
-ARG AZURE_CLI_VERSION=2.93.0-1~bookworm
+ARG AZURE_CLI_VERSION=2.94.0-1~bookworm
 ARG AZURE_DEVOPS_EXTENSION_VERSION=1.0.12
 ARG TEA_VERSION=0.16.0
 ARG DOCKER_CLI_VERSION=5:29.10.1-1~debian.12~bookworm
 ARG DOCKER_BUILDX_VERSION=0.39.1-1~debian.12~bookworm
-ARG DOCKER_COMPOSE_VERSION=5.8.0-1~debian.12~bookworm
+ARG DOCKER_COMPOSE_VERSION=5.8.1-1~debian.12~bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     APP_USER=dev \
