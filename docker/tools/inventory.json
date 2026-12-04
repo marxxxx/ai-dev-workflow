@@ -67,7 +67,13 @@
     "npmFollowDependency": {
       "playwright": "@playwright/mcp"
     },
-    "dotnetChannel": "10.0"
+    "dotnetChannel": "10.0",
+    "coreRefreshIntervalDays": 7,
+    "auditMinSeverity": "high"
+  },
+  "coreRefresh": {
+    "date": "2026-12-01",
+    "openAdvisories": []
   },
   "reproducibility": "Node packages are locked by integrity and source tools use immutable revisions. Debian and vendor apt repositories remain mutable, so builds are version-pinned but are not claimed to be byte-identical."
 }

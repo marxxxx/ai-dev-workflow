@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import {
   applyChanges, findDrift, latestDebianVersion, latestVersion, lockfileCommand, lockfileStale, renderDerivedFiles,
   imageInventory, resolveUpdates, selectChanges, syncDerivedFiles,
+  EXIT_REFRESH_DUE, pinGroup, npmAuditAdvisories, nodeSecurityAdvisories, coreRefreshStatus, outdatedReport,
+  parseUpdateArgs, runOutdated, runUpdate,
 } from '../tools/inventory.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
@@ -254,10 +256,13 @@ function sampleInventory() {
       cli: '1.7.0',
       skills: { 'show-me': { repository: 'humanlayer/skills', path: 'plugins/show-me/skills/show-me', revision: 'd'.repeat(40) } },
     },
+    coreRefresh: { date: '2026-12-01', openAdvisories: [] },
     updatePolicy: {
       npmMajorHolds: { '@azure-devops/mcp': 2, 'typescript-serena': 5 },
       npmFollowDependency: { playwright: '@playwright/mcp' },
       dotnetChannel: '10.0',
+      coreRefreshIntervalDays: 7,
+      auditMinSeverity: 'high',
     },
   };
 }
@@ -312,6 +317,8 @@ function fakeSources() {
       assert.equal(channel, '10.0');
       return '10.0.402';
     },
+    nodeReleases: async () => [],
+    npmAudit: async () => ({ vulnerabilities: {} }),
   };
 }
 
@@ -354,4 +361,155 @@ test('applies selected changes and keeps followers with their target', async () 
   assert.deepEqual(changes.find(change => change.name === 'acpx').path, ['e2eNpmPackages', 'acpx']);
   assert.deepEqual(changes.find(change => change.name === '@anthropic-ai/claude-code').path, ['harnessNpmPackages', '@anthropic-ai/claude-code']);
   assert.throws(() => selectChanges(changes, ['no-such-tool']), /no-such-tool/);
+});
+
+const today = new Date('2026-12-10T12:00:00Z');
+const auditJson = () => ({
+  vulnerabilities: {
+    x: { name: 'x', via: [
+      { source: 1, name: 'x', title: 't', severity: 'high', url: 'https://github.com/advisories/GHSA-aaaa' },
+      { source: 2, name: 'x', title: 'u', severity: 'moderate', url: 'https://github.com/advisories/GHSA-bbbb' },
+      'y',
+    ] },
+    y: { name: 'y', via: [{ source: 3, name: 'y', title: 'v', severity: 'critical' }] },
+  },
+});
+const withRefresh = (date, openAdvisories = []) => ({ ...sampleInventory(), coreRefresh: date && { date, openAdvisories } });
+
+test('groups changes into harness, core and outside the image', async () => {
+  const changes = await resolveUpdates(sampleInventory(), fakeSources());
+  const group = Object.fromEntries(changes.map(change => [change.name, pinGroup(change)]));
+  assert.equal(group['@anthropic-ai/claude-code'], 'harness');
+  for (const name of ['baseImage', 'dindImage', '@playwright/mcp', 'uv', 'serena', 'dotnetSdk']) assert.equal(group[name], 'core', name);
+  for (const name of ['acpx', 'skills', 'show-me']) assert.equal(group[name], 'other', name);
+});
+
+test('the core refresh is due after the interval', () => {
+  const status = date => coreRefreshStatus({ inventory: withRefresh(date), today, advisories: [] });
+  const due = status('2026-12-03');
+  assert.equal(due.due, true);
+  assert.match(due.reasons[0], /^interval: last refresh 2026-12-03, 7 days ago \(interval 7 days\)$/);
+  assert.equal(status('2026-12-04').due, false);
+  const never = status(undefined);
+  assert.equal(never.due, true);
+  assert.deepEqual(never.reasons, ['never refreshed']);
+});
+
+test('a high npm advisory makes the core refresh due, a moderate one does not', () => {
+  const advisories = npmAuditAdvisories(auditJson(), 'high');
+  assert.deepEqual(advisories.map(a => [a.id, a.source, a.package, a.severity]),
+    [['GHSA-aaaa', 'npm', 'x', 'high'], ['npm-3', 'npm', 'y', 'critical']]);
+  assert.deepEqual(npmAuditAdvisories(auditJson(), 'moderate').map(a => a.id), ['GHSA-aaaa', 'GHSA-bbbb', 'npm-3']);
+  const status = coreRefreshStatus({ inventory: withRefresh('2026-12-09'), today, advisories });
+  assert.equal(status.due, true);
+  assert.ok(status.reasons.includes('advisory: GHSA-aaaa x (high)'), status.reasons.join('|'));
+});
+
+test('an advisory still open after the last refresh does not make it due', async () => {
+  const advisories = npmAuditAdvisories(auditJson(), 'high').slice(0, 1);
+  const inventory = withRefresh('2026-12-09', ['GHSA-aaaa']);
+  assert.equal(coreRefreshStatus({ inventory, today, advisories }).due, false);
+  const report = outdatedReport({ inventory, changes: [], advisories, today });
+  assert.equal(report.advisories[0].open, true);
+});
+
+test('a node security release counts only once the base image carries it', () => {
+  const releases = [{ version: 'v24.24.0', security: true }, { version: 'v24.23.1', security: false }, { version: 'v25.1.0', security: true },
+    { version: 'v24.23.0', security: true }];
+  assert.deepEqual(nodeSecurityAdvisories(releases, '24.23.0', '24.23.0'), []);
+  assert.deepEqual(nodeSecurityAdvisories(releases, '24.23.0', '24.24.0'), [{
+    source: 'node', package: 'node', severity: 'security-release', id: 'node-v24.24.0',
+    title: 'Node.js 24.24.0 security release', url: 'https://nodejs.org/en/blog/release/v24.24.0',
+  }]);
+});
+
+test('outdated --json exits 3 when the core refresh is due and 0 otherwise', async () => {
+  const due = await runOutdated({ inventory: sampleInventory(), sources: fakeSources(), today, json: true });
+  assert.equal(due.code, EXIT_REFRESH_DUE);
+  assert.equal(JSON.parse(due.output).coreRefresh.due, true);
+  const current = await runOutdated({ inventory: withRefresh('2026-12-09'), sources: fakeSources(), today, json: true });
+  assert.equal(current.code, 0);
+  assert.equal(JSON.parse(current.output).coreRefresh.due, false);
+  const human = await runOutdated({ inventory: sampleInventory(), sources: fakeSources(), today, json: false });
+  assert.equal(human.code, 0);
+  assert.match(human.output, /Harness updates:[\s\S]*Core updates:[\s\S]*Outside the image:[\s\S]*Core refresh: due \(interval: last refresh 2026-12-01/);
+});
+
+// Stands in for the Docker-based lockfile generation: a lockfile that matches the manifest next to it.
+function stubLockfile() {
+  return (inventory, dir) => {
+    const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const packages = { '': { dependencies: manifest.dependencies } };
+    for (const [name, spec] of Object.entries(manifest.dependencies)) {
+      const version = spec.replace(/^npm:.*@/, '');
+      packages[`node_modules/${name}`] = { version, ...(name === '@playwright/mcp' ? { dependencies: { playwright: inventory.npmPackages.playwright } } : {}) };
+    }
+    writeFileSync(path.join(dir, 'package-lock.json'), `${JSON.stringify({ lockfileVersion: 3, packages })}\n`);
+  };
+}
+
+function updateSources() {
+  const sources = fakeSources();
+  const fallback = sources.npmPackument;
+  sources.npmPackument = async name => {
+    try { return await fallback(name); } catch { return { 'dist-tags': { latest: '99.0.0' }, versions: { '99.0.0': {} } }; }
+  };
+  sources.npmAudit = async () => auditJson();
+  return sources;
+}
+
+const readInventoryFile = root => JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
+
+test('update --core records the refresh date and the advisories it could not fix', async t => {
+  const root = fixture(t);
+  const before = readInventoryFile(root);
+  const code = await runUpdate({ dir: root, args: ['--core'], sources: updateSources(), today, generateLockfile: stubLockfile() });
+  assert.equal(code, 0);
+  const after = readInventoryFile(root);
+  assert.deepEqual(after.coreRefresh, { date: '2026-12-10', openAdvisories: ['GHSA-aaaa', 'npm-3'] });
+  assert.deepEqual(after.harnessNpmPackages, before.harnessNpmPackages);
+  assert.notEqual(after.systemTools.uv, before.systemTools.uv);
+  assert.match(readFileSync(path.join(root, 'Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2026-12-10$/m);
+});
+
+test('update --core stamps the date even when no pin changed', async t => {
+  const root = fixture(t);
+  const sources = { ...fakeSources(), npmAudit: async () => ({ vulnerabilities: {} }) };
+  const current = await resolveUpdates(readInventoryFile(root), updateSources());
+  editJson(path.join(root, 'tools/inventory.json'), inventory => {
+    inventory.coreRefresh = { date: '2026-01-01', openAdvisories: ['GHSA-old'] };
+    Object.assign(inventory, applyChanges(inventory, current));
+  });
+  const code = await runUpdate({ dir: root, args: ['--core'], sources: { ...updateSources(), npmAudit: sources.npmAudit }, today, generateLockfile: stubLockfile() });
+  assert.equal(code, 0);
+  assert.deepEqual(readInventoryFile(root).coreRefresh, { date: '2026-12-10', openAdvisories: [] });
+});
+
+test('update --harnesses leaves core pins and the refresh date alone', async t => {
+  const root = fixture(t);
+  const before = readInventoryFile(root);
+  const code = await runUpdate({ dir: root, args: ['--harnesses'], sources: updateSources(), today, generateLockfile: stubLockfile() });
+  assert.equal(code, 0);
+  const after = readInventoryFile(root);
+  assert.notDeepEqual(after.harnessNpmPackages, before.harnessNpmPackages);
+  assert.deepEqual(after.coreRefresh, before.coreRefresh);
+  assert.deepEqual(after.npmPackages, before.npmPackages);
+  assert.deepEqual(after.systemTools, before.systemTools);
+  assert.deepEqual(after.baseImage, before.baseImage);
+});
+
+test('rejects combined update selectors', () => {
+  assert.throws(() => parseUpdateArgs(['--core', '--harnesses']), /usage/);
+  assert.throws(() => parseUpdateArgs(['--core', '--only', 'uv']), /usage/);
+  assert.deepEqual(parseUpdateArgs([]), { group: 'all', only: [], json: false });
+  assert.deepEqual(parseUpdateArgs(['--only', 'a,b', '--json']), { group: 'only', only: ['a', 'b'], json: true });
+});
+
+test('sync renders the core refresh date into the Dockerfile', t => {
+  const root = fixture(t);
+  editJson(path.join(root, 'tools/inventory.json'), inventory => { inventory.coreRefresh.date = '2030-01-02'; });
+  assert.match(findDrift(root).join('\n'), /Dockerfile.*CORE_REFRESH/);
+  syncDerivedFiles(root, { regenerateLockfile: false });
+  assert.match(readFileSync(path.join(root, 'Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2030-01-02$/m);
+  assert.deepEqual(findDrift(root), []);
 });

@@ -29,7 +29,10 @@ ARG AZURE_CLI_VERSION=2.94.0-1~bookworm
 ARG DOCKER_CLI_VERSION=5:29.10.1-1~debian.12~bookworm
 ARG DOCKER_BUILDX_VERSION=0.39.1-1~debian.12~bookworm
 ARG DOCKER_COMPOSE_VERSION=5.8.1-1~debian.12~bookworm
+# Bumped by `inventory.mjs update --core`: a new value invalidates this layer and everything after it.
+ARG CORE_REFRESH=2026-12-01
 RUN set -eux; \
+    echo "core refresh ${CORE_REFRESH}"; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
       ca-certificates curl git gnupg gosu libsecret-1-0 openssl python3 ripgrep xz-utils; \

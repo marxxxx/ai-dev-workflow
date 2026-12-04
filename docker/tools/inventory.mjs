@@ -6,8 +6,15 @@
 //
 //   node docker/tools/inventory.mjs check              exit 1 if a derived pin drifted
 //   node docker/tools/inventory.mjs sync               rewrite derived pins after editing inventory.json
-//   node docker/tools/inventory.mjs outdated           list available updates (network)
-//   node docker/tools/inventory.mjs update [--only a,b] apply updates, then sync (network)
+//   node docker/tools/inventory.mjs outdated [--json]  list available updates, advisories and whether the core refresh is due (network)
+//   node docker/tools/inventory.mjs update [--harnesses | --core | --only a,b]  apply updates, then sync (network)
+//
+// Harness CLIs move often and only touch their own layer; everything else in the image (the core) is refreshed
+// as a whole every updatePolicy.coreRefreshIntervalDays days, or earlier for a new advisory of at least
+// updatePolicy.auditMinSeverity (npm audit of the core lockfile, Node.js security releases). The last refresh is
+// recorded in inventory.json (coreRefresh) and rendered into the Dockerfile as ARG CORE_REFRESH.
+//
+// Exit codes: 0 ok; 1 failure or drift; 2 usage; 3 `outdated --json` only: the core refresh is due.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
@@ -46,8 +53,11 @@ const NPM_GROUPS = [
 ];
 const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), IMAGE_INVENTORY, 'Dockerfile', DIND_OVERLAY, SKILLS_CONFIG];
 
+export const EXIT_REFRESH_DUE = 3;
+
 const DOCKERFILE_ARGS = {
   Dockerfile: {
+    CORE_REFRESH: inventory => inventory.coreRefresh.date,
     UV_VERSION: inventory => inventory.systemTools.uv,
     SERENA_REVISION: inventory => inventory.sourceRevisions.serena,
     SUPERPOWERS_REVISION: inventory => inventory.sourceRevisions.superpowers,
@@ -183,7 +193,7 @@ function generateLockfile(inventory, dir) {
 
 // Rewrites derived files; regenerates the lockfile when its root dependencies are stale,
 // or from scratch (refreshing transitive dependencies) for the groups named in freshGroups.
-export function syncDerivedFiles(dir = DOCKER_DIR, { regenerateLockfile = true, freshGroups = [] } = {}) {
+export function syncDerivedFiles(dir = DOCKER_DIR, { regenerateLockfile = true, freshGroups = [], generateLockfile: generate = generateLockfile } = {}) {
   const inventory = readInventory(dir);
   const current = Object.fromEntries(DERIVED_FILES.map(file => [file, read(dir, file)]));
   const rendered = renderDerivedFiles(inventory, current);
@@ -196,7 +206,7 @@ export function syncDerivedFiles(dir = DOCKER_DIR, { regenerateLockfile = true, 
     const fresh = freshGroups.includes(group.id);
     if (!fresh && !lockfileStale(group.packages(inventory), lock)) continue;
     if (fresh) rmSync(file, { force: true });
-    generateLockfile(inventory, path.dirname(file));
+    generate(inventory, path.dirname(file));
     changed.push(group.lockfile);
   }
   return changed;
@@ -403,6 +413,16 @@ export function createSources(fetchImpl = globalThis.fetch) {
       const url = `https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/${channel}/releases.json`;
       return (await getJson(url))['latest-sdk'];
     },
+    nodeReleases: () => getJson('https://nodejs.org/dist/index.json'),
+    // npm audit exits non-zero when it finds vulnerabilities, so the exit code says nothing; stdout does.
+    async npmAudit(dir) {
+      const result = spawnSync('npm', ['audit', '--package-lock-only', '--omit=dev', '--json'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      try {
+        return JSON.parse(result.stdout);
+      } catch {
+        throw new Error(`npm audit in ${dir} did not print JSON: ${(result.stderr || result.error?.message || result.stdout || '').trim().slice(0, 300)}`);
+      }
+    },
   };
 }
 
@@ -429,6 +449,174 @@ function reportDrift(drift) {
   return 1;
 }
 
+const SEVERITY_RANK = { low: 0, moderate: 1, high: 2, critical: 3 };
+const DAY_MS = 86400000;
+const USAGE = 'usage: node docker/tools/inventory.mjs check | sync | outdated [--json] | update [--harnesses | --core | --only name,...]';
+
+class UsageError extends Error {}
+
+export function pinGroup(change) {
+  const root = change.path[0];
+  if (root === 'harnessNpmPackages') return 'harness';
+  if (root === 'e2eNpmPackages' || root === 'agentSkills') return 'other';
+  return 'core';
+}
+
+export function npmAuditAdvisories(audit, minSeverity = 'high') {
+  const threshold = SEVERITY_RANK[minSeverity] ?? SEVERITY_RANK.high;
+  const found = new Map();
+  for (const vulnerability of Object.values(audit?.vulnerabilities ?? {})) {
+    for (const via of vulnerability.via ?? []) {
+      if (typeof via !== 'object' || (SEVERITY_RANK[via.severity] ?? -1) < threshold) continue;
+      const id = via.url?.split('/').filter(Boolean).at(-1) ?? `npm-${via.source}`;
+      if (!found.has(id)) found.set(id, { source: 'npm', package: via.name ?? vulnerability.name, severity: via.severity, id, title: via.title, url: via.url });
+    }
+  }
+  return [...found.values()];
+}
+
+export function nodeSecurityAdvisories(releases, pinned, available) {
+  const major = numericParts(pinned)[0];
+  return releases
+    .filter(release => release.security && numericParts(release.version)[0] === major)
+    .map(release => release.version.replace(/^v/, ''))
+    .filter(version => compareVersions(version, pinned) > 0 && compareVersions(version, available) <= 0)
+    .sort(compareVersions)
+    .map(version => ({
+      source: 'node', package: 'node', severity: 'security-release', id: `node-v${version}`,
+      title: `Node.js ${version} security release`, url: `https://nodejs.org/en/blog/release/v${version}`,
+    }));
+}
+
+const utcDay = date => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+const isoDay = date => date.toISOString().slice(0, 10);
+
+export function coreRefreshStatus({ inventory, today, advisories }) {
+  const intervalDays = inventory.updatePolicy?.coreRefreshIntervalDays ?? 7;
+  const last = inventory.coreRefresh?.date;
+  const openAdvisories = inventory.coreRefresh?.openAdvisories ?? [];
+  const reasons = [];
+  if (!last) {
+    reasons.push('never refreshed');
+  } else {
+    const days = Math.round((utcDay(today) - Date.parse(`${last}T00:00:00Z`)) / DAY_MS);
+    if (days >= intervalDays) reasons.push(`interval: last refresh ${last}, ${days} days ago (interval ${intervalDays} days)`);
+  }
+  for (const advisory of advisories) {
+    if (!openAdvisories.includes(advisory.id)) reasons.push(`advisory: ${advisory.id} ${advisory.package} (${advisory.severity})`);
+  }
+  return { due: reasons.length > 0, reasons, last, intervalDays, openAdvisories };
+}
+
+export function outdatedReport({ inventory, changes, advisories, today }) {
+  const open = inventory.coreRefresh?.openAdvisories ?? [];
+  return {
+    harness: changes.filter(change => pinGroup(change) === 'harness'),
+    core: changes.filter(change => pinGroup(change) === 'core'),
+    other: changes.filter(change => pinGroup(change) === 'other'),
+    advisories: advisories.map(advisory => ({ ...advisory, open: open.includes(advisory.id) })),
+    coreRefresh: coreRefreshStatus({ inventory, today, advisories }),
+  };
+}
+
+export function parseUpdateArgs(args) {
+  const parsed = { group: 'all', only: [], json: false };
+  const selectors = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--harnesses') selectors.push('harnesses');
+    else if (arg === '--core') selectors.push('core');
+    else if (arg === '--only') {
+      selectors.push('only');
+      parsed.only = (args[++i] ?? '').split(',').filter(Boolean);
+    } else if (arg === '--json') parsed.json = true;
+    else throw new UsageError(USAGE);
+  }
+  if (selectors.length > 1) throw new UsageError(`${USAGE}\n--harnesses, --core and --only exclude each other`);
+  if (selectors.length) parsed.group = selectors[0];
+  return parsed;
+}
+
+async function collectAdvisories({ inventory, changes, sources, dir }) {
+  const minSeverity = inventory.updatePolicy?.auditMinSeverity ?? 'high';
+  const pinned = inventory.baseImage.node;
+  const available = changes.find(change => change.name === 'baseImage')?.to.node ?? pinned;
+  return [
+    ...npmAuditAdvisories(await sources.npmAudit(path.dirname(path.join(dir, LOCKFILE))), minSeverity),
+    ...nodeSecurityAdvisories(await sources.nodeReleases(), pinned, available),
+  ];
+}
+
+function printAdvisory(advisory) {
+  console.log(`  ${advisory.id}  ${advisory.package} (${advisory.severity})${advisory.title ? `  ${advisory.title}` : ''}${advisory.open ? '  [open since the last refresh]' : ''}`);
+  if (advisory.url) console.log(`    ${advisory.url}`);
+}
+
+export async function runOutdated({ inventory, sources, today = new Date(), json = false, dir = DOCKER_DIR }) {
+  const changes = await resolveUpdates(inventory, sources);
+  const advisories = await collectAdvisories({ inventory, changes, sources, dir });
+  const report = outdatedReport({ inventory, changes, advisories, today });
+  const code = json && report.coreRefresh.due ? EXIT_REFRESH_DUE : 0;
+  if (json) return { output: JSON.stringify(report, null, 2), code };
+  const lines = [];
+  const capture = fn => { const log = console.log; console.log = (...parts) => lines.push(parts.join(' ')); try { fn(); } finally { console.log = log; } };
+  capture(() => {
+    for (const [title, list] of [['Harness updates', report.harness], ['Core updates', report.core], ['Outside the image', report.other]]) {
+      if (!list.length) continue;
+      console.log(`${title}:`);
+      printChanges(list);
+    }
+    if (!changes.length) console.log('All pins are current.');
+    if (report.advisories.length) {
+      console.log('Advisories:');
+      report.advisories.forEach(printAdvisory);
+    }
+    const { due, reasons, last, intervalDays } = report.coreRefresh;
+    const days = last && Math.round((utcDay(today) - Date.parse(`${last}T00:00:00Z`)) / DAY_MS);
+    console.log(due ? `Core refresh: due (${reasons.join('; ')})` : `Core refresh: not due (last ${last}, ${days} days ago, interval ${intervalDays} days)`);
+  });
+  return { output: lines.join('\n'), code };
+}
+
+export async function runUpdate({ dir = DOCKER_DIR, args, sources, today = new Date(), generateLockfile: generate }) {
+  const { group, only, json } = parseUpdateArgs(args);
+  if (json) throw new UsageError(`${USAGE}\n--json is only for outdated`);
+  const inventory = readInventory(dir);
+  const all = await resolveUpdates(inventory, sources);
+  const touchesCore = group === 'all' || group === 'core';
+  const inScope = {
+    all: all, only: selectChanges(all, only, inventoryNames(inventory)),
+    harnesses: all.filter(change => pinGroup(change) !== 'core'), core: all.filter(change => pinGroup(change) === 'core'),
+  }[group];
+  if (inScope.length) {
+    console.log('Updating:');
+    printChanges(inScope);
+  } else {
+    console.log('All selected pins are current.');
+  }
+  const next = applyChanges(inventory, inScope);
+  if (touchesCore) next.coreRefresh = { date: isoDay(today), openAdvisories: [] };
+  writeFileSync(path.join(dir, INVENTORY), toJson(next));
+  const freshGroups = {
+    all: NPM_GROUPS.map(npmGroup => npmGroup.id), only: [], core: ['core'],
+    harnesses: NPM_GROUPS.filter(npmGroup => npmGroup.id !== 'core').map(npmGroup => npmGroup.id),
+  }[group];
+  syncDerivedFiles(dir, { freshGroups, generateLockfile: generate });
+  if (touchesCore) {
+    const minSeverity = next.updatePolicy?.auditMinSeverity ?? 'high';
+    const remaining = npmAuditAdvisories(await sources.npmAudit(path.join(dir, path.dirname(LOCKFILE))), minSeverity);
+    next.coreRefresh.openAdvisories = remaining.map(advisory => advisory.id);
+    writeFileSync(path.join(dir, INVENTORY), toJson(next));
+    if (remaining.length) {
+      console.log('Advisories the refresh could not fix:');
+      remaining.forEach(printAdvisory);
+    }
+  }
+  const status = reportDrift(findDrift(dir));
+  if (status === 0) console.log('Next: review release notes, then run node docker/build.mjs --no-cache and bash docker/verify-runtime.sh');
+  return status;
+}
+
 async function main([command = 'check', ...args]) {
   switch (command) {
     case 'check':
@@ -438,29 +626,17 @@ async function main([command = 'check', ...args]) {
       console.log(changed.length ? `Rewrote ${changed.join(', ')}.` : 'Nothing to rewrite.');
       return reportDrift(findDrift());
     }
-    case 'outdated':
-    case 'update': {
-      const inventory = readInventory();
-      const onlyIndex = args.indexOf('--only');
-      const only = onlyIndex === -1 ? [] : (args[onlyIndex + 1] ?? '').split(',').filter(Boolean);
-      const changes = selectChanges(await resolveUpdates(inventory, createSources()), only, inventoryNames(inventory));
-      if (!changes.length) {
-        console.log('All selected pins are current.');
-        return 0;
-      }
-      console.log(command === 'update' ? 'Updating:' : 'Updates available:');
-      printChanges(changes);
-      if (command === 'outdated') return 0;
-      writeFileSync(path.join(DOCKER_DIR, INVENTORY), toJson(applyChanges(inventory, changes)));
-      syncDerivedFiles(DOCKER_DIR, { freshGroups: only.length === 0 ? NPM_GROUPS.map(group => group.id) : [] });
-      const status = reportDrift(findDrift());
-      if (status === 0) {
-        console.log('Next: review release notes, then run node docker/build.mjs --no-cache and bash docker/verify-runtime.sh');
-      }
-      return status;
+    case 'outdated': {
+      const { group, json } = parseUpdateArgs(args);
+      if (group !== 'all') throw new UsageError(`${USAGE}\noutdated takes only --json`);
+      const { output, code } = await runOutdated({ inventory: readInventory(), sources: createSources(), today: new Date(), json });
+      console.log(output);
+      return code;
     }
+    case 'update':
+      return runUpdate({ args, sources: createSources(), today: new Date() });
     default:
-      console.error('usage: node docker/tools/inventory.mjs check | sync | outdated | update [--only name,...]');
+      console.error(USAGE);
       return 2;
   }
 }
@@ -472,6 +648,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   setDefaultAutoSelectFamilyAttemptTimeout(5000);
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => {
     console.error(error.message);
-    process.exitCode = 1;
+    process.exitCode = error instanceof UsageError ? 2 : 1;
   });
 }
