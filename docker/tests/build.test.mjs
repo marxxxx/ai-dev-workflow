@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPlan, defaultTag, publishPlan, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
+import { assertPublished, buildPlan, defaultTag, publishPlan, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 
@@ -168,4 +168,17 @@ test('each pinned ARG is declared right before the step that uses it', () => {
     checked++;
   }
   assert.ok(checked >= 11, `only ${checked} pinned ARGs found`);
+});
+
+test('assertPublished fails when the pushed layers differ from the tested image', () => {
+  const local = { RootFS: { Layers: ['sha256:a', 'sha256:b'] } };
+  assert.doesNotThrow(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a', 'sha256:b'] } }, 'r:latest'));
+  assert.throws(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a', 'sha256:c'] } }, 'r:latest'), /r:latest.*differ/);
+  assert.throws(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a'] } }, 'r:latest'), /differ/);
+  assert.throws(() => assertPublished(local, null, 'r:latest'), /differ/);
+});
+
+test('the Dockerfile uses no instruction the OCI config comparison in sameImage cannot see', () => {
+  const dockerfile = readFileSync(path.join(dockerDir, 'Dockerfile'), 'utf8');
+  assert.doesNotMatch(dockerfile, /^\s*(HEALTHCHECK|SHELL|ONBUILD)\b/im);
 });

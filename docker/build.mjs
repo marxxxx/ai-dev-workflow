@@ -4,7 +4,7 @@
 // with the variant as tag prefix.
 //   node docker/build.mjs [--tag 2026.09.11] [--no-cache] [--cache-from marxx/ai-dev-workflow]
 //   node docker/build.mjs push --repository marxx/ai-dev-workflow [--tag 2026.09.11]
-// Use --no-cache after a tool update so unpinned apt layers are refreshed as well.
+// The core refresh date (ARG CORE_REFRESH) rebuilds the apt layers; --no-cache is an optional full rebuild.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -97,13 +97,24 @@ function comparableConfig(config, field) {
   return JSON.stringify(normalize(value));
 }
 
+// The OCI image config has no Healthcheck, Shell or OnBuild, so sameImage cannot see them; the
+// Dockerfile must not use those instructions (docker/tests/build.test.mjs enforces it).
+function sameLayers(local, remote) {
+  const layers = local?.RootFS?.Layers ?? [];
+  const diffIds = remote?.rootfs?.diff_ids ?? [];
+  return layers.length === diffIds.length && layers.every((layer, i) => layer === diffIds[i]);
+}
+
+// After a push: the published image must carry exactly the layers of the image that was tested.
+export function assertPublished(local, remote, ref) {
+  if (!sameLayers(local, remote)) throw new Error(`published ${ref} layers differ from the tested local image`);
+}
+
 // local: `docker image inspect` object; remote: the OCI image config of the published image, or null.
 // Same layers and config (ignoring the per-build version and revision labels) means nothing to publish.
 export function sameImage(local, remote) {
   if (!remote) return false;
-  const layers = local?.RootFS?.Layers ?? [];
-  const diffIds = remote.rootfs?.diff_ids ?? [];
-  if (layers.length !== diffIds.length || layers.some((layer, i) => layer !== diffIds[i])) return false;
+  if (!sameLayers(local, remote)) return false;
   return CONFIG_FIELDS.every(field => comparableConfig(local.Config, field) === comparableConfig(remote.config, field));
 }
 
@@ -152,12 +163,16 @@ function push({ tag, repository }) {
   for (const { variant, args } of plans) {
     const remoteRef = `${repository}:${variant.tagPrefix}latest`;
     const found = remoteLookup(capture(['buildx', 'imagetools', 'inspect', remoteRef, '--format', '{{json .Image}}']));
-    if (sameImage(localImage(`${variant.image}:${tag}`), found.config ?? null)) {
+    const local = localImage(`${variant.image}:${tag}`);
+    if (sameImage(local, found.config ?? null)) {
       console.log(`${remoteRef} unchanged; not pushed`);
       continue;
     }
     const status = docker([args]);
     if (status !== 0) return status;
+    const pushedRef = `${repository}:${variant.tagPrefix}${tag}`;
+    const pushed = remoteLookup(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Image}}']));
+    assertPublished(local, pushed.config ?? null, pushedRef);
     console.log(`Pushed ${repository}:${variant.tagPrefix}{${tag},latest}.`);
   }
   return 0;

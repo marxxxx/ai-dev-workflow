@@ -536,7 +536,7 @@ changes just the named pins and records no date.
 
 Update workflow:
 
-1. `node docker/tools/inventory.mjs update --harnesses`, adding `--core` when a refresh is due, then read the upstream release notes for
+1. `node docker/tools/inventory.mjs update --harnesses`, or plain `update` (both groups) when a core refresh is due, then read the upstream release notes for
    the printed changes. Watch for changed agent CLI flags and config formats
    (`launch-agent.mjs`, `verify-agent-config.sh`) and compare the ADO MCP tool list
    with `ADO_MCP_TOOLS` and the ticketing include.

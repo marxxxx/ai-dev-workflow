@@ -519,6 +519,7 @@ test('an npm audit that could not run is an error, not "no advisories"', () => {
   assert.throws(() => parseAuditOutput({ stdout: failed, status: 1 }, '/x'), /npm audit in \/x failed: request to/);
   assert.throws(() => parseAuditOutput({ stdout: '{}', status: 0 }, '/x'), /failed/);
   assert.throws(() => parseAuditOutput({ stdout: '', error: new Error('spawn npm ENOENT') }, '/x'), /ENOENT/);
+  assert.throws(() => parseAuditOutput({ stdout: null, error: new Error('spawn npm ENOENT') }, '/x'), /npm audit in \/x.*spawn npm ENOENT/);
   assert.deepEqual(parseAuditOutput({ stdout: '{"vulnerabilities":{}}', status: 1 }, '/x'), { vulnerabilities: {} });
 });
 

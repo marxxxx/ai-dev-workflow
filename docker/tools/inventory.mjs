@@ -355,11 +355,12 @@ export function applyChanges(inventory, changes) {
 // An audit that could not run must fail loudly: JSON without `vulnerabilities` (e.g. an unreachable
 // registry prints {"message", "error"}) is not "no advisories".
 export function parseAuditOutput(result, dir) {
+  if (result.error) throw new Error(`npm audit in ${dir} could not run: ${result.error.message}`);
   let audit;
   try {
     audit = JSON.parse(result.stdout);
   } catch {
-    throw new Error(`npm audit in ${dir} did not print JSON: ${(result.stderr || result.error?.message || result.stdout || '').trim().slice(0, 300)}`);
+    throw new Error(`npm audit in ${dir} did not print JSON: ${(result.stderr || result.stdout || '').trim().slice(0, 300)}`);
   }
   if (audit?.error || typeof audit?.vulnerabilities !== 'object' || audit.vulnerabilities === null) {
     throw new Error(`npm audit in ${dir} failed: ${audit?.message ?? audit?.error?.summary ?? audit?.error?.code ?? 'no vulnerabilities report'}`);
@@ -625,7 +626,7 @@ export async function runUpdate({ dir = DOCKER_DIR, args, sources, today = new D
     }
   }
   const status = reportDrift(findDrift(dir));
-  if (status === 0) console.log('Next: review release notes, then run node docker/build.mjs --no-cache and bash docker/verify-runtime.sh');
+  if (status === 0) console.log('Next: review release notes, then run node docker/build.mjs and bash docker/verify-runtime.sh');
   return status;
 }
 

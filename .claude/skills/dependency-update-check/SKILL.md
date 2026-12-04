@@ -79,6 +79,9 @@ there changes the image even when no changelog entry calls it breaking.
 
 1. `node docker/tools/inventory.mjs update --harnesses` (every pass), `update --core` (when due, requested or pulled forward), or `update --only <names>` for a non-breaking npm subset (or edit
    `inventory.json` directly for non-npm pins, then `node docker/tools/inventory.mjs sync`).
+   To combine group updates with class separation, use `update --harnesses` / `update --core` when that group has no needs-a-decision pin;
+   otherwise run the group update, revert the held pin in `inventory.json`, run `node docker/tools/inventory.mjs sync`, and open the
+   decision issue (only `--core` or plain `update` records the refresh date, so a due refresh must still run).
 2. `node docker/tools/inventory.mjs check` must pass (no drift).
 3. `node docker/build.mjs` — confirm all three images still build.
 4. Run `npm ci --prefix docker/tools --ignore-scripts`, then `bash docker/verify-runtime.sh`, the
