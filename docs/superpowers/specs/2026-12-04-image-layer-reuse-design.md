@@ -130,7 +130,7 @@ proven as in "Verification".
   (`e2eNpmPackages`, `agentSkills`) are not affected by the cadence.
 - **A core update is always a full core refresh:** every core pin moves to its latest allowed
   version, and the image's system packages are rebuilt fresh (see below). It is due when the last
-  refresh is at least **14 days** old (**my call**; one number in `updatePolicy`, e.g.
+  refresh is at least **7 days** old (decided with the user; one number in `updatePolicy`, e.g.
   `coreRefreshIntervalDays`), and is pulled forward (decided with the user) for:
   - **a security advisory** affecting a core component (below), always;
   - a fix a harness or the workflow needs, or an explicit request.
@@ -151,7 +151,7 @@ proven as in "Verification".
   `inventory.mjs update` when it performs one. That date is passed as a build argument into the
   first system-package step of the core stage, so each refresh rebuilds the apt layers (and with them
   `gh` and the system libraries) from fresh repositories. Between refreshes they stay cached: worst
-  case 14 days old instead of ~2 today.
+  case 7 days old instead of ~2 today.
 - `inventory.mjs outdated` prints harness and core updates as separate groups and states whether a
   core refresh is due and why (interval reached, advisory). `update` gets `--harnesses` (only harness
   pins) and `--core` (a full core refresh, records the date); `--only` stays for targeted fixes.
