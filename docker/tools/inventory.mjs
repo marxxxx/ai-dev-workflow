@@ -1,13 +1,20 @@
 #!/usr/bin/env node
 // Container tool pins. tools/inventory.json is the single source of truth; this script
-// renders the derived pins (tools/package.json + lockfile, Dockerfile FROM/ARGs, the dind
+// renders the derived pins (tools/package.json + lockfile, one per harness CLI, Dockerfile FROM/ARGs, the dind
 // overlay's image, the agent skills config adw installs into projects), checks
 // them for drift and resolves upstream updates. Host-side only; Node builtins only.
 //
 //   node docker/tools/inventory.mjs check              exit 1 if a derived pin drifted
 //   node docker/tools/inventory.mjs sync               rewrite derived pins after editing inventory.json
-//   node docker/tools/inventory.mjs outdated           list available updates (network)
-//   node docker/tools/inventory.mjs update [--only a,b] apply updates, then sync (network)
+//   node docker/tools/inventory.mjs outdated [--json]  list available updates, advisories and whether the core refresh is due (network)
+//   node docker/tools/inventory.mjs update [--harnesses | --core | --only a,b]  apply updates, then sync (network)
+//
+// Harness CLIs move often and only touch their own layer; everything else in the image (the core) is refreshed
+// as a whole every updatePolicy.coreRefreshIntervalDays days, or earlier for a new advisory of at least
+// updatePolicy.auditMinSeverity (npm audit of the core lockfile, Node.js security releases). The last refresh is
+// recorded in inventory.json (coreRefresh) and rendered into the Dockerfile as ARG CORE_REFRESH.
+//
+// Exit codes: 0 ok; 1 failure or drift; 2 usage; 3 `outdated --json` only: the core refresh is due.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
@@ -15,7 +22,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { versionOf } from './verify-versions.mjs';
+import { HARNESSES, versionOf } from './verify-versions.mjs';
 
 const DOCKER_DIR = fileURLToPath(new URL('..', import.meta.url));
 const INVENTORY = 'tools/inventory.json';
@@ -28,15 +35,29 @@ const SKILLS_CONFIG = '../agent-src/config/skills.json';
 // The ACP tooling adw e2e layers on a project's dev image (e2e/local/image), never part of the dev images.
 const E2E_PACKAGE_JSON = '../e2e/local/image/package.json';
 const E2E_LOCKFILE = '../e2e/local/image/package-lock.json';
-const DERIVED_FILES = [PACKAGE_JSON, E2E_PACKAGE_JSON, 'Dockerfile', 'Dockerfile.dotnet', DIND_OVERLAY, SKILLS_CONFIG];
+// What is baked into the images, without the pins that only change the host side (e2e, skills, dind, policy).
+const IMAGE_INVENTORY = 'tools/image-inventory.json';
+const IMAGE_INVENTORY_KEYS = ['baseImage', 'npmPackages', 'harnessNpmPackages', 'systemTools', 'sourceRevisions', 'derivedImages'];
+// Each harness CLI gets its own package.json + lockfile, so a bump of one never touches the others' layers.
+const harnessGroup = short => ({
+  id: `harness-${short}`,
+  packages: inventory => ({ [HARNESSES[short]]: inventory.harnessNpmPackages[HARNESSES[short]] }),
+  manifest: `tools/harness/${short}/package.json`,
+  lockfile: `tools/harness/${short}/package-lock.json`,
+});
 // Each npm group and the package.json + lockfile derived from it.
 const NPM_GROUPS = [
-  { key: 'npmPackages', manifest: PACKAGE_JSON, lockfile: LOCKFILE },
-  { key: 'e2eNpmPackages', manifest: E2E_PACKAGE_JSON, lockfile: E2E_LOCKFILE },
+  { id: 'core', packages: inventory => inventory.npmPackages, manifest: PACKAGE_JSON, lockfile: LOCKFILE },
+  { id: 'e2e', packages: inventory => inventory.e2eNpmPackages, manifest: E2E_PACKAGE_JSON, lockfile: E2E_LOCKFILE },
+  ...Object.keys(HARNESSES).map(harnessGroup),
 ];
+const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), IMAGE_INVENTORY, 'Dockerfile', DIND_OVERLAY, SKILLS_CONFIG];
+
+export const EXIT_REFRESH_DUE = 3;
 
 const DOCKERFILE_ARGS = {
   Dockerfile: {
+    CORE_REFRESH: inventory => inventory.coreRefresh.date,
     UV_VERSION: inventory => inventory.systemTools.uv,
     SERENA_REVISION: inventory => inventory.sourceRevisions.serena,
     SUPERPOWERS_REVISION: inventory => inventory.sourceRevisions.superpowers,
@@ -46,8 +67,6 @@ const DOCKERFILE_ARGS = {
     DOCKER_BUILDX_VERSION: inventory => inventory.systemTools.dockerBuildxDebianPackage,
     DOCKER_COMPOSE_VERSION: inventory => inventory.systemTools.dockerComposeDebianPackage,
     TEA_VERSION: inventory => inventory.systemTools.tea,
-  },
-  'Dockerfile.dotnet': {
     DOTNET_SDK_VERSION: inventory => inventory.derivedImages.dotnetSdk,
     DOTNET_EF_VERSION: inventory => inventory.derivedImages.dotnetEf,
   },
@@ -78,17 +97,25 @@ function replaceLine(text, pattern, line, file) {
   return text.replace(pattern, () => line);
 }
 
+export function imageInventory(inventory) {
+  return Object.fromEntries(IMAGE_INVENTORY_KEYS.map(key => [key, inventory[key]]));
+}
+
 export function renderDerivedFiles(inventory, current) {
   const rendered = {};
-  for (const { key, manifest } of NPM_GROUPS) {
-    const value = JSON.parse(current[manifest]);
-    value.dependencies = sorted(inventory[key]);
-    rendered[manifest] = toJson(value);
+  for (const group of NPM_GROUPS) {
+    const value = JSON.parse(current[group.manifest]);
+    value.dependencies = sorted(group.packages(inventory));
+    rendered[group.manifest] = toJson(value);
   }
+  rendered[IMAGE_INVENTORY] = toJson({
+    $comment: `Derived from docker/${INVENTORY}: edit that, then run node docker/tools/inventory.mjs sync.`,
+    ...imageInventory(inventory),
+  });
   for (const [file, args] of Object.entries(DOCKERFILE_ARGS)) {
     let text = current[file];
     if (file === 'Dockerfile') {
-      text = replaceLine(text, /^FROM [^\r\n]*/m, `FROM ${inventory.baseImage.reference}`, file);
+      text = replaceLine(text, /^FROM [^\r\n]* AS core$/m, `FROM ${inventory.baseImage.reference} AS core`, file);
     }
     for (const [name, value] of Object.entries(args)) {
       text = replaceLine(text, new RegExp(`^ARG ${name}=[^\\r\\n]*`, 'm'), `ARG ${name}=${value(inventory)}`, file);
@@ -148,7 +175,7 @@ export function findDrift(dir = DOCKER_DIR) {
   const drift = DERIVED_FILES
     .filter(file => rendered[file] !== current[file])
     .map(file => `${file}: ${firstDifference(current[file], rendered[file])}`);
-  const locks = NPM_GROUPS.flatMap(({ key, lockfile }) => lockfileDrift(inventory[key], JSON.parse(read(dir, lockfile)), lockfile));
+  const locks = NPM_GROUPS.flatMap(group => lockfileDrift(group.packages(inventory), JSON.parse(read(dir, group.lockfile)), group.lockfile));
   return [...drift, ...locks, ...followerDrift(inventory, JSON.parse(read(dir, LOCKFILE)))];
 }
 
@@ -165,22 +192,22 @@ function generateLockfile(inventory, dir) {
 }
 
 // Rewrites derived files; regenerates the lockfile when its root dependencies are stale,
-// or from scratch (refreshing transitive dependencies) with freshLockfile.
-export function syncDerivedFiles(dir = DOCKER_DIR, { regenerateLockfile = true, freshLockfile = false } = {}) {
+// or from scratch (refreshing transitive dependencies) for the groups named in freshGroups.
+export function syncDerivedFiles(dir = DOCKER_DIR, { regenerateLockfile = true, freshGroups = [], generateLockfile: generate = generateLockfile } = {}) {
   const inventory = readInventory(dir);
   const current = Object.fromEntries(DERIVED_FILES.map(file => [file, read(dir, file)]));
   const rendered = renderDerivedFiles(inventory, current);
   const changed = DERIVED_FILES.filter(file => rendered[file] !== current[file]);
   for (const file of changed) writeFileSync(path.join(dir, file), rendered[file]);
   if (!regenerateLockfile) return changed;
-  for (const { key, lockfile } of NPM_GROUPS) {
-    const file = path.join(dir, lockfile);
+  for (const group of NPM_GROUPS) {
+    const file = path.join(dir, group.lockfile);
     const lock = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-    const stale = lockfileStale(inventory[key], lock);
-    if (!freshLockfile && !stale) continue;
-    if (freshLockfile) rmSync(file, { force: true });
-    generateLockfile(inventory, path.dirname(file));
-    changed.push(lockfile);
+    const fresh = freshGroups.includes(group.id);
+    if (!fresh && !lockfileStale(group.packages(inventory), lock)) continue;
+    if (fresh) rmSync(file, { force: true });
+    generate(inventory, path.dirname(file));
+    changed.push(group.lockfile);
   }
   return changed;
 }
@@ -251,7 +278,7 @@ export async function resolveUpdates(inventory, sources) {
     return packuments.get(name);
   };
   const resolved = {};
-  for (const group of ['npmPackages', 'e2eNpmPackages']) {
+  for (const group of ['npmPackages', 'harnessNpmPackages', 'e2eNpmPackages']) {
     for (const [name, spec] of Object.entries(inventory[group] ?? {})) {
       if (follows[name]) continue;
       const document = await packument(aliasTarget(name, spec));
@@ -303,7 +330,7 @@ export async function resolveUpdates(inventory, sources) {
 }
 
 export function inventoryNames(inventory) {
-  return ['baseImage', 'dindImage', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.e2eNpmPackages ?? {}),
+  return ['baseImage', 'dindImage', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.harnessNpmPackages ?? {}), ...Object.keys(inventory.e2eNpmPackages ?? {}),
     ...Object.keys(inventory.systemTools), ...Object.keys(inventory.sourceRevisions), ...Object.keys(inventory.derivedImages),
     'skills', ...Object.keys(inventory.agentSkills.skills)];
 }
@@ -323,6 +350,22 @@ export function applyChanges(inventory, changes) {
     parent[keyPath.at(-1)] = structuredClone(to);
   }
   return next;
+}
+
+// An audit that could not run must fail loudly: JSON without `vulnerabilities` (e.g. an unreachable
+// registry prints {"message", "error"}) is not "no advisories".
+export function parseAuditOutput(result, dir) {
+  if (result.error) throw new Error(`npm audit in ${dir} could not run: ${result.error.message}`);
+  let audit;
+  try {
+    audit = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(`npm audit in ${dir} did not print JSON: ${(result.stderr || result.stdout || '').trim().slice(0, 300)}`);
+  }
+  if (audit?.error || typeof audit?.vulnerabilities !== 'object' || audit.vulnerabilities === null) {
+    throw new Error(`npm audit in ${dir} failed: ${audit?.message ?? audit?.error?.summary ?? audit?.error?.code ?? 'no vulnerabilities report'}`);
+  }
+  return audit;
 }
 
 export function createSources(fetchImpl = globalThis.fetch) {
@@ -386,6 +429,12 @@ export function createSources(fetchImpl = globalThis.fetch) {
       const url = `https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/${channel}/releases.json`;
       return (await getJson(url))['latest-sdk'];
     },
+    nodeReleases: () => getJson('https://nodejs.org/dist/index.json'),
+    // npm audit exits non-zero when it finds vulnerabilities, so the exit code says nothing; stdout does.
+    async npmAudit(dir) {
+      const result = spawnSync('npm', ['audit', '--package-lock-only', '--omit=dev', '--json'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      return parseAuditOutput(result, dir);
+    },
   };
 }
 
@@ -412,6 +461,175 @@ function reportDrift(drift) {
   return 1;
 }
 
+const SEVERITY_RANK = { low: 0, moderate: 1, high: 2, critical: 3 };
+const DAY_MS = 86400000;
+const USAGE = 'usage: node docker/tools/inventory.mjs check | sync | outdated [--json] | update [--harnesses | --core | --only name,...]';
+
+class UsageError extends Error {}
+
+export function pinGroup(change) {
+  const root = change.path[0];
+  if (root === 'harnessNpmPackages') return 'harness';
+  if (root === 'e2eNpmPackages' || root === 'agentSkills') return 'other';
+  return 'core';
+}
+
+export function npmAuditAdvisories(audit, minSeverity = 'high') {
+  const threshold = SEVERITY_RANK[minSeverity] ?? SEVERITY_RANK.high;
+  const found = new Map();
+  for (const vulnerability of Object.values(audit?.vulnerabilities ?? {})) {
+    for (const via of vulnerability.via ?? []) {
+      if (typeof via !== 'object' || (SEVERITY_RANK[via.severity] ?? -1) < threshold) continue;
+      const id = via.url?.split('/').filter(Boolean).at(-1) ?? `npm-${via.source}`;
+      if (!found.has(id)) found.set(id, { source: 'npm', package: via.name ?? vulnerability.name, severity: via.severity, id, title: via.title, url: via.url });
+    }
+  }
+  return [...found.values()];
+}
+
+export function nodeSecurityAdvisories(releases, pinned, available) {
+  const major = numericParts(pinned)[0];
+  return releases
+    .filter(release => release.security && numericParts(release.version)[0] === major)
+    .map(release => release.version.replace(/^v/, ''))
+    .filter(version => compareVersions(version, pinned) > 0 && compareVersions(version, available) <= 0)
+    .sort(compareVersions)
+    .map(version => ({
+      source: 'node', package: 'node', severity: 'security-release', id: `node-v${version}`,
+      title: `Node.js ${version} security release`, url: `https://nodejs.org/en/blog/release/v${version}`,
+    }));
+}
+
+const utcDay = date => Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+const isoDay = date => date.toISOString().slice(0, 10);
+
+export function coreRefreshStatus({ inventory, today, advisories }) {
+  const intervalDays = inventory.updatePolicy?.coreRefreshIntervalDays ?? 7;
+  const last = inventory.coreRefresh?.date;
+  const openAdvisories = inventory.coreRefresh?.openAdvisories ?? [];
+  const reasons = [];
+  if (!last) {
+    reasons.push('never refreshed');
+  } else {
+    const days = Math.round((utcDay(today) - Date.parse(`${last}T00:00:00Z`)) / DAY_MS);
+    if (days >= intervalDays) reasons.push(`interval: last refresh ${last}, ${days} days ago (interval ${intervalDays} days)`);
+  }
+  for (const advisory of advisories) {
+    if (!openAdvisories.includes(advisory.id)) reasons.push(`advisory: ${advisory.id} ${advisory.package} (${advisory.severity})`);
+  }
+  return { due: reasons.length > 0, reasons, last, intervalDays, openAdvisories };
+}
+
+export function outdatedReport({ inventory, changes, advisories, today }) {
+  const open = inventory.coreRefresh?.openAdvisories ?? [];
+  return {
+    harness: changes.filter(change => pinGroup(change) === 'harness'),
+    core: changes.filter(change => pinGroup(change) === 'core'),
+    other: changes.filter(change => pinGroup(change) === 'other'),
+    advisories: advisories.map(advisory => ({ ...advisory, open: open.includes(advisory.id) })),
+    coreRefresh: coreRefreshStatus({ inventory, today, advisories }),
+  };
+}
+
+export function parseUpdateArgs(args) {
+  const parsed = { group: 'all', only: [], json: false };
+  const selectors = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--harnesses') selectors.push('harnesses');
+    else if (arg === '--core') selectors.push('core');
+    else if (arg === '--only') {
+      selectors.push('only');
+      parsed.only = (args[++i] ?? '').split(',').filter(Boolean);
+      if (!parsed.only.length) throw new UsageError(`${USAGE}\n--only needs a comma-separated list of pins`);
+    } else if (arg === '--json') parsed.json = true;
+    else throw new UsageError(USAGE);
+  }
+  if (selectors.length > 1) throw new UsageError(`${USAGE}\n--harnesses, --core and --only exclude each other`);
+  if (selectors.length) parsed.group = selectors[0];
+  return parsed;
+}
+
+async function collectAdvisories({ inventory, changes, sources, dir }) {
+  const minSeverity = inventory.updatePolicy?.auditMinSeverity ?? 'high';
+  const pinned = inventory.baseImage.node;
+  const available = changes.find(change => change.name === 'baseImage')?.to.node ?? pinned;
+  return [
+    ...npmAuditAdvisories(await sources.npmAudit(path.dirname(path.join(dir, LOCKFILE))), minSeverity),
+    ...nodeSecurityAdvisories(await sources.nodeReleases(), pinned, available),
+  ];
+}
+
+function printAdvisory(advisory) {
+  console.log(`  ${advisory.id}  ${advisory.package} (${advisory.severity})${advisory.title ? `  ${advisory.title}` : ''}${advisory.open ? '  [open since the last refresh]' : ''}`);
+  if (advisory.url) console.log(`    ${advisory.url}`);
+}
+
+export async function runOutdated({ inventory, sources, today = new Date(), json = false, dir = DOCKER_DIR }) {
+  const changes = await resolveUpdates(inventory, sources);
+  const advisories = await collectAdvisories({ inventory, changes, sources, dir });
+  const report = outdatedReport({ inventory, changes, advisories, today });
+  const code = json && report.coreRefresh.due ? EXIT_REFRESH_DUE : 0;
+  if (json) return { output: JSON.stringify(report, null, 2), code };
+  const lines = [];
+  const capture = fn => { const log = console.log; console.log = (...parts) => lines.push(parts.join(' ')); try { fn(); } finally { console.log = log; } };
+  capture(() => {
+    for (const [title, list] of [['Harness updates', report.harness], ['Core updates', report.core], ['Outside the image', report.other]]) {
+      if (!list.length) continue;
+      console.log(`${title}:`);
+      printChanges(list);
+    }
+    if (!changes.length) console.log('All pins are current.');
+    if (report.advisories.length) {
+      console.log('Advisories:');
+      report.advisories.forEach(printAdvisory);
+    }
+    const { due, reasons, last, intervalDays } = report.coreRefresh;
+    const days = last && Math.round((utcDay(today) - Date.parse(`${last}T00:00:00Z`)) / DAY_MS);
+    console.log(due ? `Core refresh: due (${reasons.join('; ')})` : `Core refresh: not due (last ${last}, ${days} days ago, interval ${intervalDays} days)`);
+  });
+  return { output: lines.join('\n'), code };
+}
+
+export async function runUpdate({ dir = DOCKER_DIR, args, sources, today = new Date(), generateLockfile: generate }) {
+  const { group, only, json } = parseUpdateArgs(args);
+  if (json) throw new UsageError(`${USAGE}\n--json is only for outdated`);
+  const inventory = readInventory(dir);
+  const all = await resolveUpdates(inventory, sources);
+  const touchesCore = group === 'all' || group === 'core';
+  const inScope = {
+    all: all, only: selectChanges(all, only, inventoryNames(inventory)),
+    harnesses: all.filter(change => pinGroup(change) !== 'core'), core: all.filter(change => pinGroup(change) === 'core'),
+  }[group];
+  if (inScope.length) {
+    console.log('Updating:');
+    printChanges(inScope);
+  } else {
+    console.log('All selected pins are current.');
+  }
+  const next = applyChanges(inventory, inScope);
+  if (touchesCore) next.coreRefresh = { date: isoDay(today), openAdvisories: [] };
+  writeFileSync(path.join(dir, INVENTORY), toJson(next));
+  const freshGroups = {
+    all: NPM_GROUPS.map(npmGroup => npmGroup.id), only: [], core: ['core'],
+    harnesses: NPM_GROUPS.filter(npmGroup => npmGroup.id !== 'core').map(npmGroup => npmGroup.id),
+  }[group];
+  syncDerivedFiles(dir, { freshGroups, generateLockfile: generate });
+  if (touchesCore) {
+    const minSeverity = next.updatePolicy?.auditMinSeverity ?? 'high';
+    const remaining = npmAuditAdvisories(await sources.npmAudit(path.join(dir, path.dirname(LOCKFILE))), minSeverity);
+    next.coreRefresh.openAdvisories = remaining.map(advisory => advisory.id);
+    writeFileSync(path.join(dir, INVENTORY), toJson(next));
+    if (remaining.length) {
+      console.log('Advisories the refresh could not fix:');
+      remaining.forEach(printAdvisory);
+    }
+  }
+  const status = reportDrift(findDrift(dir));
+  if (status === 0) console.log('Next: review release notes, then run node docker/build.mjs and bash docker/verify-runtime.sh');
+  return status;
+}
+
 async function main([command = 'check', ...args]) {
   switch (command) {
     case 'check':
@@ -421,29 +639,17 @@ async function main([command = 'check', ...args]) {
       console.log(changed.length ? `Rewrote ${changed.join(', ')}.` : 'Nothing to rewrite.');
       return reportDrift(findDrift());
     }
-    case 'outdated':
-    case 'update': {
-      const inventory = readInventory();
-      const onlyIndex = args.indexOf('--only');
-      const only = onlyIndex === -1 ? [] : (args[onlyIndex + 1] ?? '').split(',').filter(Boolean);
-      const changes = selectChanges(await resolveUpdates(inventory, createSources()), only, inventoryNames(inventory));
-      if (!changes.length) {
-        console.log('All selected pins are current.');
-        return 0;
-      }
-      console.log(command === 'update' ? 'Updating:' : 'Updates available:');
-      printChanges(changes);
-      if (command === 'outdated') return 0;
-      writeFileSync(path.join(DOCKER_DIR, INVENTORY), toJson(applyChanges(inventory, changes)));
-      syncDerivedFiles(DOCKER_DIR, { freshLockfile: only.length === 0 });
-      const status = reportDrift(findDrift());
-      if (status === 0) {
-        console.log('Next: review release notes, then run node docker/build.mjs --no-cache and bash docker/verify-runtime.sh');
-      }
-      return status;
+    case 'outdated': {
+      const { group, json } = parseUpdateArgs(args);
+      if (group !== 'all') throw new UsageError(`${USAGE}\noutdated takes only --json`);
+      const { output, code } = await runOutdated({ inventory: readInventory(), sources: createSources(), today: new Date(), json });
+      console.log(output);
+      return code;
     }
+    case 'update':
+      return runUpdate({ args, sources: createSources(), today: new Date() });
     default:
-      console.error('usage: node docker/tools/inventory.mjs check | sync | outdated | update [--only name,...]');
+      console.error(USAGE);
       return 2;
   }
 }
@@ -455,6 +661,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   setDefaultAutoSelectFamilyAttemptTimeout(5000);
   main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => {
     console.error(error.message);
-    process.exitCode = 1;
+    process.exitCode = error instanceof UsageError ? 2 : 1;
   });
 }

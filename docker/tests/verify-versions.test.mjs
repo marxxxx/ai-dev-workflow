@@ -43,6 +43,14 @@ test('derives expectations from the inventory', () => {
   assert.equal(byLabel.serena, `rev=${inventory.sourceRevisions.serena}`);
 });
 
+test('harness pins come from harnessNpmPackages and live under the harness root', () => {
+  const checks = versionChecks(inventory, 'base');
+  const codex = checks.find(check => check.label === 'package @openai/codex');
+  assert.equal(codex.file, '/opt/agent-tools/harness/codex/node_modules/@openai/codex/package.json');
+  assert.equal(codex.expected, inventory.harnessNpmPackages['@openai/codex']);
+  assert.ok(!checks.some(check => check.label === 'package @openai/codex' && check.file.startsWith('/opt/agent-tools/node_modules')));
+});
+
 test('expects the upstream version of an epoch-prefixed Debian package', () => {
   const pinned = structuredClone(inventory);
   pinned.systemTools.dockerCliDebianPackage = '5:29.9.1-1~debian.12~bookworm';

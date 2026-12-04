@@ -1,0 +1,10 @@
+{
+  "name": "ai-dev-workflow-harness-codex",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned @openai/codex for ai-dev-workflow container images",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@openai/codex": "0.172.0"
+  }
+}

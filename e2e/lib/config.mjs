@@ -25,7 +25,7 @@ export function configHash(config) {
 export function harnessVersion(config, harnessId, inventory = path.join(ROOT, 'docker', 'tools', 'inventory.json')) {
   const harness = config.harnesses?.[harnessId];
   if (!harness) throw new Error(`unknown harness: ${harnessId}`);
-  const version = JSON.parse(readFileSync(inventory, 'utf8')).npmPackages?.[harness.inventoryPackage];
+  const version = JSON.parse(readFileSync(inventory, 'utf8')).harnessNpmPackages?.[harness.inventoryPackage];
   if (!version) throw new Error(`no inventory pin for ${harness.inventoryPackage}`);
   return version;
 }

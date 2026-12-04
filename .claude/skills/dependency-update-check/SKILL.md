@@ -18,7 +18,7 @@ one adjustable-breaking PR, one (or a few) needs-a-decision issue(s). **Never mi
 classes into one PR.**
 
 **The iron rule:** never hand-edit derived files (`docker/tools/package.json`,
-`package-lock.json`, `e2e/local/image/package.json` and its lockfile, `Dockerfile*` `ARG`/`FROM` lines, the `image:` line of
+`package-lock.json`, `docker/tools/harness/*/package.json` and lockfiles, `docker/tools/image-inventory.json`, `e2e/local/image/package.json` and its lockfile, the `docker/Dockerfile` `ARG`/`FROM` lines, the `image:` line of
 `agent-src/container/compose.dind.yml`, `agent-src/config/skills.json`). Always go through `inventory.json` +
 `node docker/tools/inventory.mjs sync` (or `update`; both generate lockfiles with the base image's npm, so they need Docker), per `docker/README.md` and `AGENTS.md`.
 
@@ -36,7 +36,16 @@ This resolves the latest upstream version for every npm package, the `node:24-bo
 image, the Azure CLI Debian package + azure-devops extension, `uv`, `tea`, the .NET SDK channel, and the
 serena / superpowers / `agentSkills` HEAD revisions and the `skills` CLI — honoring `updatePolicy` in `inventory.json` (major-version
 holds, `npmFollowDependency` coupling such as `playwright` following `@playwright/mcp`). Treat its
-output as the authoritative "current pin → latest available" diff for this pass.
+output as the authoritative "current pin → latest available" diff for this pass. It groups the
+result as Harness (the three harness CLIs), Core (everything else in the image) and Outside the
+image, then lists Advisories (npm audit of high or above on the core lockfile, Node security
+releases) and the core refresh status (`due` or `not due`; `--json` exits 3 when due).
+
+Harness and outside-the-image pins move on every pass (`update --harnesses`). Core pins move in a
+full refresh (`update --core`) every 7 days, i.e. when `outdated` says due, or when asked. `outdated`
+has no feed for some core components: for the pending core updates also check release notes and
+advisories of Debian packages, Chromium via Playwright, Azure CLI, `gh`, the Docker CLI and Serena.
+For an advisory that affects a component reachable from the agent runtime, pull the refresh forward.
 It only sees new versions under the pinned package name: a pinned tool that moved to a new
 npm package name never shows up, so also skim the harnesses'
 release notes for a rename or a new major line.
@@ -68,20 +77,24 @@ there changes the image even when no changelog entry calls it breaking.
 
 **Non-breaking → direct PR**
 
-1. `node docker/tools/inventory.mjs update --only <names>` for the non-breaking npm subset (or edit
+1. `node docker/tools/inventory.mjs update --harnesses` (every pass), `update --core` (when due, requested or pulled forward), or `update --only <names>` for a non-breaking npm subset (or edit
    `inventory.json` directly for non-npm pins, then `node docker/tools/inventory.mjs sync`).
+   To combine group updates with class separation, use `update --harnesses` / `update --core` when that group has no needs-a-decision pin;
+   otherwise run the group update, revert the held pin in `inventory.json`, run `node docker/tools/inventory.mjs sync`, and open the
+   decision issue (only `--core` or plain `update` records the refresh date, so a due refresh must still run).
 2. `node docker/tools/inventory.mjs check` must pass (no drift).
 3. `node docker/build.mjs` — confirm all three images still build.
 4. Run `npm ci --prefix docker/tools --ignore-scripts`, then `bash docker/verify-runtime.sh`, the
    same verification CI's container job runs (unit tests, in-image tool and MCP probes, runtime and
    dind smoke, Serena C#), **if a container runtime is available**; note in the PR if it could not run.
 5. Open a PR titled `chore(docker): update <deps> (non-breaking)` summarizing each bump with a link
-   to its changelog / release notes, and stating what was verified (check, build, tests).
+   to its changelog / release notes, naming which group moved (harness, core, outside the image) and why
+   (7-day interval, advisory id, or request), and stating what was verified (check, build, tests).
 
 **Adjustable breaking → PR with fixes**
 
 1. Apply the same `update` / `sync` steps for this subset.
-2. Make the **minimal** corresponding changes in `docker/Dockerfile*`, `docker/*.sh`,
+2. Make the **minimal** corresponding changes in `docker/Dockerfile`, `docker/*.sh`,
    `docker/tools/*.mjs`, or MCP/config wiring so the stack keeps working — do not over-refactor
    beyond what the breaking change requires.
 3. Verify with `inventory.mjs check`, `node docker/build.mjs`, and `docker/verify-runtime.sh` (step 4 above).
@@ -100,11 +113,13 @@ there changes the image even when no changelog entry calls it breaking.
    - the specific breaking change(s) found and why they need a human call;
    - any `updatePolicy` entry in force (e.g. `npmMajorHolds`);
    - a recommendation if you have one, **clearly marked as a suggestion**.
-3. `@`-mention the repository owner for direction; do **not** open a PR for these in this pass.
+3. An advisory that `outdated` still lists as open after a refresh (recorded in `coreRefresh.openAdvisories`)
+   also gets such an issue.
+4. `@`-mention the repository owner for direction; do **not** open a PR for these in this pass.
 
 ## Constraints
 
-- **Never hand-edit** `docker/tools/package.json`, `package-lock.json`, `Dockerfile*`
+- **Never hand-edit** `docker/tools/package.json`, `package-lock.json`, the `docker/tools/harness/*` files, `docker/tools/image-inventory.json`, the `docker/Dockerfile`
   `ARG`/`FROM` lines, the dind overlay's `image:` line or `agent-src/config/skills.json` — always route through `inventory.json` + `inventory.mjs sync`/`update`.
 - Keep the three outcome classes in **separate** PRs/issues; never combine a non-breaking bump and
   a breaking adjustment in one PR.
@@ -114,7 +129,7 @@ there changes the image even when no changelog entry calls it breaking.
 
 ## Common Mistakes
 
-- Editing `Dockerfile` `FROM`/`ARG` or `package-lock.json` by hand instead of via `inventory.json`.
+- Editing `docker/Dockerfile` `FROM`/`ARG` or `package-lock.json` by hand instead of via `inventory.json`.
 - Bundling a mechanical breaking-change fix into the non-breaking PR "since it's small."
 - Bumping a pin that `npmMajorHolds` is deliberately holding without opening a decision issue.
 - Claiming build/tests passed without a container runtime — say so instead of implying full

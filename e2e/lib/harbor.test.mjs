@@ -12,7 +12,7 @@ test('harbor args pin agent, model, version and the constrained simulated user',
   assert.equal(a[0], 'run');
   assert.equal(pair('-a'), 'agents.codex_subscription:CodexSubscription');
   assert.equal(pair('-m'), 'openai/gpt-6.1-sol');
-  const pin = JSON.parse(readFileSync(new URL('../../docker/tools/inventory.json', import.meta.url), 'utf8')).npmPackages['@openai/codex'];
+  const pin = JSON.parse(readFileSync(new URL('../../docker/tools/inventory.json', import.meta.url), 'utf8')).harnessNpmPackages['@openai/codex'];
   assert.ok(a.includes(`version=${pin}`));
   assert.ok(a.includes('reasoning_effort=high'));
   assert.equal(pair('--user-model'), 'claude-sonnet-5-5');

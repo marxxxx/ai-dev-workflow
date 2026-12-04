@@ -369,7 +369,7 @@ test('concurrent starts sharing one home and one pid do not fail', linkTest, asy
 });
 
 // Agents start MCP servers with a reduced environment, so the .NET image's build redirect
-// (Dockerfile.dotnet ENV) must reach Serena and its Roslyn server through the server env.
+// (stack-dotnet ENV) must reach Serena and its Roslyn server through the server env.
 const DOTNET_ENVIRONMENT = {
   ArtifactsPath: '/home/dev/artifacts',
   NUGET_PACKAGES: '/home/dev/.nuget/packages',

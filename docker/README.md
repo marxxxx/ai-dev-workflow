@@ -13,13 +13,25 @@ From the ai-dev-workflow checkout (PowerShell and POSIX use the same commands):
 ```text
 node docker/build.mjs                              # tags <image>:<YYYY.MM.DD> and <image>:latest
 node docker/build.mjs --tag 2026.09.11.2 --no-cache
+node docker/build.mjs --cache-from marxx/ai-dev-workflow   # reuse a published build
 ```
 
-The script first checks every pin against `tools/inventory.json`, then builds the
-base and derives the Node and .NET variants from exactly that base build (`BASE_IMAGE`
-build argument). Each image carries OCI version/revision labels (`docker inspect`).
-Plain `docker build -f docker/Dockerfile[.node|.dotnet] … docker` still works and
-produces `latest` only.
+The script first checks every pin against `tools/inventory.json`, then builds the base
+and the Node and .NET variants from the one `docker/Dockerfile`. Each image carries OCI
+version/revision labels (`docker inspect`). A single variant builds with plain Docker and
+produces `latest` only:
+
+```text
+docker build -f docker/Dockerfile --build-arg STACK=node -t ai-dev-workflow-node docker
+```
+
+`STACK` is `generic` (the base), `node` or `dotnet`. `--cache-from <repository>` reuses the
+layers of the published images; it needs a `docker-container` buildx builder
+(`docker buildx create --use`).
+
+The layers run from stable to volatile: the base and the stack tools at the bottom, the
+three harness CLIs and the runtime scripts on top. A harness update therefore downloads only
+those top layers.
 
 The build context is the standalone `docker/` directory. The base includes all
 three agents, local Serena, Playwright MCP and its matching Chromium, Context7,
@@ -41,7 +53,9 @@ repository, `marxx/ai-dev-workflow` by default:
 | Node | `node-2026.09.11` | `node-latest` |
 | .NET | `dotnet-2026.09.11` | `dotnet-latest` |
 
-The version is the UTC build date; a second build on the same day replaces that tag.
+The version is the UTC build date. A dated tag exists only for a build whose content changed;
+a build identical to the current `latest` is not pushed. CI's *Run workflow* has the input
+*Rebuild the images without cache* to force a fresh build.
 Configure under *Settings → Secrets and variables → Actions*:
 
 - secret `DOCKERHUB_TOKEN`: Docker Hub personal access token with *Read & Write* scope
@@ -475,16 +489,19 @@ Node version, all Node CLIs and MCP servers, uv, `tea`, Azure CLI and its `azure
 extension, the Docker CLI packages and the dind image of the opt-in overlay, Serena/Superpowers
 revisions, the .NET SDK and `dotnet-ef`, and — outside the image — the `skills` CLI version and the
 commit of each third-party skill (`agentSkills`, today `show-me`) that `adw init`/`upgrade` install
-into consuming projects. `tools/package.json`, `tools/package-lock.json`, the Dockerfile
-`FROM`/`ARG` pins, the `image:` line of `agent-src/container/compose.dind.yml` and
+into consuming projects. `tools/package.json`, `tools/package-lock.json`, `tools/harness/*/package.json`
+with their lockfiles, `tools/image-inventory.json`, the `FROM`/`ARG` pins of `Dockerfile`, the `image:` line of `agent-src/container/compose.dind.yml` and
 `agent-src/config/skills.json` are derived from it; do not edit them by hand. The inventory is copied
 to `/opt/agent-tools/inventory.json` and every build verifies the installed versions
 against it (`tools/verify-versions.mjs`). OS packages still use apt repositories, so
 this is a versioned tool runtime, not a claim of byte-identical rebuilds.
 
 ```text
-node docker/tools/inventory.mjs outdated     # newer upstream versions (read-only)
-node docker/tools/inventory.mjs update       # all pins, fresh lockfile
+node docker/tools/inventory.mjs outdated     # newer upstream versions, advisories, refresh status (read-only)
+node docker/tools/inventory.mjs outdated --json
+node docker/tools/inventory.mjs update --harnesses   # harness CLIs and the pins outside the image
+node docker/tools/inventory.mjs update --core        # full core refresh
+node docker/tools/inventory.mjs update               # both
 node docker/tools/inventory.mjs update --only @anthropic-ai/claude-code,@openai/codex
 node docker/tools/inventory.mjs sync         # re-derive after editing inventory.json by hand
 node docker/tools/inventory.mjs check        # drift gate (CI and build.mjs)
@@ -507,14 +524,25 @@ Serena, Superpowers and the `agentSkills` repositories follow their default-bran
 `skills` CLI follows npm `latest`); the base and dind images keep
 their tags (`docker:29-dind` follows the latest 29.x) and refresh the digest. Raise a hold or channel deliberately by editing the policy.
 
+Harness CLI pins (and the pins outside the image) update with every pass. The core pins,
+everything else in the image, are refreshed together every 7 days
+(`updatePolicy.coreRefreshIntervalDays`), earlier for a security advisory or when needed.
+`outdated` flags npm advisories of severity high or above in the core lockfile and Node
+security releases, and prints `Core refresh: due` or `not due`. With `--json` it exits 0 when
+nothing is due, 3 when a core refresh is due, 1 when a check failed and 2 on a usage error.
+`update --core` also records the refresh date, which rebuilds the system packages, and
+records advisories that are still open afterwards; those need a decision issue. `update --only`
+changes just the named pins and records no date.
+
 Update workflow:
 
-1. `node docker/tools/inventory.mjs update`, then read the upstream release notes for
+1. `node docker/tools/inventory.mjs update --harnesses`, or plain `update` (both groups) when a core refresh is due, then read the upstream release notes for
    the printed changes. Watch for changed agent CLI flags and config formats
    (`launch-agent.mjs`, `verify-agent-config.sh`) and compare the ADO MCP tool list
    with `ADO_MCP_TOOLS` and the ticketing include.
-2. `npm ci --prefix docker/tools --ignore-scripts`, then `node docker/build.mjs --no-cache`;
-   `--no-cache` also refreshes unpinned apt packages such as `gh`.
+2. `npm ci --prefix docker/tools --ignore-scripts`, then `node docker/build.mjs`. The refresh date
+   rebuilds the system packages, including unpinned ones such as `gh`; add `--no-cache` to force a
+   full rebuild.
 3. `npm test`, `bash docker/verify-runtime.sh`, then the live acceptance below.
 4. Commit `tools/inventory.json` together with the derived files.
 

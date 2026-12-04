@@ -5,10 +5,7 @@
   "description": "Pinned Node tool runtime for ai-dev-workflow container images",
   "license": "UNLICENSED",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.333",
     "@azure-devops/mcp": "2.11.1",
-    "@openai/codex": "0.172.0",
-    "@opencode/cli": "2.4.3",
     "@playwright/mcp": "0.0.86",
     "@upstash/context7-mcp": "4.9.2",
     "ccusage": "20.1.2",

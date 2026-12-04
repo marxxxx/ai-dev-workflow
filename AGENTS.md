@@ -124,7 +124,9 @@ publishes to npm via trusted publishing (it skips versions already on npm).
 ## Container images (`docker/`)
 
 Hand-maintained, not generated. `docker/tools/inventory.json` is the single source for tool pins;
-`docker/tools/package.json`, its lockfile, `e2e/local/image/package.json` and its lockfile, Dockerfile `FROM`/`ARG` pins, the `image:` line of
+`docker/tools/package.json`, its lockfile, `docker/tools/harness/*/package.json` and their lockfiles,
+`docker/tools/image-inventory.json`, `e2e/local/image/package.json` and its lockfile, the `FROM`/`ARG` pins of the one
+`docker/Dockerfile`, the `image:` line of
 `agent-src/container/compose.dind.yml` and `agent-src/config/skills.json` (`agentSkills`) are derived — never
 hand-edit them (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
 

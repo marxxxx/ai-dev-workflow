@@ -6,7 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   applyChanges, findDrift, latestDebianVersion, latestVersion, lockfileCommand, lockfileStale, renderDerivedFiles,
-  resolveUpdates, selectChanges, syncDerivedFiles,
+  imageInventory, resolveUpdates, selectChanges, syncDerivedFiles,
+  EXIT_REFRESH_DUE, pinGroup, npmAuditAdvisories, nodeSecurityAdvisories, coreRefreshStatus, outdatedReport,
+  parseUpdateArgs, parseAuditOutput, runOutdated, runUpdate,
 } from '../tools/inventory.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
@@ -17,8 +19,9 @@ const skillsConfig = '../agent-src/config/skills.json';
 // The ACP layer adw e2e builds on a project's dev image (e2e/local/image), derived from e2eNpmPackages.
 const e2ePackage = '../e2e/local/image/package.json';
 const e2eLockfile = '../e2e/local/image/package-lock.json';
-const pinnedFiles = ['Dockerfile', 'Dockerfile.dotnet', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
-  'tools/inventory.json', 'tools/package.json', 'tools/package-lock.json'];
+const harnessFiles = ['claude', 'codex', 'opencode'].flatMap(short => [`tools/harness/${short}/package.json`, `tools/harness/${short}/package-lock.json`]);
+const pinnedFiles = ['Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
+  'tools/inventory.json', 'tools/package.json', 'tools/package-lock.json', 'tools/image-inventory.json', ...harnessFiles];
 
 function fixture(t) {
   const base = mkdtempSync(path.join(tmpdir(), 'agent-inventory-'));
@@ -45,12 +48,54 @@ test('reports each derived file that disagrees with the inventory', t => {
   const root = fixture(t);
   editJson(path.join(root, 'tools/inventory.json'), inventory => {
     inventory.systemTools.uv = '9.9.9';
-    inventory.npmPackages['@anthropic-ai/claude-code'] = '9.9.9';
+    inventory.npmPackages.yarn = '9.9.9';
   });
   const drift = findDrift(root).join('\n');
   assert.match(drift, /Dockerfile.*UV_VERSION/);
   assert.match(drift, /tools\/package\.json/);
   assert.match(drift, /package-lock\.json/);
+});
+
+test('harness CLIs are pinned in their own group, one lockfile each', () => {
+  const inventory = JSON.parse(readFileSync(path.join(dockerDir, 'tools/inventory.json'), 'utf8'));
+  assert.deepEqual(Object.keys(inventory.harnessNpmPackages).sort(), ['@anthropic-ai/claude-code', '@openai/codex', '@opencode/cli']);
+  for (const name of Object.keys(inventory.harnessNpmPackages)) assert.ok(!(name in inventory.npmPackages), name);
+  for (const short of ['claude', 'codex', 'opencode']) {
+    const manifest = JSON.parse(readFileSync(path.join(dockerDir, `tools/harness/${short}/package.json`), 'utf8'));
+    assert.equal(Object.keys(manifest.dependencies).length, 1, short);
+  }
+});
+
+test('reports a harness lockfile that disagrees with the inventory', t => {
+  const root = fixture(t);
+  editJson(path.join(root, 'tools/inventory.json'), inventory => { inventory.harnessNpmPackages['@openai/codex'] = '9.9.9'; });
+  const drift = findDrift(root).join('\n');
+  assert.match(drift, /tools\/harness\/codex\/package\.json/);
+  assert.match(drift, /tools\/harness\/codex\/package-lock\.json/);
+});
+
+test('the image inventory holds only the pins baked into the image', () => {
+  const image = imageInventory(sampleInventory());
+  assert.deepEqual(Object.keys(image).sort(),
+    ['baseImage', 'derivedImages', 'harnessNpmPackages', 'npmPackages', 'sourceRevisions', 'systemTools']);
+  const committed = JSON.parse(readFileSync(path.join(dockerDir, 'tools/image-inventory.json'), 'utf8'));
+  assert.deepEqual(Object.keys(committed).filter(key => key !== '$comment').sort(), Object.keys(image).sort());
+  for (const key of ['e2eNpmPackages', 'agentSkills', 'updatePolicy', 'dindImage', 'coreRefresh']) assert.ok(!(key in committed), key);
+});
+
+test('an e2e or skill bump does not change the image inventory', t => {
+  const root = fixture(t);
+  const render = () => {
+    const inventory = JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
+    const current = Object.fromEntries(pinnedFiles.map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
+    return renderDerivedFiles(inventory, current)['tools/image-inventory.json'];
+  };
+  const before = render();
+  editJson(path.join(root, 'tools/inventory.json'), inventory => {
+    inventory.e2eNpmPackages.acpx = '9.9.9';
+    inventory.agentSkills.cli = '9.9.9';
+  });
+  assert.equal(render(), before);
 });
 
 test('the ACP packages are e2e-only pins', () => {
@@ -136,14 +181,13 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
   });
   syncDerivedFiles(root, { regenerateLockfile: false });
   const dockerfile = readFileSync(path.join(root, 'Dockerfile'), 'utf8');
-  assert.match(dockerfile, /^FROM node:24-bookworm-slim@sha256:abc$/m);
+  assert.match(dockerfile, /^FROM node:24-bookworm-slim@sha256:abc AS core$/m);
   assert.match(dockerfile, /^ARG UV_VERSION=9\.9\.9$/m);
   assert.match(dockerfile, /^ARG AZURE_DEVOPS_EXTENSION_VERSION=8\.8\.8$/m);
   assert.match(dockerfile, /^ARG TEA_VERSION=7\.7\.7$/m);
   assert.match(dockerfile, new RegExp(`^ARG SERENA_REVISION=${'f'.repeat(40)}$`, 'm'));
-  const dotnetDockerfile = readFileSync(path.join(root, 'Dockerfile.dotnet'), 'utf8');
-  assert.match(dotnetDockerfile, /^ARG DOTNET_SDK_VERSION=10\.0\.999$/m);
-  assert.match(dotnetDockerfile, /^ARG DOTNET_EF_VERSION=10\.0\.99$/m);
+  assert.match(dockerfile, /^ARG DOTNET_SDK_VERSION=10\.0\.999$/m);
+  assert.match(dockerfile, /^ARG DOTNET_EF_VERSION=10\.0\.99$/m);
   assert.match(dockerfile, /^ARG DOCKER_CLI_VERSION=5:99\.0\.0-1~debian\.12~bookworm$/m);
   const dind = readFileSync(path.join(root, dindOverlay), 'utf8');
   assert.match(dind, /^ {4}image: docker:99-dind@sha256:def$/m);
@@ -153,7 +197,7 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
 test('rendering fails closed when a pinned ARG is missing', t => {
   const root = fixture(t);
   const inventory = JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
-  const current = Object.fromEntries(['Dockerfile', 'Dockerfile.dotnet', 'tools/package.json', e2ePackage]
+  const current = Object.fromEntries(['Dockerfile', 'tools/package.json', e2ePackage, ...harnessFiles.filter(file => file.endsWith('package.json'))]
     .map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
   current.Dockerfile = current.Dockerfile.replace(/^ARG UV_VERSION=.*\n/m, '');
   assert.throws(() => renderDerivedFiles(inventory, current), /UV_VERSION/);
@@ -188,13 +232,13 @@ function sampleInventory() {
   return {
     baseImage: { reference: 'node:24-bookworm-slim@sha256:old', node: '24.1.0' },
     npmPackages: {
-      '@anthropic-ai/claude-code': '2.1.0',
       '@azure-devops/mcp': '2.10.0',
       '@playwright/mcp': '0.0.80',
       playwright: '1.63.0-alpha-2026-08-31',
       'typescript-serena': 'npm:typescript@5.9.3',
       yarn: '1.22.22',
     },
+    harnessNpmPackages: { '@anthropic-ai/claude-code': '2.1.0' },
     e2eNpmPackages: { acpx: '0.11.2' },
     systemTools: {
       azureCliDebianPackage: '2.90.0-1~bookworm',
@@ -212,10 +256,13 @@ function sampleInventory() {
       cli: '1.7.0',
       skills: { 'show-me': { repository: 'humanlayer/skills', path: 'plugins/show-me/skills/show-me', revision: 'd'.repeat(40) } },
     },
+    coreRefresh: { date: '2026-12-01', openAdvisories: [] },
     updatePolicy: {
       npmMajorHolds: { '@azure-devops/mcp': 2, 'typescript-serena': 5 },
       npmFollowDependency: { playwright: '@playwright/mcp' },
       dotnetChannel: '10.0',
+      coreRefreshIntervalDays: 7,
+      auditMinSeverity: 'high',
     },
   };
 }
@@ -270,6 +317,8 @@ function fakeSources() {
       assert.equal(channel, '10.0');
       return '10.0.402';
     },
+    nodeReleases: async () => [],
+    npmAudit: async () => ({ vulnerabilities: {} }),
   };
 }
 
@@ -307,8 +356,175 @@ test('applies selected changes and keeps followers with their target', async () 
   const next = applyChanges(inventory, selected);
   assert.equal(next.npmPackages['@playwright/mcp'], '0.0.81');
   assert.equal(next.npmPackages.playwright, '1.64.0-alpha-2026-09-10');
-  assert.equal(next.npmPackages['@anthropic-ai/claude-code'], '2.1.0');
+  assert.equal(next.harnessNpmPackages['@anthropic-ai/claude-code'], '2.1.0');
   assert.equal(inventory.npmPackages['@playwright/mcp'], '0.0.80', 'input inventory is not mutated');
   assert.deepEqual(changes.find(change => change.name === 'acpx').path, ['e2eNpmPackages', 'acpx']);
+  assert.deepEqual(changes.find(change => change.name === '@anthropic-ai/claude-code').path, ['harnessNpmPackages', '@anthropic-ai/claude-code']);
   assert.throws(() => selectChanges(changes, ['no-such-tool']), /no-such-tool/);
+});
+
+const today = new Date('2026-12-10T12:00:00Z');
+const auditJson = () => ({
+  vulnerabilities: {
+    x: { name: 'x', via: [
+      { source: 1, name: 'x', title: 't', severity: 'high', url: 'https://github.com/advisories/GHSA-aaaa' },
+      { source: 2, name: 'x', title: 'u', severity: 'moderate', url: 'https://github.com/advisories/GHSA-bbbb' },
+      'y',
+    ] },
+    y: { name: 'y', via: [{ source: 3, name: 'y', title: 'v', severity: 'critical' }] },
+  },
+});
+const withRefresh = (date, openAdvisories = []) => ({ ...sampleInventory(), coreRefresh: date && { date, openAdvisories } });
+
+test('groups changes into harness, core and outside the image', async () => {
+  const changes = await resolveUpdates(sampleInventory(), fakeSources());
+  const group = Object.fromEntries(changes.map(change => [change.name, pinGroup(change)]));
+  assert.equal(group['@anthropic-ai/claude-code'], 'harness');
+  for (const name of ['baseImage', 'dindImage', '@playwright/mcp', 'uv', 'serena', 'dotnetSdk']) assert.equal(group[name], 'core', name);
+  for (const name of ['acpx', 'skills', 'show-me']) assert.equal(group[name], 'other', name);
+});
+
+test('the core refresh is due after the interval', () => {
+  const status = date => coreRefreshStatus({ inventory: withRefresh(date), today, advisories: [] });
+  const due = status('2026-12-03');
+  assert.equal(due.due, true);
+  assert.match(due.reasons[0], /^interval: last refresh 2026-12-03, 7 days ago \(interval 7 days\)$/);
+  assert.equal(status('2026-12-04').due, false);
+  const never = status(undefined);
+  assert.equal(never.due, true);
+  assert.deepEqual(never.reasons, ['never refreshed']);
+});
+
+test('a high npm advisory makes the core refresh due, a moderate one does not', () => {
+  const advisories = npmAuditAdvisories(auditJson(), 'high');
+  assert.deepEqual(advisories.map(a => [a.id, a.source, a.package, a.severity]),
+    [['GHSA-aaaa', 'npm', 'x', 'high'], ['npm-3', 'npm', 'y', 'critical']]);
+  assert.deepEqual(npmAuditAdvisories(auditJson(), 'moderate').map(a => a.id), ['GHSA-aaaa', 'GHSA-bbbb', 'npm-3']);
+  const status = coreRefreshStatus({ inventory: withRefresh('2026-12-09'), today, advisories });
+  assert.equal(status.due, true);
+  assert.ok(status.reasons.includes('advisory: GHSA-aaaa x (high)'), status.reasons.join('|'));
+});
+
+test('an advisory still open after the last refresh does not make it due', async () => {
+  const advisories = npmAuditAdvisories(auditJson(), 'high').slice(0, 1);
+  const inventory = withRefresh('2026-12-09', ['GHSA-aaaa']);
+  assert.equal(coreRefreshStatus({ inventory, today, advisories }).due, false);
+  const report = outdatedReport({ inventory, changes: [], advisories, today });
+  assert.equal(report.advisories[0].open, true);
+});
+
+test('a node security release counts only once the base image carries it', () => {
+  const releases = [{ version: 'v24.24.0', security: true }, { version: 'v24.23.1', security: false }, { version: 'v25.1.0', security: true },
+    { version: 'v24.23.0', security: true }];
+  assert.deepEqual(nodeSecurityAdvisories(releases, '24.23.0', '24.23.0'), []);
+  assert.deepEqual(nodeSecurityAdvisories(releases, '24.23.0', '24.24.0'), [{
+    source: 'node', package: 'node', severity: 'security-release', id: 'node-v24.24.0',
+    title: 'Node.js 24.24.0 security release', url: 'https://nodejs.org/en/blog/release/v24.24.0',
+  }]);
+});
+
+test('outdated --json exits 3 when the core refresh is due and 0 otherwise', async () => {
+  const due = await runOutdated({ inventory: sampleInventory(), sources: fakeSources(), today, json: true });
+  assert.equal(due.code, EXIT_REFRESH_DUE);
+  assert.equal(JSON.parse(due.output).coreRefresh.due, true);
+  const current = await runOutdated({ inventory: withRefresh('2026-12-09'), sources: fakeSources(), today, json: true });
+  assert.equal(current.code, 0);
+  assert.equal(JSON.parse(current.output).coreRefresh.due, false);
+  const human = await runOutdated({ inventory: sampleInventory(), sources: fakeSources(), today, json: false });
+  assert.equal(human.code, 0);
+  assert.match(human.output, /Harness updates:[\s\S]*Core updates:[\s\S]*Outside the image:[\s\S]*Core refresh: due \(interval: last refresh 2026-12-01/);
+});
+
+// Stands in for the Docker-based lockfile generation: a lockfile that matches the manifest next to it.
+function stubLockfile() {
+  return (inventory, dir) => {
+    const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const packages = { '': { dependencies: manifest.dependencies } };
+    for (const [name, spec] of Object.entries(manifest.dependencies)) {
+      const version = spec.replace(/^npm:.*@/, '');
+      packages[`node_modules/${name}`] = { version, ...(name === '@playwright/mcp' ? { dependencies: { playwright: inventory.npmPackages.playwright } } : {}) };
+    }
+    writeFileSync(path.join(dir, 'package-lock.json'), `${JSON.stringify({ lockfileVersion: 3, packages })}\n`);
+  };
+}
+
+function updateSources() {
+  const sources = fakeSources();
+  const fallback = sources.npmPackument;
+  sources.npmPackument = async name => {
+    try { return await fallback(name); } catch { return { 'dist-tags': { latest: '99.0.0' }, versions: { '99.0.0': {} } }; }
+  };
+  sources.npmAudit = async () => auditJson();
+  return sources;
+}
+
+const readInventoryFile = root => JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
+
+test('update --core records the refresh date and the advisories it could not fix', async t => {
+  const root = fixture(t);
+  const before = readInventoryFile(root);
+  const code = await runUpdate({ dir: root, args: ['--core'], sources: updateSources(), today, generateLockfile: stubLockfile() });
+  assert.equal(code, 0);
+  const after = readInventoryFile(root);
+  assert.deepEqual(after.coreRefresh, { date: '2026-12-10', openAdvisories: ['GHSA-aaaa', 'npm-3'] });
+  assert.deepEqual(after.harnessNpmPackages, before.harnessNpmPackages);
+  assert.notEqual(after.systemTools.uv, before.systemTools.uv);
+  assert.match(readFileSync(path.join(root, 'Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2026-12-10$/m);
+});
+
+test('update --core stamps the date even when no pin changed', async t => {
+  const root = fixture(t);
+  const sources = { ...fakeSources(), npmAudit: async () => ({ vulnerabilities: {} }) };
+  const current = await resolveUpdates(readInventoryFile(root), updateSources());
+  editJson(path.join(root, 'tools/inventory.json'), inventory => {
+    inventory.coreRefresh = { date: '2026-01-01', openAdvisories: ['GHSA-old'] };
+    Object.assign(inventory, applyChanges(inventory, current));
+  });
+  const code = await runUpdate({ dir: root, args: ['--core'], sources: { ...updateSources(), npmAudit: sources.npmAudit }, today, generateLockfile: stubLockfile() });
+  assert.equal(code, 0);
+  assert.deepEqual(readInventoryFile(root).coreRefresh, { date: '2026-12-10', openAdvisories: [] });
+});
+
+test('update --harnesses leaves core pins and the refresh date alone', async t => {
+  const root = fixture(t);
+  const before = readInventoryFile(root);
+  const code = await runUpdate({ dir: root, args: ['--harnesses'], sources: updateSources(), today, generateLockfile: stubLockfile() });
+  assert.equal(code, 0);
+  const after = readInventoryFile(root);
+  assert.notDeepEqual(after.harnessNpmPackages, before.harnessNpmPackages);
+  assert.deepEqual(after.coreRefresh, before.coreRefresh);
+  assert.deepEqual(after.npmPackages, before.npmPackages);
+  assert.deepEqual(after.systemTools, before.systemTools);
+  assert.deepEqual(after.baseImage, before.baseImage);
+});
+
+test('rejects combined update selectors', () => {
+  assert.throws(() => parseUpdateArgs(['--core', '--harnesses']), /usage/);
+  assert.throws(() => parseUpdateArgs(['--core', '--only', 'uv']), /usage/);
+  assert.deepEqual(parseUpdateArgs([]), { group: 'all', only: [], json: false });
+  assert.deepEqual(parseUpdateArgs(['--only', 'a,b', '--json']), { group: 'only', only: ['a', 'b'], json: true });
+});
+
+test('sync renders the core refresh date into the Dockerfile', t => {
+  const root = fixture(t);
+  editJson(path.join(root, 'tools/inventory.json'), inventory => { inventory.coreRefresh.date = '2030-01-02'; });
+  assert.match(findDrift(root).join('\n'), /Dockerfile.*CORE_REFRESH/);
+  syncDerivedFiles(root, { regenerateLockfile: false });
+  assert.match(readFileSync(path.join(root, 'Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2030-01-02$/m);
+  assert.deepEqual(findDrift(root), []);
+});
+
+test('an npm audit that could not run is an error, not "no advisories"', () => {
+  const failed = JSON.stringify({ message: 'request to https://registry.npmjs.org failed', error: { code: 'ENOTFOUND', summary: 'offline' } });
+  assert.throws(() => parseAuditOutput({ stdout: failed, status: 1 }, '/x'), /npm audit in \/x failed: request to/);
+  assert.throws(() => parseAuditOutput({ stdout: '{}', status: 0 }, '/x'), /failed/);
+  assert.throws(() => parseAuditOutput({ stdout: '', error: new Error('spawn npm ENOENT') }, '/x'), /ENOENT/);
+  assert.throws(() => parseAuditOutput({ stdout: null, error: new Error('spawn npm ENOENT') }, '/x'), /npm audit in \/x.*spawn npm ENOENT/);
+  assert.deepEqual(parseAuditOutput({ stdout: '{"vulnerabilities":{}}', status: 1 }, '/x'), { vulnerabilities: {} });
+});
+
+test('rejects update --only without a value', () => {
+  assert.throws(() => parseUpdateArgs(['--only']), /usage/);
+  assert.throws(() => parseUpdateArgs(['--only', '']), /usage/);
+  assert.throws(() => parseUpdateArgs(['--only', ',']), /usage/);
 });
