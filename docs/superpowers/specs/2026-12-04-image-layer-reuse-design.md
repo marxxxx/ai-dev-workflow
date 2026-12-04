@@ -158,6 +158,25 @@ proven as in "Verification".
 - The `dependency-update-check` skill: each pass updates harness pins; it performs a core refresh when
   due (interval or advisory) or requested, and says in the PR which group moved and why.
 
+### 4. Ready for security automation
+
+A next step (not part of this change) is automated security fixes: Renovate on `inventory.json`, or
+a scheduled workflow that runs our own commands and opens PRs, plus an image scan (e.g. Trivy). So
+that this change does not tie the cadence and advisory logic to the skill, everything above is
+usable by a machine without the skill:
+
+- `inventory.mjs outdated --json` prints the same result as structured data: harness and core
+  updates as separate groups, each advisory found (source, package, severity, id/link), and whether a
+  core refresh is due with its reasons. The exit code is defined and documented: 0 = nothing due,
+  a distinct non-zero code = core refresh due (interval or advisory), another = the check itself
+  failed (e.g. network). Plain `outdated` keeps its human-readable output and exits 0 when it ran.
+- `inventory.mjs update --harnesses` and `update --core` are non-interactive (no prompts) and leave
+  the tree drift-free (`check` passes), so a workflow can run them and commit the result.
+- The CI "rebuild without cache" input works through `workflow_dispatch` (and therefore the GitHub
+  API/`gh workflow run`), not only from the web UI.
+- The policy numbers (interval, audit severity threshold) live in `updatePolicy`, not in code, so a
+  later tool can read or replace them.
+
 ## Upgrade path and E2E
 
 - **Consuming projects:** nothing to do. Names, tags and contents are unchanged; they download less.
@@ -170,6 +189,7 @@ proven as in "Verification".
 
 - Unit tests for the new `build.mjs` plan (stages/targets, cache options, skip-push decision from
   layer lists and configs) and `inventory.mjs` grouping, due logic (interval, npm audit severity,
+  `outdated --json` shape and exit codes,
   Node security releases; network responses faked) and the reduced image inventory.
 - `verify-runtime.sh` passes on all three images as today.
 - **Reuse proof** (the main risk): two consecutive CI builds with no image input change produce
