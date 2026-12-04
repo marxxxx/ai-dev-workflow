@@ -30,7 +30,7 @@ ARG DOCKER_CLI_VERSION=5:29.10.1-1~debian.12~bookworm
 ARG DOCKER_BUILDX_VERSION=0.39.1-1~debian.12~bookworm
 ARG DOCKER_COMPOSE_VERSION=5.8.1-1~debian.12~bookworm
 # Bumped by `inventory.mjs update --core`: a new value invalidates this layer and everything after it.
-ARG CORE_REFRESH=2026-12-01
+ARG CORE_REFRESH=2026-12-04
 RUN set -eux; \
     echo "core refresh ${CORE_REFRESH}"; \
     apt-get update; \
@@ -99,8 +99,8 @@ RUN set -eux; \
 
 # Pin uv and install Serena as a real offline-usable tool, including its Python runtime.
 COPY tools/prepare-serena-config.mjs tools/serena-typescript.mjs /tmp/
-ARG UV_VERSION=0.13.10
-ARG SERENA_REVISION=46f5dca7a0847be965bee988b4efa3ca14cedb3b
+ARG UV_VERSION=0.13.12
+ARG SERENA_REVISION=ea2578fd3a9e4c6e4ecd6ecabca5b303a5621950
 RUN set -eux; \
     curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/install-uv.sh; \
     sh /tmp/install-uv.sh; \

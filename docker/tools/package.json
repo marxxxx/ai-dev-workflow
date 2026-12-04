@@ -7,11 +7,11 @@
   "dependencies": {
     "@azure-devops/mcp": "2.11.1",
     "@playwright/mcp": "0.0.86",
-    "@upstash/context7-mcp": "4.9.2",
+    "@upstash/context7-mcp": "4.9.4",
     "ccusage": "20.1.2",
     "jsonc-parser": "3.3.1",
     "playwright": "1.66.0-alpha-2026-11-18",
-    "pnpm": "12.25.1",
+    "pnpm": "12.26.0",
     "smol-toml": "1.9.1",
     "typescript": "7.0.2",
     "typescript-language-server": "6.1.0",
