@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPlan, defaultTag, pushPlan, VARIANTS } from '../build.mjs';
+import { buildPlan, defaultTag, publishPlan, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 
@@ -34,29 +34,82 @@ test('rejects tags Docker would not accept', () => {
   }
 });
 
-test('tags every variant into one repository before pushing anything', () => {
-  const repo = 'marxx/ai-dev-workflow';
-  assert.deepEqual(pushPlan({ tag: '2026.09.11', repository: repo }), [
-    ['tag', 'ai-dev-workflow:2026.09.11', `${repo}:2026.09.11`],
-    ['tag', 'ai-dev-workflow:2026.09.11', `${repo}:latest`],
-    ['tag', 'ai-dev-workflow-node:2026.09.11', `${repo}:node-2026.09.11`],
-    ['tag', 'ai-dev-workflow-node:2026.09.11', `${repo}:node-latest`],
-    ['tag', 'ai-dev-workflow-dotnet:2026.09.11', `${repo}:dotnet-2026.09.11`],
-    ['tag', 'ai-dev-workflow-dotnet:2026.09.11', `${repo}:dotnet-latest`],
-    ['push', `${repo}:2026.09.11`],
-    ['push', `${repo}:latest`],
-    ['push', `${repo}:node-2026.09.11`],
-    ['push', `${repo}:node-latest`],
-    ['push', `${repo}:dotnet-2026.09.11`],
-    ['push', `${repo}:dotnet-latest`],
-  ]);
+test('builds with the published image of the same variant as cache', () => {
+  const plan = buildPlan({ tag: 't', revision: 'r', cacheFrom: 'marxx/ai-dev-workflow' });
+  assert.equal(plan[1].args[plan[1].args.indexOf('--cache-from') + 1], 'type=registry,ref=marxx/ai-dev-workflow:node-latest');
+  assert.ok(plan.every(s => s.args[s.args.indexOf('--cache-to') + 1] === 'type=inline'));
+});
+
+test('rejects an invalid cache repository', () => {
+  assert.throws(() => buildPlan({ tag: 't', revision: 'r', cacheFrom: 'Marxx/x' }), /repository/);
+});
+
+test('the publish build pushes both tags and never passes --no-cache', () => {
+  const args = publishPlan({ tag: '2026.12.04', revision: 'r', repository: 'marxx/ai-dev-workflow', variant: VARIANTS[2] });
+  for (const expected of ['marxx/ai-dev-workflow:dotnet-2026.12.04', 'marxx/ai-dev-workflow:dotnet-latest', '--push', 'STACK=dotnet']) assert.ok(args.includes(expected), expected);
+  assert.ok(!args.includes('--no-cache') && !args.includes('--load'));
+});
+
+test('the publish build matches the local build apart from tags, output and cache', () => {
+  const strip = args => {
+    const out = [];
+    for (let i = 0; i < args.length; i++) {
+      if (['-t', '--cache-from', '--cache-to'].includes(args[i])) i++;
+      else if (!['--load', '--push'].includes(args[i])) out.push(args[i]);
+    }
+    return out;
+  };
+  const local = buildPlan({ tag: 't', revision: 'r' })[1].args;
+  const publish = publishPlan({ tag: 't', revision: 'r', repository: 'marxx/x', variant: VARIANTS[1] });
+  assert.deepEqual(strip(publish), strip(local));
+  assert.equal(publish[publish.indexOf('--cache-from') + 1], 'type=registry,ref=marxx/x:node-latest');
+  assert.equal(publish[publish.indexOf('--cache-to') + 1], 'type=inline');
+});
+
+test('accepts a registry host with port as repository', () => {
+  assert.ok(publishPlan({ tag: 't', revision: 'r', repository: 'localhost:5000/adw', variant: VARIANTS[0] }).includes('localhost:5000/adw:latest'));
+  assert.throws(() => publishPlan({ tag: 't', revision: 'r', repository: 'Marxx/x', variant: VARIANTS[0] }), /repository/);
 });
 
 test('rejects invalid push repositories and tags', () => {
   for (const repository of ['', 'ai-dev-workflow', 'Marxx/ai-dev-workflow', 'marxx/ai dev']) {
-    assert.throws(() => pushPlan({ tag: '2026.09.11', repository }), /repository/);
+    assert.throws(() => publishPlan({ tag: '2026.09.11', repository, variant: VARIANTS[0] }), /repository/);
   }
-  assert.throws(() => pushPlan({ tag: 'bad tag', repository: 'marxx/ai-dev-workflow' }), /tag/);
+  assert.throws(() => publishPlan({ tag: 'bad tag', repository: 'marxx/ai-dev-workflow', variant: VARIANTS[0] }), /tag/);
+});
+
+const local = (config = {}, layers = ['sha256:a', 'sha256:b']) => ({
+  RootFS: { Layers: layers },
+  Config: { Env: ['A=1'], Labels: { 'org.opencontainers.image.revision': 'new', x: '1' }, ...config },
+});
+const remote = (config = {}, diffIds = ['sha256:a', 'sha256:b']) => ({
+  rootfs: { diff_ids: diffIds },
+  config: { Env: ['A=1'], Labels: { 'org.opencontainers.image.revision': 'old', x: '1' }, ...config },
+});
+
+test('an unchanged image is not pushed', () => {
+  assert.equal(sameImage(local(), remote()), true);
+  assert.equal(sameImage(local({ Entrypoint: null, Volumes: {} }), remote({ Cmd: [], ExposedPorts: undefined })), true);
+});
+
+test('an image whose config changed but layers did not is pushed', () => {
+  assert.equal(sameImage(local(), remote({ Entrypoint: ['/x'] })), false);
+  assert.equal(sameImage(local(), remote({ Env: ['A=2'] })), false);
+  assert.equal(sameImage(local(), remote({ User: 'root' })), false);
+  assert.equal(sameImage(local(), remote({ Labels: { x: '2' } })), false);
+});
+
+test('a changed layer list is pushed', () => {
+  assert.equal(sameImage(local(), remote({}, ['sha256:a', 'sha256:c'])), false);
+  assert.equal(sameImage(local(), remote({}, ['sha256:a', 'sha256:b', 'sha256:c'])), false);
+  assert.equal(sameImage(local(), null), false);
+});
+
+test('classifies a missing remote image as changed and other lookup errors as failures', () => {
+  assert.deepEqual(remoteLookup({ status: 1, stdout: '', stderr: 'ERROR: marxx/x:latest: not found' }), { missing: true });
+  assert.deepEqual(remoteLookup({ status: 1, stdout: '', stderr: 'manifest unknown' }), { missing: true });
+  assert.throws(() => remoteLookup({ status: 1, stdout: '', stderr: 'unauthorized: authentication required' }), /unauthorized/);
+  assert.deepEqual(remoteLookup({ status: 0, stdout: '{"rootfs":{"diff_ids":[]}}', stderr: '' }), { config: { rootfs: { diff_ids: [] } } });
 });
 
 test('defaults the tag to the local build date', () => {

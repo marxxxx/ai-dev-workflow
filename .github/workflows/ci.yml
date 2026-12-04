@@ -9,6 +9,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      no_cache:
+        type: boolean
+        default: false
+        description: Rebuild the images without cache (refreshes unpinned apt packages)
 
 permissions:
   contents: read
@@ -37,7 +42,8 @@ jobs:
     name: Container runtime (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Builds and verifies on every run; publishes to Docker Hub only from main.
+    # Builds (reusing the published layers) and verifies on every run; publishes to Docker Hub
+    # only from main, and only the variants that changed.
     # Needs the DOCKERHUB_TOKEN secret (Read & Write access token); the username
     # and repository can be overridden with repository variables.
     concurrency:
@@ -58,8 +64,10 @@ jobs:
         run: node docker/tools/inventory.mjs check
       - name: Select image tag
         run: echo "IMAGE_TAG=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
       - name: Build reusable tool images
-        run: node docker/build.mjs --tag "$IMAGE_TAG"
+        run: node docker/build.mjs --tag "$IMAGE_TAG" --cache-from "$DOCKERHUB_REPOSITORY" ${{ inputs.no_cache && '--no-cache' || '' }}
       - name: Verify offline tools and isolated runtime
         run: bash docker/verify-runtime.sh
       - name: Log in to Docker Hub
