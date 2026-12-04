@@ -8,7 +8,7 @@ import {
   applyChanges, findDrift, latestDebianVersion, latestVersion, lockfileCommand, lockfileStale, renderDerivedFiles,
   imageInventory, resolveUpdates, selectChanges, syncDerivedFiles,
   EXIT_REFRESH_DUE, pinGroup, npmAuditAdvisories, nodeSecurityAdvisories, coreRefreshStatus, outdatedReport,
-  parseUpdateArgs, runOutdated, runUpdate,
+  parseUpdateArgs, parseAuditOutput, runOutdated, runUpdate,
 } from '../tools/inventory.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
@@ -512,4 +512,18 @@ test('sync renders the core refresh date into the Dockerfile', t => {
   syncDerivedFiles(root, { regenerateLockfile: false });
   assert.match(readFileSync(path.join(root, 'Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2030-01-02$/m);
   assert.deepEqual(findDrift(root), []);
+});
+
+test('an npm audit that could not run is an error, not "no advisories"', () => {
+  const failed = JSON.stringify({ message: 'request to https://registry.npmjs.org failed', error: { code: 'ENOTFOUND', summary: 'offline' } });
+  assert.throws(() => parseAuditOutput({ stdout: failed, status: 1 }, '/x'), /npm audit in \/x failed: request to/);
+  assert.throws(() => parseAuditOutput({ stdout: '{}', status: 0 }, '/x'), /failed/);
+  assert.throws(() => parseAuditOutput({ stdout: '', error: new Error('spawn npm ENOENT') }, '/x'), /ENOENT/);
+  assert.deepEqual(parseAuditOutput({ stdout: '{"vulnerabilities":{}}', status: 1 }, '/x'), { vulnerabilities: {} });
+});
+
+test('rejects update --only without a value', () => {
+  assert.throws(() => parseUpdateArgs(['--only']), /usage/);
+  assert.throws(() => parseUpdateArgs(['--only', '']), /usage/);
+  assert.throws(() => parseUpdateArgs(['--only', ',']), /usage/);
 });

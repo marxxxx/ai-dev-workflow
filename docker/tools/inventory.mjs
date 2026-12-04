@@ -352,6 +352,21 @@ export function applyChanges(inventory, changes) {
   return next;
 }
 
+// An audit that could not run must fail loudly: JSON without `vulnerabilities` (e.g. an unreachable
+// registry prints {"message", "error"}) is not "no advisories".
+export function parseAuditOutput(result, dir) {
+  let audit;
+  try {
+    audit = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(`npm audit in ${dir} did not print JSON: ${(result.stderr || result.error?.message || result.stdout || '').trim().slice(0, 300)}`);
+  }
+  if (audit?.error || typeof audit?.vulnerabilities !== 'object' || audit.vulnerabilities === null) {
+    throw new Error(`npm audit in ${dir} failed: ${audit?.message ?? audit?.error?.summary ?? audit?.error?.code ?? 'no vulnerabilities report'}`);
+  }
+  return audit;
+}
+
 export function createSources(fetchImpl = globalThis.fetch) {
   async function get(url, headers = {}) {
     const response = await fetchImpl(url, { headers });
@@ -417,11 +432,7 @@ export function createSources(fetchImpl = globalThis.fetch) {
     // npm audit exits non-zero when it finds vulnerabilities, so the exit code says nothing; stdout does.
     async npmAudit(dir) {
       const result = spawnSync('npm', ['audit', '--package-lock-only', '--omit=dev', '--json'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-      try {
-        return JSON.parse(result.stdout);
-      } catch {
-        throw new Error(`npm audit in ${dir} did not print JSON: ${(result.stderr || result.error?.message || result.stdout || '').trim().slice(0, 300)}`);
-      }
+      return parseAuditOutput(result, dir);
     },
   };
 }
@@ -529,6 +540,7 @@ export function parseUpdateArgs(args) {
     else if (arg === '--only') {
       selectors.push('only');
       parsed.only = (args[++i] ?? '').split(',').filter(Boolean);
+      if (!parsed.only.length) throw new UsageError(`${USAGE}\n--only needs a comma-separated list of pins`);
     } else if (arg === '--json') parsed.json = true;
     else throw new UsageError(USAGE);
   }
