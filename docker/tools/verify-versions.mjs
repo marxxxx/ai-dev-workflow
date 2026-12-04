@@ -7,6 +7,9 @@ import { pathToFileURL } from 'node:url';
 const TOOLS = '/opt/agent-tools';
 const BIN = `${TOOLS}/node_modules/.bin`;
 const SERENA_RECEIPT = '/opt/uv/tools/serena-agent/uv-receipt.toml';
+// The harness CLIs, each installed under its own prefix (${HARNESS_ROOT}/<short>) with its own lockfile.
+export const HARNESSES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', opencode: '@opencode/cli' };
+export const HARNESS_ROOT = `${TOOLS}/harness`;
 const VARIANTS = ['base', 'node', 'dotnet'];
 
 // "npm:typescript@5.9.3" -> "5.9.3"; plain versions are returned unchanged.
@@ -29,11 +32,12 @@ export function outputHasVersion(output, version) {
 export function versionChecks(inventory, variant) {
   if (!VARIANTS.includes(variant)) throw new Error(`unknown image variant: ${variant}`);
   const npm = name => versionOf(inventory.npmPackages[name]);
+  const harness = name => versionOf(inventory.harnessNpmPackages[name]);
   const checks = [
     { label: 'node', expected: inventory.baseImage.node, command: ['node', '--version'] },
-    { label: 'claude', expected: npm('@anthropic-ai/claude-code'), command: [`${BIN}/claude`, '--version'] },
-    { label: 'codex', expected: npm('@openai/codex'), command: [`${BIN}/codex`, '--version'] },
-    { label: 'opencode', expected: npm('@opencode/cli'), command: [`${BIN}/opencode`, '--version'] },
+    ...Object.keys(HARNESSES).map(short => ({
+      label: short, expected: harness(HARNESSES[short]), command: [`${HARNESS_ROOT}/${short}/node_modules/.bin/${short}`, '--version'],
+    })),
     { label: 'uv', expected: inventory.systemTools.uv, command: ['uv', '--version'] },
     { label: 'tea', expected: inventory.systemTools.tea, command: ['tea', '--version'] },
     { label: 'az', expected: debianUpstreamVersion(inventory.systemTools.azureCliDebianPackage), command: ['az', 'version', '--output', 'json'] },
@@ -53,6 +57,9 @@ export function versionChecks(inventory, variant) {
     { label: 'serena', expected: `rev=${inventory.sourceRevisions.serena}`, file: SERENA_RECEIPT },
     ...Object.keys(inventory.npmPackages).map(name => ({
       label: `package ${name}`, expected: npm(name), file: `${TOOLS}/node_modules/${name}/package.json`, jsonField: 'version',
+    })),
+    ...Object.entries(HARNESSES).map(([short, name]) => ({
+      label: `package ${name}`, expected: harness(name), file: `${HARNESS_ROOT}/${short}/node_modules/${name}/package.json`, jsonField: 'version',
     })),
   ];
   if (variant === 'node') {

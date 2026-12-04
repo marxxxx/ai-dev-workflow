@@ -23,7 +23,7 @@ test('harnessVersion reads the pin from the inventory', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
   try {
     const inv = path.join(dir, 'inventory.json');
-    writeFileSync(inv, JSON.stringify({ npmPackages: { '@openai/codex': '0.161.0' } }));
+    writeFileSync(inv, JSON.stringify({ harnessNpmPackages: { '@openai/codex': '0.161.0' } }));
     const config = { harnesses: { codex: { inventoryPackage: '@openai/codex' } } };
     assert.equal(harnessVersion(config, 'codex', inv), '0.161.0');
     assert.throws(() => harnessVersion(config, 'opencode', inv), /unknown harness/);

@@ -1,0 +1,10 @@
+{
+  "name": "ai-dev-workflow-harness-opencode",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned @opencode/cli for ai-dev-workflow container images",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@opencode/cli": "2.4.3"
+  }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Container tool pins. tools/inventory.json is the single source of truth; this script
-// renders the derived pins (tools/package.json + lockfile, Dockerfile FROM/ARGs, the dind
+// renders the derived pins (tools/package.json + lockfile, one per harness CLI, Dockerfile FROM/ARGs, the dind
 // overlay's image, the agent skills config adw installs into projects), checks
 // them for drift and resolves upstream updates. Host-side only; Node builtins only.
 //
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { versionOf } from './verify-versions.mjs';
+import { HARNESSES, versionOf } from './verify-versions.mjs';
 
 const DOCKER_DIR = fileURLToPath(new URL('..', import.meta.url));
 const INVENTORY = 'tools/inventory.json';
@@ -28,12 +28,23 @@ const SKILLS_CONFIG = '../agent-src/config/skills.json';
 // The ACP tooling adw e2e layers on a project's dev image (e2e/local/image), never part of the dev images.
 const E2E_PACKAGE_JSON = '../e2e/local/image/package.json';
 const E2E_LOCKFILE = '../e2e/local/image/package-lock.json';
-const DERIVED_FILES = [PACKAGE_JSON, E2E_PACKAGE_JSON, 'Dockerfile', 'Dockerfile.dotnet', DIND_OVERLAY, SKILLS_CONFIG];
+// What is baked into the images, without the pins that only change the host side (e2e, skills, dind, policy).
+const IMAGE_INVENTORY = 'tools/image-inventory.json';
+const IMAGE_INVENTORY_KEYS = ['baseImage', 'npmPackages', 'harnessNpmPackages', 'systemTools', 'sourceRevisions', 'derivedImages'];
+// Each harness CLI gets its own package.json + lockfile, so a bump of one never touches the others' layers.
+const harnessGroup = short => ({
+  id: `harness-${short}`,
+  packages: inventory => ({ [HARNESSES[short]]: inventory.harnessNpmPackages[HARNESSES[short]] }),
+  manifest: `tools/harness/${short}/package.json`,
+  lockfile: `tools/harness/${short}/package-lock.json`,
+});
 // Each npm group and the package.json + lockfile derived from it.
 const NPM_GROUPS = [
-  { key: 'npmPackages', manifest: PACKAGE_JSON, lockfile: LOCKFILE },
-  { key: 'e2eNpmPackages', manifest: E2E_PACKAGE_JSON, lockfile: E2E_LOCKFILE },
+  { id: 'core', packages: inventory => inventory.npmPackages, manifest: PACKAGE_JSON, lockfile: LOCKFILE },
+  { id: 'e2e', packages: inventory => inventory.e2eNpmPackages, manifest: E2E_PACKAGE_JSON, lockfile: E2E_LOCKFILE },
+  ...Object.keys(HARNESSES).map(harnessGroup),
 ];
+const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), IMAGE_INVENTORY, 'Dockerfile', 'Dockerfile.dotnet', DIND_OVERLAY, SKILLS_CONFIG];
 
 const DOCKERFILE_ARGS = {
   Dockerfile: {
@@ -78,13 +89,21 @@ function replaceLine(text, pattern, line, file) {
   return text.replace(pattern, () => line);
 }
 
+export function imageInventory(inventory) {
+  return Object.fromEntries(IMAGE_INVENTORY_KEYS.map(key => [key, inventory[key]]));
+}
+
 export function renderDerivedFiles(inventory, current) {
   const rendered = {};
-  for (const { key, manifest } of NPM_GROUPS) {
-    const value = JSON.parse(current[manifest]);
-    value.dependencies = sorted(inventory[key]);
-    rendered[manifest] = toJson(value);
+  for (const group of NPM_GROUPS) {
+    const value = JSON.parse(current[group.manifest]);
+    value.dependencies = sorted(group.packages(inventory));
+    rendered[group.manifest] = toJson(value);
   }
+  rendered[IMAGE_INVENTORY] = toJson({
+    $comment: `Derived from docker/${INVENTORY}: edit that, then run node docker/tools/inventory.mjs sync.`,
+    ...imageInventory(inventory),
+  });
   for (const [file, args] of Object.entries(DOCKERFILE_ARGS)) {
     let text = current[file];
     if (file === 'Dockerfile') {
@@ -148,7 +167,7 @@ export function findDrift(dir = DOCKER_DIR) {
   const drift = DERIVED_FILES
     .filter(file => rendered[file] !== current[file])
     .map(file => `${file}: ${firstDifference(current[file], rendered[file])}`);
-  const locks = NPM_GROUPS.flatMap(({ key, lockfile }) => lockfileDrift(inventory[key], JSON.parse(read(dir, lockfile)), lockfile));
+  const locks = NPM_GROUPS.flatMap(group => lockfileDrift(group.packages(inventory), JSON.parse(read(dir, group.lockfile)), group.lockfile));
   return [...drift, ...locks, ...followerDrift(inventory, JSON.parse(read(dir, LOCKFILE)))];
 }
 
@@ -165,22 +184,22 @@ function generateLockfile(inventory, dir) {
 }
 
 // Rewrites derived files; regenerates the lockfile when its root dependencies are stale,
-// or from scratch (refreshing transitive dependencies) with freshLockfile.
-export function syncDerivedFiles(dir = DOCKER_DIR, { regenerateLockfile = true, freshLockfile = false } = {}) {
+// or from scratch (refreshing transitive dependencies) for the groups named in freshGroups.
+export function syncDerivedFiles(dir = DOCKER_DIR, { regenerateLockfile = true, freshGroups = [] } = {}) {
   const inventory = readInventory(dir);
   const current = Object.fromEntries(DERIVED_FILES.map(file => [file, read(dir, file)]));
   const rendered = renderDerivedFiles(inventory, current);
   const changed = DERIVED_FILES.filter(file => rendered[file] !== current[file]);
   for (const file of changed) writeFileSync(path.join(dir, file), rendered[file]);
   if (!regenerateLockfile) return changed;
-  for (const { key, lockfile } of NPM_GROUPS) {
-    const file = path.join(dir, lockfile);
+  for (const group of NPM_GROUPS) {
+    const file = path.join(dir, group.lockfile);
     const lock = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-    const stale = lockfileStale(inventory[key], lock);
-    if (!freshLockfile && !stale) continue;
-    if (freshLockfile) rmSync(file, { force: true });
+    const fresh = freshGroups.includes(group.id);
+    if (!fresh && !lockfileStale(group.packages(inventory), lock)) continue;
+    if (fresh) rmSync(file, { force: true });
     generateLockfile(inventory, path.dirname(file));
-    changed.push(lockfile);
+    changed.push(group.lockfile);
   }
   return changed;
 }
@@ -251,7 +270,7 @@ export async function resolveUpdates(inventory, sources) {
     return packuments.get(name);
   };
   const resolved = {};
-  for (const group of ['npmPackages', 'e2eNpmPackages']) {
+  for (const group of ['npmPackages', 'harnessNpmPackages', 'e2eNpmPackages']) {
     for (const [name, spec] of Object.entries(inventory[group] ?? {})) {
       if (follows[name]) continue;
       const document = await packument(aliasTarget(name, spec));
@@ -303,7 +322,7 @@ export async function resolveUpdates(inventory, sources) {
 }
 
 export function inventoryNames(inventory) {
-  return ['baseImage', 'dindImage', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.e2eNpmPackages ?? {}),
+  return ['baseImage', 'dindImage', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.harnessNpmPackages ?? {}), ...Object.keys(inventory.e2eNpmPackages ?? {}),
     ...Object.keys(inventory.systemTools), ...Object.keys(inventory.sourceRevisions), ...Object.keys(inventory.derivedImages),
     'skills', ...Object.keys(inventory.agentSkills.skills)];
 }
@@ -435,7 +454,7 @@ async function main([command = 'check', ...args]) {
       printChanges(changes);
       if (command === 'outdated') return 0;
       writeFileSync(path.join(DOCKER_DIR, INVENTORY), toJson(applyChanges(inventory, changes)));
-      syncDerivedFiles(DOCKER_DIR, { freshLockfile: only.length === 0 });
+      syncDerivedFiles(DOCKER_DIR, { freshGroups: only.length === 0 ? NPM_GROUPS.map(group => group.id) : [] });
       const status = reportDrift(findDrift());
       if (status === 0) {
         console.log('Next: review release notes, then run node docker/build.mjs --no-cache and bash docker/verify-runtime.sh');
