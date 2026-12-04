@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Builds all agent images from one versioned base and tags each as <tag> and latest,
-// and publishes a build into one registry repository with the variant as tag prefix.
+// Builds every agent image from the one multi-stage Dockerfile (the variant selects its stack) and
+// tags each as <tag> and latest, and publishes a build into one registry repository with the variant
+// as tag prefix.
 //   node docker/build.mjs [--tag 2026.09.11] [--no-cache]
 //   node docker/build.mjs push --repository marxx/ai-dev-workflow [--tag 2026.09.11]
 // Use --no-cache after a tool update so unpinned apt layers are refreshed as well.
@@ -10,10 +11,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findDrift } from './tools/inventory.mjs';
 
 const DOCKER_DIR = fileURLToPath(new URL('.', import.meta.url));
-const IMAGES = [
-  { image: 'ai-dev-workflow', dockerfile: 'Dockerfile', tagPrefix: '' },
-  { image: 'ai-dev-workflow-node', dockerfile: 'Dockerfile.node', tagPrefix: 'node-', derived: true },
-  { image: 'ai-dev-workflow-dotnet', dockerfile: 'Dockerfile.dotnet', tagPrefix: 'dotnet-', derived: true },
+export const VARIANTS = [
+  { image: 'ai-dev-workflow', stack: 'generic', tagPrefix: '' },
+  { image: 'ai-dev-workflow-node', stack: 'node', tagPrefix: 'node-' },
+  { image: 'ai-dev-workflow-dotnet', stack: 'dotnet', tagPrefix: 'dotnet-' },
 ];
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const REPOSITORY = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+$/;
@@ -33,7 +34,7 @@ export function pushPlan({ tag, repository }) {
   if (!REPOSITORY.test(repository ?? '')) {
     throw new Error(`invalid repository "${repository}" (expected <namespace>/<name>, e.g. marxx/ai-dev-workflow)`);
   }
-  const targets = IMAGES.map(({ image, tagPrefix }) => ({
+  const targets = VARIANTS.map(({ image, tagPrefix }) => ({
     source: `${image}:${tag}`,
     names: [`${repository}:${tagPrefix}${tag}`, `${repository}:${tagPrefix}latest`],
   }));
@@ -43,17 +44,19 @@ export function pushPlan({ tag, repository }) {
   ];
 }
 
-export function buildPlan({ tag, revision, noCache = false }) {
+// The stages up to each stack are shared, so later variants reuse the earlier ones' cached layers.
+// cacheFrom is reserved for a registry cache source and not used yet.
+export function buildPlan({ tag, revision, noCache = false, cacheFrom }) {
   assertTag(tag);
-  const base = `${IMAGES[0].image}:${tag}`;
-  return IMAGES.map(({ image, dockerfile, derived }) => ({
+  return VARIANTS.map(({ image, stack }) => ({
     image,
     args: [
-      'build', '-f', path.join(DOCKER_DIR, dockerfile),
+      'buildx', 'build', '-f', path.join(DOCKER_DIR, 'Dockerfile'),
+      '--build-arg', `STACK=${stack}`,
       '-t', `${image}:${tag}`, '-t', `${image}:latest`,
       '--label', `org.opencontainers.image.version=${tag}`,
       '--label', `org.opencontainers.image.revision=${revision}`,
-      ...(derived ? ['--build-arg', `BASE_IMAGE=${base}`] : []),
+      '--load', '--provenance=false', '--sbom=false',
       ...(noCache ? ['--no-cache'] : []),
       DOCKER_DIR,
     ],

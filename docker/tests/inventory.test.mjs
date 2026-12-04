@@ -18,7 +18,7 @@ const skillsConfig = '../agent-src/config/skills.json';
 const e2ePackage = '../e2e/local/image/package.json';
 const e2eLockfile = '../e2e/local/image/package-lock.json';
 const harnessFiles = ['claude', 'codex', 'opencode'].flatMap(short => [`tools/harness/${short}/package.json`, `tools/harness/${short}/package-lock.json`]);
-const pinnedFiles = ['Dockerfile', 'Dockerfile.dotnet', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
+const pinnedFiles = ['Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
   'tools/inventory.json', 'tools/package.json', 'tools/package-lock.json', 'tools/image-inventory.json', ...harnessFiles];
 
 function fixture(t) {
@@ -179,14 +179,13 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
   });
   syncDerivedFiles(root, { regenerateLockfile: false });
   const dockerfile = readFileSync(path.join(root, 'Dockerfile'), 'utf8');
-  assert.match(dockerfile, /^FROM node:24-bookworm-slim@sha256:abc$/m);
+  assert.match(dockerfile, /^FROM node:24-bookworm-slim@sha256:abc AS core$/m);
   assert.match(dockerfile, /^ARG UV_VERSION=9\.9\.9$/m);
   assert.match(dockerfile, /^ARG AZURE_DEVOPS_EXTENSION_VERSION=8\.8\.8$/m);
   assert.match(dockerfile, /^ARG TEA_VERSION=7\.7\.7$/m);
   assert.match(dockerfile, new RegExp(`^ARG SERENA_REVISION=${'f'.repeat(40)}$`, 'm'));
-  const dotnetDockerfile = readFileSync(path.join(root, 'Dockerfile.dotnet'), 'utf8');
-  assert.match(dotnetDockerfile, /^ARG DOTNET_SDK_VERSION=10\.0\.999$/m);
-  assert.match(dotnetDockerfile, /^ARG DOTNET_EF_VERSION=10\.0\.99$/m);
+  assert.match(dockerfile, /^ARG DOTNET_SDK_VERSION=10\.0\.999$/m);
+  assert.match(dockerfile, /^ARG DOTNET_EF_VERSION=10\.0\.99$/m);
   assert.match(dockerfile, /^ARG DOCKER_CLI_VERSION=5:99\.0\.0-1~debian\.12~bookworm$/m);
   const dind = readFileSync(path.join(root, dindOverlay), 'utf8');
   assert.match(dind, /^ {4}image: docker:99-dind@sha256:def$/m);
@@ -196,7 +195,7 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
 test('rendering fails closed when a pinned ARG is missing', t => {
   const root = fixture(t);
   const inventory = JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
-  const current = Object.fromEntries(['Dockerfile', 'Dockerfile.dotnet', 'tools/package.json', e2ePackage, ...harnessFiles.filter(file => file.endsWith('package.json'))]
+  const current = Object.fromEntries(['Dockerfile', 'tools/package.json', e2ePackage, ...harnessFiles.filter(file => file.endsWith('package.json'))]
     .map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
   current.Dockerfile = current.Dockerfile.replace(/^ARG UV_VERSION=.*\n/m, '');
   assert.throws(() => renderDerivedFiles(inventory, current), /UV_VERSION/);
