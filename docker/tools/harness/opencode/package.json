@@ -5,6 +5,6 @@
   "description": "Pinned @opencode/cli for ai-dev-workflow container images",
   "license": "UNLICENSED",
   "dependencies": {
-    "@opencode/cli": "2.4.3"
+    "@opencode/cli": "2.4.4"
   }
 }
