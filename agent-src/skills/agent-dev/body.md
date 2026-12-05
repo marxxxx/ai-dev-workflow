@@ -71,7 +71,10 @@ created in a dev container is unreachable from there or collides with the checko
   and that a later reader would question (a new technology or dependency, module boundaries or how
   modules communicate, data model or storage, a public API, a cross-cutting policy such as a
   security default). Following an existing ADR or convention, a bug fix, or a local change is not
-  one. A spec does not record a decision: it is a working file. Record the answer in the agreed scope.
+  one. A spec does not record a decision: it is a working file. Settle in the same question whether
+  the design will add, remove or change a deployment, an external interface, or a module boundary:
+  propose yes or no with a one-line reason for the user to confirm. Record both answers in the
+  agreed scope.
 - **Branch created** — name it per **Naming** below.
 - **Implementation verified, before integrating** — if the work sits on `{{git.prTarget}}`, move it
   to a branch per **Naming**. Only if the agreed scope says the agent tests end to end: start the
@@ -79,7 +82,11 @@ created in a dev container is unreachable from there or collides with the checko
   (Playwright), capture evidence (screenshots outside the repo, or observations), and shut the app
   down. If there is no such section, no browser tooling, or startup fails, do not block: report it
   in the summary instead. If the agreed scope includes an architecture decision, record it now with
-  the `adr` skill, from the design and the code as built, and commit it on the branch.
+  the `adr` skill, from the design and the code as built, and commit it on the branch. If the agreed
+  scope includes an architecture decision or an architecture change, then document the architecture
+  with the `architecture` skill: if `docs/architecture/README.md` exists, in `update` mode,
+  otherwise `init`; commit the result on the branch. A change with neither never touches
+  `docs/architecture/`.
 - **Integration options offered** (merge, PR, keep, discard), or the workflow finishes without
   offering them — do **not** present them: the choice is already made. Base branch
   `{{git.prTarget}}`. If a plan file exists for this work (also from an earlier run), ask whether

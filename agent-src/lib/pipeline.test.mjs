@@ -92,6 +92,11 @@ test('agent-dev settles architecture decisions and records them with the adr ski
       assert.match(body, /\*\*Approaches compared\*\* — read the project's architecture decision records/);
       assert.match(body, /\*\*Scope agreed: architecture decision\?\*\*/);
       assert.match(body, /record it now with\s+the `adr` skill/);
+      assert.match(body, /add, remove or change a deployment, an external\s+interface, or a module boundary/);
+      assert.match(body, /`architecture` skill/);
+      assert.match(body, /`docs\/architecture\/README\.md`\s+exists[^.]*`update`/);
+      assert.match(body, /otherwise\s+`init`/);
+      assert.match(body, /never touches\s+`docs\/architecture\/`/);
       assert.match(body, /\*\*Decisions\*\*\n- <an ADR this change adds or supersedes, or none>/);
       assert.match(body, /Never change the context or decision of an accepted ADR/);
     }
