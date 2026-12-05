@@ -29,7 +29,7 @@ strengthens adw's reproducibility argument over platform hubs, which must be doc
 ## Anti-goals
 
 - A diagram that states as fact what nobody confirmed: every non-obvious fact is traceable.
-- `agent-dev` runs that nag about architecture docs in projects that never opted in.
+- `agent-dev` runs that bring up architecture docs when the change does no architecture work.
 - A bloated `agent-dev`: the hook is a few lines; the procedure lives in the `architecture` skill,
   which is read only when invoked.
 
@@ -54,6 +54,9 @@ strengthens adw's reproducibility argument over platform hubs, which must be doc
 - `init` is the initial creation, built like the `adr` backfill (evidence, sources, `inferred —
   confirm`).
 - Whether a change affects the diagrams is settled with the user when the scope is agreed.
+- Architecture work in a project without `docs/architecture/` (an ADR, or an architecture change)
+  runs `init`, which creates it.
+- A .NET namespace counts as a module.
 
 ## Design
 
@@ -82,7 +85,7 @@ strengthens adw's reproducibility argument over platform hubs, which must be doc
 ### What a module is
 
 A module is a unit the project itself groups code by: a feature folder, a package, a project in a
-solution, a workspace member. Files are never nodes. A deployment whose code has no such grouping
+solution, a .NET namespace (user decision), a workspace member. Files are never nodes. A deployment whose code has no such grouping
 (a handful of files in one folder, or only framework-scaffolded folders) gets no component file; the
 deployment diagram is enough. A change "touches a module boundary" when it adds, removes, splits or
 merges a module, or adds or removes a dependency between modules as drawn. *(Designer's call.)*
@@ -129,28 +132,30 @@ The skill is invoked as `/architecture <mode>` / `$architecture <mode>`; without
 
 ### `agent-dev` hook
 
-Two lines in `agent-dev`'s section 2, only when `docs/architecture/README.md` exists (user decision:
-settled with the user when the scope is agreed):
+Two lines in `agent-dev`'s section 2 (user decision: settled with the user when the scope is
+agreed):
 
 - **Scope agreed: architecture decision?** — the existing question gains a second part: does the
   agreed design add, remove or change a deployment, an external interface, or a module boundary?
   The agent proposes yes or no with a one-line reason, the user confirms, and the answer is recorded
   in the agreed scope next to the ADR answer.
-- **Implementation verified, before integrating** — if the agreed scope says the architecture
-  changes, run the `architecture` skill in `update` mode (after the ADR, if one is recorded, so the
-  diagram can cite it) and commit the result on the branch.
+- **Implementation verified, before integrating** — if the agreed scope records an ADR or says the
+  architecture changes, the architecture is documented with the `architecture` skill (after the ADR,
+  so the diagram can cite it), and the result is committed on the branch:
+  - `docs/architecture/README.md` exists: `update`.
+  - it does not exist: `init` (user decision: architecture work creates the diagrams when they are
+    missing). `init` covers the whole project, not only the change.
 
-If `docs/architecture/README.md` does not exist, neither line applies: no question, no suggestion in
-the summary. Projects learn about `init` from the README's "Updating" note; a project that never
-runs it is never reminded, so it needs no opt-out. *(Designer's call: the anti-goal rules out a
-recurring suggestion.)*
+A change that records no ADR and changes no architecture never touches `docs/architecture/`, whether
+it exists or not.
 
 ### Upgrade path
 
 `upgrade` already runs `generate`, which renders the new unit into `.claude/`, `.agents/`,
 `.opencode/`; nothing in `upgrade.mjs` changes (no unit or key is removed or renamed). The README's
 "Updating" notes get one line: the `architecture` skill arrives with `upgrade`; run it once in `init`
-mode to create the diagrams.
+mode to create the diagrams, or let `agent-dev` create them with the next change that does
+architecture work.
 
 ### E2E coverage
 
@@ -159,7 +164,7 @@ The demo tasks' change (a due date on todos) touches no architecture. Coverage i
 
 - The shared demo seeds get a `docs/architecture/README.md` with the deployment diagram matching the
   seed app (one app deployment, its file store, the browser), plus the regenerated `architecture`
-  skill files. The seeds have no module grouping (three files in `src/`; a scaffolded Blazor
+  skill files. The seeds have no module grouping (three files in `src/`; one `DemoTodo` namespace in a scaffolded Blazor
   project), so per "What a module is" they get no component file, and the due-date change touches
   no boundary.
 - The simulated user's process answers (`e2e/tasks/_shared/instruction.md`) gain one line: when
