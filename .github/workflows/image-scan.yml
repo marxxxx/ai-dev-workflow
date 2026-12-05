@@ -1,0 +1,170 @@
+name: Image scan
+
+# Nightly rescan of the published images: catches vulnerabilities disclosed after an image passed the
+# CI gate. Results go to code scanning (Security tab). On a fixable CRITICAL/HIGH finding, or a new
+# npm/Node advisory from `inventory.mjs outdated`, it opens one pull request with a core refresh
+# (`inventory.mjs update --core`), which runs through the same CI gate before anything is published.
+# Needs a GitHub App installed on this repository with contents, pull-requests and issues write:
+# variable SECURITY_APP_CLIENT_ID and secret SECURITY_APP_PRIVATE_KEY. A pull request opened with
+# GITHUB_TOKEN would not trigger CI, so the gate would never run on it.
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force_remediate:
+        type: boolean
+        default: false
+        description: Open the core-refresh pull request even without a finding
+
+permissions: {}
+
+concurrency:
+  group: image-scan
+  cancel-in-progress: false
+
+env:
+  DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'marxx/ai-dev-workflow' }}
+  REMEDIATION_BRANCH: security/core-refresh
+
+jobs:
+  scan:
+    name: Scan published images
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    outputs:
+      vulnerable: ${{ steps.scan.outputs.vulnerable }}
+      advisories: ${{ steps.outdated.outputs.advisories }}
+    steps:
+      - name: Free runner disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+      - name: Install container tool dependencies
+        run: npm ci --prefix docker/tools --ignore-scripts
+      - name: Select the cache day
+        run: echo "TODAY=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0 # Trivy; same version in ci.yml and image-scan.yml
+          cache: true
+      - name: Cache the Trivy vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ env.TODAY }}
+          restore-keys: trivy-db-
+      - name: Scan the published images
+        id: scan
+        run: |
+          status=0
+          node docker/scan.mjs --repository "$DOCKERHUB_REPOSITORY" --sarif-dir "$RUNNER_TEMP/sarif" || status=$?
+          case "$status" in
+            0) echo "vulnerable=false" >> "$GITHUB_OUTPUT" ;;
+            3) echo "vulnerable=true" >> "$GITHUB_OUTPUT"
+               echo "::warning::Published images have fixable CRITICAL/HIGH vulnerabilities." ;;
+            *) exit "$status" ;;
+          esac
+      - name: Upload scan results to code scanning
+        if: always() && steps.scan.outcome != 'skipped'
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/sarif
+      # Exit 3 means a core refresh is due; only new advisories trigger the pull request, the 7-day
+      # cadence stays with the regular dependency update.
+      - name: Check npm and Node advisories
+        id: outdated
+        run: |
+          status=0
+          node docker/tools/inventory.mjs outdated --json > "$RUNNER_TEMP/outdated.json" || status=$?
+          if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi
+          advisories=$(jq -r '[.coreRefresh.reasons[] | select(startswith("advisory: ")) | ltrimstr("advisory: ")] | join("; ")' "$RUNNER_TEMP/outdated.json")
+          echo "advisories=$advisories" >> "$GITHUB_OUTPUT"
+
+  remediate:
+    name: Open the core-refresh pull request
+    needs: scan
+    if: needs.scan.outputs.vulnerable == 'true' || needs.scan.outputs.advisories != '' || inputs.force_remediate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VULNERABLE: ${{ needs.scan.outputs.vulnerable }}
+      ADVISORIES: ${{ needs.scan.outputs.advisories }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Create the GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SECURITY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SECURITY_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - name: Look for an open core-refresh pull request
+        id: open-pr
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$REMEDIATION_BRANCH" --state open --json number --jq '.[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          if [ -n "$number" ]; then echo "::notice::Pull request #$number already carries a core refresh; leaving it as is."; fi
+      - name: Checkout
+        if: steps.open-pr.outputs.number == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: true # zizmor: ignore[artipacked] pushes the refresh branch; this job uploads no artifacts
+      - name: Set up Node.js
+        if: steps.open-pr.outputs.number == ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+      - name: Refresh the core pins
+        if: steps.open-pr.outputs.number == ''
+        run: |
+          npm ci --prefix docker/tools --ignore-scripts
+          node docker/tools/inventory.mjs update --core
+          node docker/tools/inventory.mjs check
+      - name: Open the pull request, or report that the refresh changed nothing
+        if: steps.open-pr.outputs.number == ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          {
+            echo "The nightly image scan found:"
+            echo
+            if [ "$VULNERABLE" = true ]; then echo "- fixable CRITICAL/HIGH vulnerabilities in the published images"; fi
+            if [ -n "$ADVISORIES" ]; then echo "- npm/Node advisories: $ADVISORIES"; fi
+            echo
+            echo "Scan log and findings: $RUN_URL"
+          } > "$RUNNER_TEMP/findings.md"
+          if git diff --quiet; then
+            title="Unresolved image vulnerabilities"
+            { cat "$RUNNER_TEMP/findings.md"; echo; echo "A core refresh changed nothing. Fix them with a harness or vendor tool update, or accept them with an expiry in \`docker/.trivyignore.yaml\`."; } > "$RUNNER_TEMP/issue.md"
+            issue=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+            if [ -n "$issue" ]; then gh issue comment "$issue" --body-file "$RUNNER_TEMP/issue.md"; else gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md"; fi
+            exit 0
+          fi
+          { cat "$RUNNER_TEMP/findings.md"; echo; echo "This runs \`inventory.mjs update --core\`; the rebuild also applies pending Debian security updates. Read the release notes of the changed pins before merging. If the scan still fails here, the remaining findings need a harness or vendor tool update, or an accepted entry in \`docker/.trivyignore.yaml\`."; } > "$RUNNER_TEMP/pr.md"
+          user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$REMEDIATION_BRANCH"
+          git add -A
+          git commit -m "chore(docker): security core refresh $(date -u +%Y-%m-%d)"
+          git push --force origin "$REMEDIATION_BRANCH"
+          gh pr create --base main --head "$REMEDIATION_BRANCH" --title "chore(docker): security core refresh" --body-file "$RUNNER_TEMP/pr.md"

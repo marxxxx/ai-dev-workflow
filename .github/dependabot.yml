@@ -1,0 +1,18 @@
+# Dependabot proposes new commit SHAs for the pinned GitHub Actions only. npm packages, base and
+# dind images and the other tool pins belong to docker/tools/inventory.json (inventory.mjs update),
+# which also rewrites their derived files; Dependabot must not open PRs for them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A new release waits a week before it is proposed, long enough for most hijacked releases to be
+    # found and pulled. Security updates are not delayed.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ['*']
+    commit-message:
+      prefix: chore(ci)

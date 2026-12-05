@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Scans the agent images with Trivy: the gate CI applies before it publishes, and the nightly rescan of
+// the published images. It fails on CRITICAL and HIGH vulnerabilities that have a fixed version and are
+// not accepted in docker/.trivyignore.yaml.
+//   node docker/scan.mjs [--tag latest]                          the locally built images (docker/build.mjs)
+//   node docker/scan.mjs --repository marxx/ai-dev-workflow      the published <prefix>latest images
+//   [--sarif-dir <dir>]  also writes <stack>.sarif per variant (CRITICAL/HIGH, unfixed included) for code scanning
+// Exit code: 0 clean, 3 vulnerable, 1 the scan itself failed. Trivy comes from PATH, or from $TRIVY.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { assertRepository, assertTag, VARIANTS } from './build.mjs';
+
+const DOCKER_DIR = fileURLToPath(new URL('.', import.meta.url));
+export const IGNOREFILE = path.join(DOCKER_DIR, '.trivyignore.yaml');
+// Trivy's exit code for "vulnerabilities found", distinct from the 1 it uses for its own errors.
+export const FINDINGS = 4;
+const GATE_SEVERITY = 'CRITICAL,HIGH';
+
+export function scanImages({ tag = 'latest', repository } = {}) {
+  assertTag(tag);
+  if (repository === undefined) return VARIANTS.map(variant => ({ stack: variant.stack, ref: `${variant.image}:${tag}` }));
+  assertRepository(repository);
+  return VARIANTS.map(variant => ({ stack: variant.stack, ref: `${repository}:${variant.tagPrefix}${tag}` }));
+}
+
+// --config '' keeps a trivy.yaml in the working directory from changing what passes the gate.
+const common = ['--config', '', '--scanners', 'vuln', '--ignorefile', IGNOREFILE, '--no-progress'];
+
+export function scanPlan({ images, sarifDir }) {
+  return images.map(({ stack, ref }) => {
+    const step = {
+      stack,
+      gate: ['image', ...common, '--severity', GATE_SEVERITY, '--ignore-unfixed', '--exit-code', String(FINDINGS), ref],
+    };
+    if (sarifDir !== undefined) {
+      const file = path.join(sarifDir, `${stack}.sarif`);
+      step.sarif = { file, args: ['image', ...common, '--severity', GATE_SEVERITY, '--format', 'sarif', '--output', file, ref] };
+    }
+    return step;
+  });
+}
+
+// Code scanning keys an analysis by its category; one per variant lets a later scan close fixed alerts.
+export function withCategory(sarif, stack) {
+  return { ...sarif, runs: sarif.runs.map(run => ({ ...run, automationDetails: { id: `container-image/${stack}/` } })) };
+}
+
+export function scanOutcome(statuses) {
+  if (statuses.some(status => status !== 0 && status !== FINDINGS)) return 1;
+  return statuses.includes(FINDINGS) ? 3 : 0;
+}
+
+function option(args, name) {
+  const index = args.indexOf(name);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+function trivy(args) {
+  console.log(`\n> trivy ${args.map(arg => (arg === '' ? "''" : arg)).join(' ')}`);
+  const result = spawnSync(process.env.TRIVY || 'trivy', args, { stdio: 'inherit' });
+  if (result.error) console.error(`could not run trivy: ${result.error.message}`);
+  return result.status;
+}
+
+function main(args) {
+  const sarifDir = option(args, '--sarif-dir');
+  const images = scanImages({ tag: option(args, '--tag'), repository: option(args, '--repository') });
+  if (sarifDir !== undefined) mkdirSync(sarifDir, { recursive: true });
+  const statuses = [];
+  for (const step of scanPlan({ images, sarifDir })) {
+    statuses.push(trivy(step.gate));
+    if (!step.sarif) continue;
+    const status = trivy(step.sarif.args);
+    statuses.push(status);
+    if (status === 0) writeFileSync(step.sarif.file, JSON.stringify(withCategory(JSON.parse(readFileSync(step.sarif.file, 'utf8')), step.stack)));
+  }
+  const outcome = scanOutcome(statuses);
+  if (outcome === 0) console.log('\nNo fixable CRITICAL or HIGH vulnerabilities.');
+  else if (outcome === 3) console.log(`\nFixable CRITICAL or HIGH vulnerabilities found (see above). Fix them, or accept them in ${IGNOREFILE}.`);
+  else console.error('\nThe scan failed.');
+  return outcome;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

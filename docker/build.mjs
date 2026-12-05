@@ -3,9 +3,11 @@
 // tags each as <tag> and latest, and publishes the variants that changed into one registry repository
 // with the variant as tag prefix.
 //   node docker/build.mjs [--tag 2026.09.11] [--no-cache] [--cache-from marxx/ai-dev-workflow]
-//   node docker/build.mjs push --repository marxx/ai-dev-workflow [--tag 2026.09.11]
+//   node docker/build.mjs push --repository marxx/ai-dev-workflow [--tag 2026.09.11] [--digests-file pushed.json]
+// --digests-file records what was pushed, [{ variant, repository, tag, digest }], for CI to attest.
 // The core refresh date (ARG CORE_REFRESH) rebuilds the apt layers; --no-cache is an optional full rebuild.
 import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findDrift } from './tools/inventory.mjs';
@@ -21,13 +23,13 @@ const COMPONENT = '[a-z0-9]+(?:[._-][a-z0-9]+)*';
 // <namespace>/<name> on Docker Hub, or <host>:<port>/<path> on another registry.
 const REPOSITORY = new RegExp(`^(?:${COMPONENT}(?:/${COMPONENT})+|[a-z0-9.-]+:[0-9]+(?:/${COMPONENT})+)$`);
 
-function assertRepository(repository) {
+export function assertRepository(repository) {
   if (!REPOSITORY.test(repository ?? '')) {
     throw new Error(`invalid repository "${repository}" (expected <namespace>/<name>, e.g. marxx/ai-dev-workflow)`);
   }
 }
 
-function assertTag(tag) {
+export function assertTag(tag) {
   if (!TAG.test(tag ?? '')) throw new Error(`invalid image tag "${tag}"`);
 }
 
@@ -125,6 +127,21 @@ export function remoteLookup({ status, stdout, stderr }) {
   throw new Error(`could not inspect the published image: ${(stderr || `exit ${status}`).trim()}`);
 }
 
+const DIGEST = /^sha256:[0-9a-f]{64}$/;
+
+// result: `docker buildx imagetools inspect <ref> --format '{{json .Manifest}}'`, the manifest descriptor.
+export function pushedDigest({ status, stdout, stderr }, ref) {
+  if (status !== 0) throw new Error(`could not read the digest of ${ref}: ${(stderr || `exit ${status}`).trim()}`);
+  let digest;
+  try {
+    digest = JSON.parse(stdout)?.digest;
+  } catch {
+    throw new Error(`could not read the digest of ${ref}: not a manifest descriptor`);
+  }
+  if (!DIGEST.test(digest ?? '')) throw new Error(`invalid digest "${digest}" for ${ref}`);
+  return digest;
+}
+
 function gitRevision() {
   const git = args => spawnSync('git', args, { cwd: DOCKER_DIR, encoding: 'utf8' });
   const head = git(['rev-parse', 'HEAD']);
@@ -157,8 +174,9 @@ function localImage(ref) {
   return JSON.parse(result.stdout)[0];
 }
 
-function push({ tag, repository }) {
+function push({ tag, repository, digestsFile }) {
   const revision = gitRevision();
+  const pushedImages = [];
   const plans = VARIANTS.map(variant => ({ variant, args: publishPlan({ tag, revision, repository, variant }) }));
   for (const { variant, args } of plans) {
     const remoteRef = `${repository}:${variant.tagPrefix}latest`;
@@ -173,14 +191,17 @@ function push({ tag, repository }) {
     const pushedRef = `${repository}:${variant.tagPrefix}${tag}`;
     const pushed = remoteLookup(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Image}}']));
     assertPublished(local, pushed.config ?? null, pushedRef);
-    console.log(`Pushed ${repository}:${variant.tagPrefix}{${tag},latest}.`);
+    const digest = pushedDigest(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Manifest}}']), pushedRef);
+    pushedImages.push({ variant: variant.stack, repository, tag: `${variant.tagPrefix}${tag}`, digest });
+    console.log(`Pushed ${repository}:${variant.tagPrefix}{${tag},latest} (${digest}).`);
   }
+  if (digestsFile) writeFileSync(digestsFile, `${JSON.stringify(pushedImages)}\n`);
   return 0;
 }
 
 function main(args) {
   const tag = option(args, '--tag') ?? defaultTag();
-  if (args[0] === 'push') return push({ tag, repository: option(args, '--repository') });
+  if (args[0] === 'push') return push({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
   const plan = buildPlan({ tag, revision: gitRevision(), noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
   const drift = findDrift();
   if (drift.length) {

@@ -130,6 +130,13 @@ Hand-maintained, not generated. `docker/tools/inventory.json` is the single sour
 `agent-src/container/compose.dind.yml` and `agent-src/config/skills.json` (`agentSkills`) are derived — never
 hand-edit them (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
 
+Nothing is published unscanned: CI's `container` job runs `docker/scan.mjs` (Trivy) after
+`verify-runtime.sh` and fails on fixable CRITICAL/HIGH findings before the push. Accepted findings
+go in `docker/.trivyignore.yaml`, each with a statement and an expiry. `image-scan.yml` rescans the
+published images nightly and opens a core-refresh PR. Every `uses:` is pinned to a commit SHA
+(zizmor enforces it). Dependabot (`.github/dependabot.yml`) bumps the Actions pins only; never add npm
+or docker ecosystems there, because `inventory.mjs` owns those pins.
+
 ## E2E self-test (`e2e/`)
 
 Hand-maintained, not generated. The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
