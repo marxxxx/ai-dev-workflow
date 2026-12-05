@@ -70,7 +70,8 @@ local build, or pin `marxx/ai-dev-workflow:node-2026.09.11`.
 
 ### Vulnerability scanning and image verification
 
-The images run on developers' machines, so nothing is published without a scan:
+The images run on developers' machines, so nothing is published without a scan. Maintainers: duties,
+handling findings and incidents are in [the supply-chain runbook](../docs/supply-chain-security.md).
 
 - **Gate.** After `verify-runtime.sh`, CI scans all three images with Trivy (`docker/scan.mjs`).
   It fails on CRITICAL and HIGH vulnerabilities that already have a fixed version, in Debian
