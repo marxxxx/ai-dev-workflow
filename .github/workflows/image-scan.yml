@@ -102,6 +102,7 @@ jobs:
     env:
       VULNERABLE: ${{ needs.scan.outputs.vulnerable }}
       ADVISORIES: ${{ needs.scan.outputs.advisories }}
+      FORCED: ${{ inputs.force_remediate }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Create the GitHub App token
@@ -149,6 +150,9 @@ jobs:
             echo
             if [ "$VULNERABLE" = true ]; then echo "- fixable CRITICAL/HIGH vulnerabilities in the published images"; fi
             if [ -n "$ADVISORIES" ]; then echo "- npm/Node advisories: $ADVISORIES"; fi
+            if [ "$VULNERABLE" != true ] && [ -z "$ADVISORIES" ]; then
+              if [ "$FORCED" = true ]; then echo "- no findings: a forced run (\`force_remediate\`) of the remediation path"; else echo "- no findings"; fi
+            fi
             echo
             echo "Scan log and findings: $RUN_URL"
           } > "$RUNNER_TEMP/findings.md"
