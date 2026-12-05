@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertPublished, buildPlan, defaultTag, publishPlan, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
+import { assertPublished, buildPlan, defaultTag, publishPlan, pushedDigest, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 
@@ -110,6 +110,18 @@ test('classifies a missing remote image as changed and other lookup errors as fa
   assert.deepEqual(remoteLookup({ status: 1, stdout: '', stderr: 'manifest unknown' }), { missing: true });
   assert.throws(() => remoteLookup({ status: 1, stdout: '', stderr: 'unauthorized: authentication required' }), /unauthorized/);
   assert.deepEqual(remoteLookup({ status: 0, stdout: '{"rootfs":{"diff_ids":[]}}', stderr: '' }), { config: { rootfs: { diff_ids: [] } } });
+});
+
+test('reads the digest of a pushed image from its manifest descriptor', () => {
+  const digest = `sha256:${'0b'.repeat(32)}`;
+  const stdout = JSON.stringify({ mediaType: 'application/vnd.oci.image.manifest.v1+json', digest, size: 5255 });
+  assert.equal(pushedDigest({ status: 0, stdout, stderr: '' }, 'marxx/x:t'), digest);
+});
+
+test('a pushed image without a readable digest fails instead of being attested blindly', () => {
+  assert.throws(() => pushedDigest({ status: 1, stdout: '', stderr: 'unauthorized' }, 'marxx/x:t'), /marxx\/x:t.*unauthorized/);
+  assert.throws(() => pushedDigest({ status: 0, stdout: '{"digest":"sha256:abc"}', stderr: '' }, 'marxx/x:t'), /digest/);
+  assert.throws(() => pushedDigest({ status: 0, stdout: 'not json', stderr: '' }, 'marxx/x:t'), /marxx\/x:t/);
 });
 
 test('defaults the tag to the local build date', () => {

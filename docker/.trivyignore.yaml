@@ -1,0 +1,12 @@
+# Accepted vulnerabilities for the image scan gate (docker/scan.mjs). Every entry needs a statement
+# saying why the finding does not affect the images (or what compensates for it) and an expired_at
+# date at most 90 days ahead; an expired entry fails the gate again, so acceptance is renewed in a
+# reviewed pull request. Scope an entry with purls or paths where possible.
+#
+# vulnerabilities:
+#   - id: CVE-2026-00000
+#     purls:
+#       - pkg:golang/stdlib
+#     statement: Only reachable through <feature>, which no agent tool uses.
+#     expired_at: 2027-03-01
+vulnerabilities: []

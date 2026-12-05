@@ -44,7 +44,8 @@ installation remains the consuming project's responsibility.
 ### Published images (Docker Hub)
 
 CI builds all images for every pull request and push to `main`. On `main` (push or
-manual *Run workflow*) it pushes them, after `verify-runtime.sh` passes, into one
+manual *Run workflow*) it pushes them, after `verify-runtime.sh` and the
+[vulnerability scan](#vulnerability-scanning-and-image-verification) pass, into one
 repository, `marxx/ai-dev-workflow` by default:
 
 | Image | Versioned tag | Moving tag |
@@ -66,6 +67,40 @@ To publish a local build instead: `docker login`, then
 `node docker/build.mjs push --tag 2026.09.11 --repository marxx/ai-dev-workflow`.
 Consuming projects can use `AGENT_IMAGE=marxx/ai-dev-workflow:node-latest` without a
 local build, or pin `marxx/ai-dev-workflow:node-2026.09.11`.
+
+### Vulnerability scanning and image verification
+
+The images run on developers' machines, so nothing is published without a scan:
+
+- **Gate.** After `verify-runtime.sh`, CI scans all three images with Trivy (`docker/scan.mjs`).
+  It fails on CRITICAL and HIGH vulnerabilities that already have a fixed version, in Debian
+  packages, npm, Python, Go binaries and .NET alike. On `main` the scan runs again before the push,
+  so a vulnerable build never reaches Docker Hub. Results, unfixed ones included, show up under
+  *Security → Code scanning*. Run the same gate locally after a build:
+  `node docker/scan.mjs` (or `--repository marxx/ai-dev-workflow` for the published images).
+- **Accepting a finding.** If a finding can't be fixed yet and doesn't affect the images, add it to
+  `docker/.trivyignore.yaml` with a `statement` and an `expired_at` at most 90 days ahead. Once it
+  expires, the gate fails again.
+- **Nightly rescan.** `.github/workflows/image-scan.yml` rescans the published `*latest` images
+  every night and checks `inventory.mjs outdated` for new npm/Node advisories. When either finds
+  something, it opens one pull request with a core refresh (`update --core`). The rebuild also
+  applies pending Debian security updates, and the PR goes through the same gate. If the refresh
+  changes nothing, it opens or updates the issue *Unresolved image vulnerabilities* instead. It needs
+  a GitHub App installed on the repository with *contents*, *pull requests* and *issues* write access:
+  variable `SECURITY_APP_CLIENT_ID`, secret `SECURITY_APP_PRIVATE_KEY`.
+- **Pinned pipeline.** Every action in `.github/workflows` is pinned to a commit SHA (enforced by
+  the zizmor *Workflow lint* job). Dependabot proposes new pins after a 7-day cooldown, for Actions
+  only. Everything else stays with `tools/inventory.json`.
+
+Every pushed image gets a signed SLSA build provenance and a CycloneDX SBOM attestation, made with
+GitHub artifact attestations (Sigstore). To verify an image before you use it:
+
+```text
+gh attestation verify oci://docker.io/marxx/ai-dev-workflow:node-latest -R marxxxx/ai-dev-workflow
+```
+
+The check passes only for an image this repository's CI built from a commit. To stay on an image
+you verified, pin its dated tag with `AGENT_IMAGE`.
 
 ## Set up a consuming project
 
@@ -543,7 +578,7 @@ Update workflow:
 2. `npm ci --prefix docker/tools --ignore-scripts`, then `node docker/build.mjs`. The refresh date
    rebuilds the system packages, including unpinned ones such as `gh`; add `--no-cache` to force a
    full rebuild.
-3. `npm test`, `bash docker/verify-runtime.sh`, then the live acceptance below.
+3. `npm test`, `bash docker/verify-runtime.sh`, `node docker/scan.mjs` (needs Trivy; CI runs it anyway), then the live acceptance below.
 4. Commit `tools/inventory.json` together with the derived files.
 
 Consuming projects pick up `:latest` on their next `docker compose run`; logins
