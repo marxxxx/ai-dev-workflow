@@ -1,0 +1,15 @@
+{
+  "name": "architecture",
+  "description": "Use when creating, updating or checking the architecture diagrams of {{project.name}} in docs/architecture/: deployments, external interfaces (services, databases, queues, APIs) and module boundaries. Also use when a change adds a dependency on an external system, changes compose files, Dockerfiles, k8s or Bicep manifests, connection strings or module boundaries, when an ADR changes the architecture, or when the user runs /architecture or $architecture.",
+  "platforms": {
+    "claude": {},
+    "codex": {},
+    "opencode": {}
+  },
+  "interface": {
+    "display_name": "{{project.name}} Architecture",
+    "short_description": "Create, update or check the architecture diagrams",
+    "default_prompt": "Use $architecture to update the {{project.name}} architecture diagrams."
+  },
+  "tokens": {}
+}

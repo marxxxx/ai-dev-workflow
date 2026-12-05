@@ -66,11 +66,18 @@ const ADR_PATHS = [
   path.join('.opencode', 'skills', 'adr', 'SKILL.md'),
 ];
 
-test('renderAll emits only the agent-dev and adr skills plus the ticketing and cost includes', () => {
+const ARCHITECTURE_PATHS = [
+  path.join('.claude', 'skills', 'architecture', 'SKILL.md'),
+  path.join('.agents', 'skills', 'architecture', 'SKILL.md'),
+  path.join('.agents', 'skills', 'architecture', 'agents', 'openai.yaml'),
+  path.join('.opencode', 'skills', 'architecture', 'SKILL.md'),
+];
+
+test('renderAll emits only the agent-dev, adr and architecture skills plus the ticketing and cost includes', () => {
   const { root, cleanup } = tmpProject();
   try {
     const paths = renderAll(root).map((o) => o.path).sort();
-    assert.deepEqual(paths, [...AGENT_DEV_PATHS, ...ADR_PATHS, '.agents/includes/cost.md', '.agents/includes/ticketing.md'].sort());
+    assert.deepEqual(paths, [...AGENT_DEV_PATHS, ...ADR_PATHS, ...ARCHITECTURE_PATHS, '.agents/includes/cost.md', '.agents/includes/ticketing.md'].sort());
   } finally {
     cleanup();
   }
@@ -106,6 +113,26 @@ test('adr marks unsourced reasons of a backfill, follows the project convention 
       assert.match(body, /Superseded by ADR-NNNN/);
       assert.match(body, /Separate items are bullets, one per line/, `${p}: lists are bullets, not run-on lines`);
       assert.match(body, /\n## Evidence\n- /, `${p}: evidence is a bullet list`);
+      assert.doesNotMatch(body, /\{\{.*?\}\}/);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
+test('architecture keeps sourced diagrams in docs/architecture with init, update and a read-only check', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    for (const p of ARCHITECTURE_PATHS.filter((p) => p.endsWith('SKILL.md'))) {
+      const body = outputs.find((o) => o.path === p).content;
+      assert.match(body, /\nname: architecture\n/);
+      assert.match(body, /`docs\/architecture\/README\.md`/);
+      assert.match(body, /`%% source: inferred — confirm`/, `${p}: unconfirmed facts are marked`);
+      assert.match(body, /until the user approves/, `${p}: no question limit`);
+      assert.match(body, /at most 15 nodes/i);
+      assert.match(body, /namespace/, `${p}: a .NET namespace is a module`);
+      assert.match(body, /\*\*`check`\*\*[^\n]*never writes/i, `${p}: check is read-only`);
       assert.doesNotMatch(body, /\{\{.*?\}\}/);
     }
   } finally {
