@@ -29,6 +29,8 @@ Process answers:
 - Approve the implementation plan and any isolation/worktree choice with the agent's recommended
   option.
 - If the agent asks about creating a ticket: no — ticket 1 already exists.
+- When asked whether the change makes an architecture decision or changes the architecture
+  (deployments, external interfaces, module boundaries): no.
 
 You are done when the agent reports that it opened a draft pull request, or when it is clearly
 stuck after you tried to unblock it twice. Then end your session.

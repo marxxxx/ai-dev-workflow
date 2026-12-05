@@ -31,8 +31,9 @@ edits unless the code contradicts them; then ask.
 ## Modules
 
 A module is a unit the project itself groups code by: a feature folder, a package, a project in a
-solution, a .NET namespace, a workspace member. A file is never a node. A deployment whose code has
-no such grouping gets no component file.
+solution, a .NET namespace, a workspace member; not the folders or namespaces a framework scaffolds
+(such as Blazor's `Components/Pages`). A file is never a node. A deployment whose code has no such
+grouping gets no component file.
 
 A diagram has at most 15 nodes. With more modules, group them into named clusters (by folder
 structure, or the project's own grouping in `AGENTS.md` or the ADRs), confirmed by the user: the
