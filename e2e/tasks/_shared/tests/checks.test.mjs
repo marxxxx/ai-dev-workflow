@@ -73,6 +73,10 @@ test('each deviation fails exactly its check', () => {
     ['architecture_unchanged', { prDiff: good.prDiff + addFile('docs/architecture/README.md', 'x') }],
     ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git a/docs/architecture/README.md b/docs/architecture/README.md\ndeleted file mode 100644\n` }],
     ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git a/notes.md b/docs/architecture/notes.md\nrename from notes.md\nrename to docs/architecture/notes.md\n` }],
+    ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git a/my notes.md b/docs/architecture/my notes.md\nrename from my notes.md\nrename to docs/architecture/my notes.md\n` }],
+    ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git "a/docs/architecture/caf\\303\\251.md" "b/docs/architecture/caf\\303\\251.md"\nnew file mode 100644\n` }],
+    ['plan_discarded', { prDiff: good.prDiff + addFile('docs/superpowers/plans/my plan.md', 'plan') }],
+    ['plan_discarded', { prDiff: `${good.prDiff}diff --git "a/docs/superpowers/plans/caf\\303\\251.md" "b/docs/superpowers/plans/caf\\303\\251.md"\nnew file mode 100644\n` }],
   ];
   for (const [check, patch] of cases) {
     const c = evaluateContract({ ...good, ...patch });
