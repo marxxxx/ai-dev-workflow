@@ -135,7 +135,8 @@ Nothing is published unscanned: CI's `container` job runs `docker/scan.mjs` (Tri
 go in `docker/.trivyignore.yaml`, each with a statement and an expiry. `image-scan.yml` rescans the
 published images nightly and opens a core-refresh PR. Every `uses:` is pinned to a commit SHA
 (zizmor enforces it). Dependabot (`.github/dependabot.yml`) bumps the Actions pins only; never add npm
-or docker ecosystems there, because `inventory.mjs` owns those pins.
+or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer duties, finding triage and incidents:
+`docs/supply-chain-security.md` (skill `supply-chain-security`).
 
 ## E2E self-test (`e2e/`)
 
