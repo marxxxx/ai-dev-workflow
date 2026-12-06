@@ -8,15 +8,19 @@ external system is for, protocol, direction) comes from the user, and every fact
 
 - `docs/architecture/README.md` — a short intro, the **deployment diagram** (deployments as
   subgraphs; external services, databases, queues and APIs as nodes; protocol and direction as edge
-  labels) and an index linking each component file.
+  labels; how the deployments are built and delivered, such as CI pushing images to a registry)
+  and an index linking each component file.
 - `docs/architecture/<deployment-id>.md` — one per deployment with its own code: the **component
   diagram** of its modules and their dependencies, followed by a table
-  `Module | Path | Responsibility` with relative links to the source. Deployments without project
+  `Module | Path | Responsibility` with relative links to the source. One sentence above the diagram
+  says what an edge means (the framework's module imports, or any code import); draw every
+  dependency of that kind. Deployments without project
   code (a proxy, a collector) appear only in the deployment diagram.
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
 `%% source: docker-compose.yml`, `%% source: user 2026-12-05`, `%% source: ADR-0001`, or
-`%% source: inferred — confirm` for what nobody confirmed. A node or edge without a source line
+`%% source: inferred — confirm` for what nobody confirmed. A comment covers the lines below it up to
+the next comment, including nodes declared inside an edge. A node or edge without a source line
 counts as unconfirmed too.
 
 ```mermaid
@@ -32,7 +36,8 @@ edits unless the code contradicts them; then ask.
 
 A module is a unit the project itself groups code by: a feature folder, a package, a project in a
 solution, a .NET namespace, a workspace member; not the folders or namespaces a framework scaffolds
-(such as Blazor's `Components/Pages`). A file is never a node. A deployment whose code has no such
+(such as Blazor's `Components/Pages`). Folders of shared helpers (`utils`, `pipes`, `validators`)
+are modules too; small ones may share one node. A file is never a node. A deployment whose code has no such
 grouping gets no component file.
 
 A diagram has at most 15 nodes. With more modules, group them into named clusters (by folder
@@ -73,6 +78,10 @@ is cited as the source of what it decided.
 
 ### `check`: drift report
 
-**`check`** never writes files and asks nothing. Compare the diagrams with the code and report, as
-a list: **missing** (in the code, not drawn), **stale** (drawn, no longer in the code),
+**`check`** never writes files and asks nothing. Compare everything the files state with the code:
+nodes, edges, labels, sources, and the prose and tables around them (counts, descriptions). A code
+dependency outside a file's edge convention is drift only where it contradicts a statement in the
+file, such as a cycle where the file says acyclic. Report one item per line, grouped by file: the
+node, edge or statement, and the evidence (`path:line`), as **missing** (in the code, not drawn),
+**stale** (drawn or stated, no longer true, including a wrong source or description) or
 **unconfirmed** (`inferred — confirm` or no source). Or report "no drift".
