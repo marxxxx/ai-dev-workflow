@@ -3,12 +3,12 @@
 ```mermaid
 flowchart LR
   %% source: AGENTS.md
-  subgraph host["Developer machine or CI container"]
+  subgraph host["Developer machine or CI container<br/>[Deployment node]"]
     %% source: AGENTS.md, src/DemoTodo/Program.cs
-    proc["dotnet run --project src/DemoTodo<br/>[Process]"]
+    app["Web app and API<br/>[Container: ASP.NET Core / Blazor Server]"]
   end
   %% source: AGENTS.md
-  browser(["Browser"]) -- "HTTP :3000" --> proc
+  browser["Web browser<br/>[Deployment node]"] -- "HTTP :3000" --> app
 ```
 
-There is no build pipeline or registry: the app runs from the checkout.
+There is no build pipeline or registry: the app runs from the checkout (`dotnet run --project src/DemoTodo`).
