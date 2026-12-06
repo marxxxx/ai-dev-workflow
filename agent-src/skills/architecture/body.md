@@ -23,8 +23,10 @@ API, a database, a scheduled job), not a Docker container.
 - `docs/architecture/<container-id>.md` — one per container with its own code: the **component**
   diagram of its modules, followed by a table `Module | Path | Responsibility` with relative links
   to the source. An edge is a code dependency: one module uses another, through the framework's
-  module system or a plain import. Draw edges that break the project's rules (a cycle, a feature
-  reaching into another's internals) in red and name the rule below the diagram.
+  module system or a plain import. Draw edges that break the project's rules in red and name the
+  rule below the diagram: in a cycle, the edges against the intended direction, so that the other
+  edges have no cycle; reaching into another module's internals (what it does not export, such as
+  its services or entities).
 
 Use `flowchart`, not Mermaid's C4 diagram types, with the element's C4 kind and technology in its
 label: `api["API<br/>[Container: NestJS]"]`, `db[("Database<br/>[Container: SQLite]")]`,
@@ -32,8 +34,9 @@ label: `api["API<br/>[Container: NestJS]"]`, `db[("Database<br/>[Container: SQLi
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
 `%% source: docker-compose.yml`, `%% source: user 2026-12-05`, `%% source: ADR-0001`, or
-`%% source: inferred — confirm` for what nobody confirmed. A comment covers the lines below it up to
-the next comment, including nodes declared inside an edge. A node or edge without a source line
+`%% source: inferred — confirm` for what nobody confirmed; a file may be cited as `path:line`, a
+folder as its path. A comment covers the lines below it up to the next comment, including nodes
+declared inside an edge; a `subgraph` gets its own comment. A node or edge without a source line
 counts as unconfirmed too.
 
 ```mermaid
@@ -95,5 +98,6 @@ is cited as the source of what it decided.
 nodes, edges, labels, sources, and the prose and tables around them (counts, descriptions). Report
 one item per line, grouped by file: the
 node, edge or statement, and the evidence (`path:line`), as **missing** (in the code, not drawn),
-**stale** (drawn or stated, no longer true, including a wrong source or description) or
+**stale** (drawn or stated, no longer true, including a wrong source or description, a rule break
+not drawn red, or a breach of this skill's format) or
 **unconfirmed** (`inferred — confirm` or no source). Or report "no drift".
