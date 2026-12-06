@@ -235,7 +235,9 @@ The diagrams are the record; there is no other model behind them.
 
 - **`init`** — creates them: it gathers evidence from compose files, Dockerfiles, k8s/Bicep, proxy
   configs, settings, connection strings, dependencies, module folders and namespaces, ADRs and git
-  history, drafts the views, then interviews you one question at a time until you approve.
+  history, and writes draft views into `docs/architecture/` right away, linking the files so you can
+  review them rendered (in your IDE's Markdown preview, for example). Then it interviews you one
+  question at a time and updates the files after each answer, until you approve.
 - **`update`** — after a change: redraws only what changed, with the same interview.
 - **`check`** — reports drift (missing, stale, unconfirmed) without asking or writing anything.
 

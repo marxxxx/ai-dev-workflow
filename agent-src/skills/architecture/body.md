@@ -82,20 +82,27 @@ What exists is findable; why, and how it talks to the outside, often is not.
    `AGENTS.md`, existing architecture docs and the ADRs for the project's own terms. Use
    `git log`, pull requests and tickets where the code leaves a question open. If an earlier
    architecture document exists (a wiki page, an old diagram), tell the user before writing new ones.
-2. Draft the views with a source on every node and edge; mark what you inferred.
+2. Draft the views with a source on every node and edge; mark what you inferred. Write the draft
+   into the files right away and do not paste diagrams into the chat: the user reviews them
+   rendered (in the IDE's Markdown preview, for example). Link the folder and each file you wrote,
+   relative to the project root: `[docs/architecture/README.md](docs/architecture/README.md)`.
 3. Interview the user, one question at a time, each with your proposed answer to confirm or correct:
    which containers and hosts are real (dev-only services are not), what each external system is for,
    protocol and direction where the evidence is ambiguous, the module clustering, every
-   `inferred — confirm`. There is no question limit: go on until the user approves the diagrams. An
-   answer replaces the marker with `user <date>`; what the user leaves open keeps it.
-4. Write the files once approved.
+   `inferred — confirm`. After each answer, update the files before the next question, naming the
+   files it changed. An answer replaces the marker with `user <date>`; what the user leaves open
+   keeps it. The user may edit the files too: reread them before changing them. There is no question
+   limit: go on until the user approves the diagrams. Ask for approval with links to every file you
+   wrote or changed.
+4. Approval makes the files final. If the user stops without approving, ask whether to keep the
+   drafts or restore the files.
 
 ### `update`: after a change
 
 Read the diagrams and their sources, then compare with the code: for a change, its branch diff
-first, then what it touches. Draft only the parts that changed, sourced as in `init`, and interview
-the user the same way until the user approves. Rewrite only those parts. An ADR the change records
-is cited as the source of what it decided.
+first, then what it touches. Draft only the parts that changed, sourced as in `init`, write them
+into the files, and interview the user the same way until the user approves. Change only those
+parts. An ADR the change records is cited as the source of what it decided.
 
 ### `check`: drift report
 

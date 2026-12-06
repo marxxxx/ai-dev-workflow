@@ -121,7 +121,10 @@ The skill is invoked as `/architecture <mode>` / `$architecture <mode>`; without
      clustering, every `inferred — confirm`. **No question limit**: the interview goes on until the
      user approves the diagrams (user decision). Answers replace the marker with
      `user <date>`; what the user leaves open keeps it.
-  4. Write the files once the user approves.
+  4. The draft is written into the files before the first question and updated after each answer,
+     so the user reviews rendered diagrams (IDE Markdown preview), not Mermaid text in the chat; the
+     agent links the files it wrote. Approval makes them final; stopping without approval asks
+     whether to keep the drafts or restore the files.
 - **`update`** — read the existing diagrams and their sources, compare with the current code (for a
   change: the branch diff first, then whatever it touches), draft the changed parts with sources
   like in `init`, and interview the user the same way, until they approve. Rewrite only the parts
