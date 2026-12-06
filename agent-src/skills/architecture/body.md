@@ -6,25 +6,24 @@ external system is for, protocol, direction) comes from the user, and every fact
 
 ## Files
 
-- `docs/architecture/README.md` — a short intro, the **deployment diagram** and an index linking
-  each component file. Deployments are subgraphs or nodes; external services, databases, queues and
-  APIs are nodes; so is how the deployments are built and delivered (CI pushing images to a
-  registry). An arrow is communication between two of them, always labeled with protocol or medium
-  (`REST + WebSocket`, `SMTP`, `file`).
+- `docs/architecture/README.md` — a short intro, the **deployment diagram** (deployments as
+  subgraphs; external services, databases, queues and APIs as nodes; how the deployments are built
+  and delivered, such as CI pushing images to a registry) and an index linking each component file.
+  An edge is communication between two deployments, or between a deployment and an external
+  system, labelled with protocol and direction (REST and WebSocket, a SQLite file, SMTP).
 - `docs/architecture/<deployment-id>.md` — one per deployment with its own code: the **component
   diagram** of its modules and their dependencies, followed by a table
-  `Module | Path | Responsibility` with relative links to the source. An arrow is a code
-  dependency: code in A imports code from B (a module, service, type or util), tests excluded;
-  draw every one. Arrows of a cycle between two modules are red (`linkStyle`), as is any arrow that
-  breaks a rule the project states (`AGENTS.md`, an ADR); say in the text which rule, and name
-  longer cycles there instead of coloring them. Deployments without project
+  `Module | Path | Responsibility` with relative links to the source. An edge is a code
+  dependency: one module uses another, through the framework's module system or a plain import.
+  Draw edges that break the project's rules (a cycle, a feature reaching into another's internals)
+  in red and name the rule below the diagram. Deployments without project
   code (a proxy, a collector) appear only in the deployment diagram.
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
 `%% source: docker-compose.yml`, `%% source: user 2026-12-05`, `%% source: ADR-0001`, or
 `%% source: inferred — confirm` for what nobody confirmed. A comment covers the lines below it up to
-the next comment, including nodes declared inside an edge; a subgraph gets its own. A node or edge
-without a source line counts as unconfirmed too.
+the next comment, including nodes declared inside an edge. A node or edge without a source line
+counts as unconfirmed too.
 
 ```mermaid
 flowchart LR
@@ -40,15 +39,13 @@ edits unless the code contradicts them; then ask.
 A module is a unit the project itself groups code by: a feature folder, a package, a project in a
 solution, a .NET namespace, a workspace member; not the folders or namespaces a framework scaffolds
 (such as Blazor's `Components/Pages`). Folders of shared helpers (`utils`, `pipes`, `validators`)
-are modules too; small ones may share one node. Composition roots (the app module, `main`,
-environment config) are not. A file is never a node. A deployment whose code has no such
+are modules too; small ones may share one node. A file is never a node. A deployment whose code has no such
 grouping gets no component file.
 
 A diagram has at most 15 nodes. With more modules, group them into named clusters (by folder
 structure, or the project's own grouping in `AGENTS.md` or the ADRs), confirmed by the user: the
-component diagram shows the clusters (an arrow: some module of one imports from the other; never
-red), and each cluster gets its own section with a sub-diagram in the same file: its modules, their
-outgoing arrows, and the incoming arrows that close a cycle.
+component diagram shows the clusters, and each cluster gets its own section with a sub-diagram in
+the same file.
 
 ## Modes
 
@@ -87,7 +84,5 @@ is cited as the source of what it decided.
 nodes, edges, labels, sources, and the prose and tables around them (counts, descriptions). Report
 one item per line, grouped by file: the
 node, edge or statement, and the evidence (`path:line`), as **missing** (in the code, not drawn),
-**stale** (drawn or stated, no longer true, including a wrong source or description, or a rule of
-this skill broken, such as an unlabeled arrow) or **unconfirmed** (`inferred — confirm` or no
-source). A fact sourced to the user is reported only where the code contradicts it. Or report
-"no drift".
+**stale** (drawn or stated, no longer true, including a wrong source or description) or
+**unconfirmed** (`inferred — confirm` or no source). Or report "no drift".
