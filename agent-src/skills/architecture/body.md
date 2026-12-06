@@ -6,15 +6,17 @@ external system is for, protocol, direction) comes from the user, and every fact
 
 ## Files
 
-- `docs/architecture/README.md` — a short intro, the **deployment diagram** (deployments as
-  subgraphs; external services, databases, queues and APIs as nodes; protocol and direction as edge
-  labels; how the deployments are built and delivered, such as CI pushing images to a registry)
-  and an index linking each component file.
+- `docs/architecture/README.md` — a short intro, the **deployment diagram** and an index linking
+  each component file. Deployments are subgraphs or nodes; external services, databases, queues and
+  APIs are nodes; so is how the deployments are built and delivered (CI pushing images to a
+  registry). An arrow is communication between two of them, labeled with protocol or medium
+  (`REST + WebSocket`, `SMTP`, `file`).
 - `docs/architecture/<deployment-id>.md` — one per deployment with its own code: the **component
   diagram** of its modules and their dependencies, followed by a table
-  `Module | Path | Responsibility` with relative links to the source. One sentence above the diagram
-  says what an edge means (the framework's module imports, or any code import); draw every
-  dependency of that kind. Deployments without project
+  `Module | Path | Responsibility` with relative links to the source. An arrow is a code
+  dependency: code in A imports code from B (a module, service, type or util); draw every one.
+  Arrows of a cycle between two modules are red (`linkStyle`), as is any arrow that breaks a rule
+  the project states (`AGENTS.md`, an ADR); say below the diagram which rule. Deployments without project
   code (a proxy, a collector) appear only in the deployment diagram.
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
@@ -79,9 +81,8 @@ is cited as the source of what it decided.
 ### `check`: drift report
 
 **`check`** never writes files and asks nothing. Compare everything the files state with the code:
-nodes, edges, labels, sources, and the prose and tables around them (counts, descriptions). A code
-dependency outside a file's edge convention is drift only where it contradicts a statement in the
-file, such as a cycle where the file says acyclic. Report one item per line, grouped by file: the
+nodes, edges, labels, sources, and the prose and tables around them (counts, descriptions). Report
+one item per line, grouped by file: the
 node, edge or statement, and the evidence (`path:line`), as **missing** (in the code, not drawn),
 **stale** (drawn or stated, no longer true, including a wrong source or description) or
 **unconfirmed** (`inferred — confirm` or no source). Or report "no drift".
