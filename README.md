@@ -219,22 +219,29 @@ team's history. Point `AGENTS.md` at your ADR folder so agents find it.
 
 ### Architecture diagrams
 
-The generated `architecture` skill (`/architecture <mode>`, Codex: `$architecture <mode>`) keeps two
-layers of Mermaid diagrams in `docs/architecture/`: a **deployment diagram** in `README.md`
-(deployments, the external services, databases, queues and APIs they talk to, with protocol and
-direction) and a **component diagram** per deployment with its own code (its modules and their
-dependencies, plus a table linking each module to its source). The diagrams are the record; there is
-no other model behind them.
+The generated `architecture` skill (`/architecture <mode>`, Codex: `$architecture <mode>`) keeps
+Mermaid diagrams in the views of the [C4 model](https://c4model.com) in `docs/architecture/`:
+
+- `README.md` — **system context** (your system, its users and the external systems it uses) and
+  **containers** (the separately running parts: a single-page app, an API, a database, a job), with
+  protocol and direction on every arrow.
+- `deployment.md` — **deployment**: where each container runs (hosts, Docker, proxies, volumes) and
+  how it is built and delivered.
+- `<container>.md` — **components** of each container with its own code: its modules and their code
+  dependencies, plus a table linking each module to its source. Dependencies that break your rules
+  (a cycle, a feature reaching into another's internals) are drawn red.
+
+The diagrams are the record; there is no other model behind them.
 
 - **`init`** — creates them: it gathers evidence from compose files, Dockerfiles, k8s/Bicep, proxy
   configs, settings, connection strings, dependencies, module folders and namespaces, ADRs and git
-  history, drafts both layers, then interviews you one question at a time until you approve.
+  history, drafts the views, then interviews you one question at a time until you approve.
 - **`update`** — after a change: redraws only what changed, with the same interview.
 - **`check`** — reports drift (missing, stale, unconfirmed) without asking or writing anything.
 
 Every node and edge carries its source in a `%% source:` comment (a file, your answer with its date,
 an ADR); what nobody confirmed is marked `inferred — confirm`. A diagram has at most 15 nodes; larger
-deployments are grouped into clusters with their own sub-diagrams. `agent-dev` asks with the scope
+containers are grouped into clusters with their own sub-diagrams. `agent-dev` asks with the scope
 whether the change touches the architecture; if it does, or if it records an ADR, it runs `update`,
 or `init` when `docs/architecture/` does not exist yet.
 
@@ -284,8 +291,8 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
-**Upgrading to v0.43.0.** A third generated skill, `architecture`, keeps Mermaid diagrams of your
-deployments and modules in `docs/architecture/` (see [Architecture diagrams](#architecture-diagrams)).
+**Upgrading to v0.43.0.** A third generated skill, `architecture`, keeps C4 diagrams (system context,
+containers, deployment, components) of your project in `docs/architecture/` (see [Architecture diagrams](#architecture-diagrams)).
 Run `/architecture init` once (Codex: `$architecture init`), or let `agent-dev` create them with the
 next change that makes an architecture decision or changes the architecture; it now also asks about
 that when the scope is agreed. `upgrade` does the rest.

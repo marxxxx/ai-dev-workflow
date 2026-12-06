@@ -1,25 +1,36 @@
 # Architecture
 
-demo-todo is one Node process that serves the todo list page and its JSON API and keeps the todos in
-memory. It talks to nothing outside itself.
+demo-todo is a todo list with a JSON API: one process serves the list page and the API and keeps the todos in memory.
+It uses no external systems. Views follow the C4 model; see [deployment.md](deployment.md) for where
+it runs.
 
-## Deployment
+## System context
 
 ```mermaid
 flowchart LR
   %% source: AGENTS.md
-  browser([Browser])
-  subgraph app["demo-todo (node src/server.mjs)"]
-    %% source: src/server.mjs, src/app.mjs
-    api[HTTP server: list page + /todos API]
-    %% source: src/store.mjs
-    store[(In-memory todo store)]
+  user(["User<br/>[Person]"])
+  %% source: AGENTS.md
+  system["demo-todo<br/>[Software system]"]
+  %% source: AGENTS.md
+  user -- "uses the list page and the API" --> system
+```
+
+## Containers
+
+```mermaid
+flowchart LR
+  %% source: AGENTS.md
+  user(["User<br/>[Person]"])
+  subgraph system["demo-todo"]
+    %% source: src/app.mjs, public/index.html
+    app["Web app and API<br/>[Container: Node 24]"]
   end
   %% source: src/server.mjs, AGENTS.md
-  browser -- "HTTP :3000, inbound" --> api
-  %% source: src/app.mjs
-  api --> store
+  user -- "HTTP JSON (/todos) + the list page, :3000" --> app
 ```
+
+The todos live in an in-memory store inside the app (src/store.mjs); nothing is persisted.
 
 ## Components
 

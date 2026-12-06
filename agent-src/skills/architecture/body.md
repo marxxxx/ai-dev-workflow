@@ -1,23 +1,34 @@
 # {{project.name}} Architecture Diagrams
 
-Two layers of Mermaid diagrams show how the project is deployed and built. The diagrams are the
-record: there is no other model behind them. Code shows most of it; what it cannot show (what an
-external system is for, protocol, direction) comes from the user, and every fact is traceable.
+Mermaid diagrams in the views of the C4 model show how the project is built, how its parts talk to
+each other and where they run. The diagrams are the record: there is no other model behind them.
+Code shows most of it; what it cannot show (what an external system is for, protocol, direction)
+comes from the user, and every fact is traceable.
 
-## Files
+## Files and views
 
-- `docs/architecture/README.md` — a short intro, the **deployment diagram** (deployments as
-  subgraphs; external services, databases, queues and APIs as nodes; how the deployments are built
-  and delivered, such as CI pushing images to a registry) and an index linking each component file.
-  An edge is communication between two deployments, or between a deployment and an external
-  system, labelled with protocol and direction (REST and WebSocket, a SQLite file, SMTP).
-- `docs/architecture/<deployment-id>.md` — one per deployment with its own code: the **component
-  diagram** of its modules and their dependencies, followed by a table
-  `Module | Path | Responsibility` with relative links to the source. An edge is a code
-  dependency: one module uses another, through the framework's module system or a plain import.
-  Draw edges that break the project's rules (a cycle, a feature reaching into another's internals)
-  in red and name the rule below the diagram. Deployments without project
-  code (a proxy, a collector) appear only in the deployment diagram.
+A **container** is a separately running unit of the system (a single-page app in the browser, an
+API, a database, a scheduled job), not a Docker container.
+
+- `docs/architecture/README.md` — a short intro, then:
+  - **System context**: the system as one box, the people and systems that use it, and the external
+    systems it uses.
+  - **Containers**: the containers inside the system and the external systems, without
+    infrastructure such as proxies. An edge is communication, labelled with protocol and direction
+    (REST and WebSocket, a SQLite file, SMTP).
+  - An index linking the other files.
+- `docs/architecture/deployment.md` — **Deployment**: where each container runs (hosts, clusters,
+  Docker containers, proxies, volumes) and how it is built and delivered (CI, registry). An edge is
+  network traffic or delivery.
+- `docs/architecture/<container-id>.md` — one per container with its own code: the **component**
+  diagram of its modules, followed by a table `Module | Path | Responsibility` with relative links
+  to the source. An edge is a code dependency: one module uses another, through the framework's
+  module system or a plain import. Draw edges that break the project's rules (a cycle, a feature
+  reaching into another's internals) in red and name the rule below the diagram.
+
+Use `flowchart`, not Mermaid's C4 diagram types, with the element's C4 kind and technology in its
+label: `api["API<br/>[Container: NestJS]"]`, `db[("Database<br/>[Container: SQLite]")]`,
+`mail[["Mail provider<br/>[External system]"]]`.
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
 `%% source: docker-compose.yml`, `%% source: user 2026-12-05`, `%% source: ADR-0001`, or
@@ -28,7 +39,7 @@ counts as unconfirmed too.
 ```mermaid
 flowchart LR
   %% source: .env.example; user 2026-12-05
-  api -- "SMTP, outbound" --> mail[(Mail provider)]
+  api -- "SMTP, outbound" --> mail[["Mail provider<br/>[External system]"]]
 ```
 
 The files are the project's documentation, not generated output: people may edit them. Keep their
@@ -39,8 +50,8 @@ edits unless the code contradicts them; then ask.
 A module is a unit the project itself groups code by: a feature folder, a package, a project in a
 solution, a .NET namespace, a workspace member; not the folders or namespaces a framework scaffolds
 (such as Blazor's `Components/Pages`). Folders of shared helpers (`utils`, `pipes`, `validators`)
-are modules too; small ones may share one node. A file is never a node. A deployment whose code has no such
-grouping gets no component file.
+are modules too; small ones may share one node. A file is never a node. A container whose code has
+no such grouping gets no component file.
 
 A diagram has at most 15 nodes. With more modules, group them into named clusters (by folder
 structure, or the project's own grouping in `AGENTS.md` or the ADRs), confirmed by the user: the
@@ -63,9 +74,9 @@ What exists is findable; why, and how it talks to the outside, often is not.
    `AGENTS.md`, existing architecture docs and the ADRs for the project's own terms. Use
    `git log`, pull requests and tickets where the code leaves a question open. If an earlier
    architecture document exists (a wiki page, an old diagram), tell the user before writing new ones.
-2. Draft both layers with a source on every node and edge; mark what you inferred.
+2. Draft the views with a source on every node and edge; mark what you inferred.
 3. Interview the user, one question at a time, each with your proposed answer to confirm or correct:
-   which deployments are real (dev-only services are not), what each external system is for,
+   which containers and hosts are real (dev-only services are not), what each external system is for,
    protocol and direction where the evidence is ambiguous, the module clustering, every
    `inferred — confirm`. There is no question limit: go on until the user approves the diagrams. An
    answer replaces the marker with `user <date>`; what the user leaves open keeps it.

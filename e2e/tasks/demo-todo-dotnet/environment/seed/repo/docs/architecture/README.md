@@ -1,27 +1,37 @@
 # Architecture
 
-demo-todo is one ASP.NET Core process (Blazor Server) that serves the todo list page and a JSON API
-and keeps the todos in memory. It talks to nothing outside itself.
+demo-todo is a todo list with a JSON API: one process serves the list page and the API and keeps the todos in memory.
+It uses no external systems. Views follow the C4 model; see [deployment.md](deployment.md) for where
+it runs.
 
-## Deployment
+## System context
 
 ```mermaid
 flowchart LR
   %% source: AGENTS.md
-  browser([Browser])
-  subgraph app["DemoTodo (dotnet run --project src/DemoTodo)"]
-    %% source: src/DemoTodo/Program.cs
-    web[Blazor Server list page + /todos API]
-    %% source: src/DemoTodo/TodoStore.cs
-    store[(In-memory TodoStore, singleton)]
-  end
+  user(["User<br/>[Person]"])
   %% source: AGENTS.md
-  browser -- "HTTP + SignalR :3000, inbound" --> web
-  %% source: src/DemoTodo/Program.cs
-  web --> store
+  system["demo-todo<br/>[Software system]"]
+  %% source: AGENTS.md
+  user -- "uses the list page and the API" --> system
 ```
+
+## Containers
+
+```mermaid
+flowchart LR
+  %% source: AGENTS.md
+  user(["User<br/>[Person]"])
+  subgraph system["demo-todo"]
+    %% source: src/DemoTodo/Program.cs, src/DemoTodo/Components
+    app["Web app and API<br/>[Container: ASP.NET Core / Blazor Server]"]
+  end
+  %% source: src/DemoTodo/Program.cs, AGENTS.md
+  user -- "HTTP JSON (/todos) + Blazor Server page (SignalR), :3000" --> app
+```
+
+The todos live in an in-memory store inside the app (src/DemoTodo/TodoStore.cs); nothing is persisted.
 
 ## Components
 
-The app has no module grouping (one `DemoTodo` namespace; the `Components` folders are Blazor's
-scaffolding), so it has no component diagram.
+The app has no module grouping (one `DemoTodo` namespace; the `Components` folders are Blazor's scaffolding), so it has no component diagram.

@@ -100,8 +100,8 @@ Units: three skills. `agent-dev` adds only the ticket edges around the unmodifie
 `in-progress` at the start, the approved spec as a comment, and the implementation summary, cost
 summary and `review` at the end, plus the architecture-decision hooks. `adr` records, supersedes
 and backfills architecture decision records; `agent-dev` calls it, and users can invoke it directly.
-`architecture` creates, updates and checks the Mermaid deployment and component diagrams in a
-project's `docs/architecture/`, every fact sourced or marked `inferred — confirm`; `agent-dev` runs it
+`architecture` creates, updates and checks the C4 diagrams (Mermaid flowcharts: context, containers,
+deployment, components) in a project's `docs/architecture/`, every fact sourced or marked `inferred — confirm`; `agent-dev` runs it
 when the agreed scope records an ADR or an architecture change.
 It names only entry skills, by bare id (OpenCode 2 cannot resolve `superpowers:<skill>`) — the
 superpowers `brainstorming` skill, plus `writing-plans` when resuming an in-progress ticket whose spec

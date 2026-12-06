@@ -133,6 +133,8 @@ test('architecture keeps sourced diagrams in docs/architecture with init, update
       const body = outputs.find((o) => o.path === p).content;
       assert.match(body, /\nname: architecture\n/);
       assert.match(body, /`docs\/architecture\/README\.md`/);
+      assert.match(body, /`docs\/architecture\/deployment\.md`/, `${p}: the C4 deployment view has its own file`);
+      assert.match(body, /\bC4\b/);
       assert.match(body, /`%% source: inferred — confirm`/, `${p}: unconfirmed facts are marked`);
       assert.match(body, /until the user approves/, `${p}: no question limit`);
       assert.match(body, /at most 15 nodes/i);

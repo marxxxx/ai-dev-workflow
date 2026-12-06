@@ -202,3 +202,26 @@ On a local branch in `~/src/dursthelfer`, nothing pushed:
 - Exact wording of the skill body and its description's trigger words (dependency, compose, k8s,
   Bicep, connection string, ADR, deployment, module boundaries), within the "keep it lean" rule.
 - Mermaid style details (`flowchart LR` vs `TB`, subgraph styling), consistent across files.
+
+## Amendment 2026-12-06: C4 views (user decision)
+
+The dursthelfer trial showed that the "deployment diagram" mixed two views: runtime communication
+(the SPA in the browser calls the API) and physical placement (VPS, Docker, proxy, volumes). The
+user decided to align with the **C4 model**, in Mermaid `flowchart` notation with C4 labels
+(`api["API<br/>[Container: NestJS]"]`), not Mermaid's experimental C4 diagram types:
+
+| File | C4 view | An edge is |
+|---|---|---|
+| `docs/architecture/README.md` | System context + Containers | communication, with protocol and direction |
+| `docs/architecture/deployment.md` | Deployment | network traffic or delivery (CI, registry) |
+| `docs/architecture/<container-id>.md` | Components | a code dependency (framework module system or plain import) |
+
+A container is a separately running unit (SPA, API, database, job), not a Docker container;
+infrastructure such as proxies appears only in the deployment view. Edges that break the project's
+rules (cycles, a feature reaching into another's internals) are drawn red with the rule named below
+(user decision, same day). arc42 as a whole is out of scope. The rest of the design (sources,
+modes, node limit, `agent-dev` hooks) is unchanged; "deployment" in the sections above now reads
+"container" where it means a running unit.
+
+`check`, also from the trial: one source comment covers the lines below it up to the next one; the
+report covers prose and tables too and gives the evidence (`path:line`) per item.
