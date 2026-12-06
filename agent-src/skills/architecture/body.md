@@ -23,10 +23,13 @@ API, a database, a scheduled job), not a Docker container.
 - `docs/architecture/<container-id>.md` — one per container with its own code: the **component**
   diagram of its modules, followed by a table `Module | Path | Responsibility` with relative links
   to the source. An edge is a code dependency: one module uses another, through the framework's
-  module system or a plain import. Draw edges that break the project's rules in red and name the
-  rule below the diagram: in a cycle, the edges against the intended direction, so that the other
-  edges have no cycle; reaching into another module's internals (what it does not export, such as
-  its services or entities).
+  module system or a plain import, tests excluded. Draw edges that break the project's rules in red
+  and name the rule below the diagram:
+  - A cycle: the edges against the direction a project rule states (an ADR, `AGENTS.md`), so that
+    the other edges have no cycle. Where no project rule states a direction, only both edges of a
+    two-module cycle are red; name longer cycles in the text.
+  - Reaching into another module's internals: what is not in its public API (its framework exports,
+    or its index/barrel file), such as a repository or entity it registers for itself.
 
 Use `flowchart`, not Mermaid's C4 diagram types, with the element's C4 kind and technology in its
 label: `api["API<br/>[Container: NestJS]"]`, `db[("Database<br/>[Container: SQLite]")]`,
@@ -53,13 +56,15 @@ edits unless the code contradicts them; then ask.
 A module is a unit the project itself groups code by: a feature folder, a package, a project in a
 solution, a .NET namespace, a workspace member; not the folders or namespaces a framework scaffolds
 (such as Blazor's `Components/Pages`). Folders of shared helpers (`utils`, `pipes`, `validators`)
-are modules too; small ones may share one node. A file is never a node. A container whose code has
+are modules too; small ones may share one node. Composition roots (the app module, `main`,
+environment config) are not. A file is never a node. A container whose code has
 no such grouping gets no component file.
 
 A diagram has at most 15 nodes. With more modules, group them into named clusters (by folder
 structure, or the project's own grouping in `AGENTS.md` or the ADRs), confirmed by the user: the
-component diagram shows the clusters, and each cluster gets its own section with a sub-diagram in
-the same file.
+component diagram shows the clusters (an edge: some module of one uses the other; never red), and
+each cluster gets its own section with a sub-diagram in the same file: its modules, their outgoing
+edges, and the incoming edges that close a cycle.
 
 ## Modes
 
@@ -100,4 +105,5 @@ one item per line, grouped by file: the
 node, edge or statement, and the evidence (`path:line`), as **missing** (in the code, not drawn),
 **stale** (drawn or stated, no longer true, including a wrong source or description, a rule break
 not drawn red, or a breach of this skill's format) or
-**unconfirmed** (`inferred — confirm` or no source). Or report "no drift".
+**unconfirmed** (`inferred — confirm` or no source). A fact sourced to the user is reported only where the code
+contradicts it. Or report "no drift".

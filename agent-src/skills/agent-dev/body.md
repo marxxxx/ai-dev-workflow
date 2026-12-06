@@ -72,9 +72,10 @@ created in a dev container is unreachable from there or collides with the checko
   modules communicate, data model or storage, a public API, a cross-cutting policy such as a
   security default). Following an existing ADR or convention, a bug fix, or a local change is not
   one. A spec does not record a decision: it is a working file. Settle in the same question whether
-  the design will add, remove or change a deployment, an external interface, or a module boundary:
-  propose yes or no with a one-line reason for the user to confirm. Record both answers in the
-  agreed scope.
+  the design will add, remove or change a container (a separately running unit), an external system
+  it talks to, or a module or a dependency between modules (a new endpoint or field is none of
+  these): propose yes or no with a one-line reason for the user to confirm. Record both answers in
+  the agreed scope.
 - **Branch created** — name it per **Naming** below.
 - **Implementation verified, before integrating** — if the work sits on `{{git.prTarget}}`, move it
   to a branch per **Naming**. Only if the agreed scope says the agent tests end to end: start the

@@ -92,7 +92,7 @@ test('agent-dev settles architecture decisions and records them with the adr ski
       assert.match(body, /\*\*Approaches compared\*\* — read the project's architecture decision records/);
       assert.match(body, /\*\*Scope agreed: architecture decision\?\*\*/);
       assert.match(body, /record it now with\s+the `adr` skill/);
-      assert.match(body, /add, remove or change a deployment, an external\s+interface, or a module boundary/);
+      assert.match(body.replace(/\s+/g, ' '), /add, remove or change a container \(a separately running unit\), an external system it talks to, or a module or a dependency between modules/);
       assert.match(body, /`architecture` skill/);
       assert.match(body, /`docs\/architecture\/README\.md`\s+exists[^.]*`update`/);
       assert.match(body, /otherwise\s+`init`/);
@@ -135,6 +135,11 @@ test('architecture keeps sourced diagrams in docs/architecture with init, update
       assert.match(body, /`docs\/architecture\/README\.md`/);
       assert.match(body, /`docs\/architecture\/deployment\.md`/, `${p}: the C4 deployment view has its own file`);
       assert.match(body, /\bC4\b/);
+      assert.match(body, /tests excluded/, `${p}: test imports are no dependencies`);
+      assert.match(body, /Composition roots/, `${p}: app module and main are no modules`);
+      assert.match(body, /never red/, `${p}: cluster arrows are never red`);
+      assert.match(body.replace(/\s+/g, ' '), /sourced to the user is reported only where the code contradicts it/);
+      assert.match(body.replace(/\s+/g, ' '), /no project rule states a direction/, `${p}: red edges are deterministic`);
       assert.match(body, /`%% source: inferred — confirm`/, `${p}: unconfirmed facts are marked`);
       assert.match(body, /until the user approves/, `${p}: no question limit`);
       assert.match(body, /at most 15 nodes/i);
