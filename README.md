@@ -239,13 +239,14 @@ The diagrams are the record; there is no other model behind them.
   review them rendered (in your IDE's Markdown preview, for example). Then it interviews you one
   question at a time and updates the files after each answer, until you approve.
 - **`update`** — after a change: redraws only what changed, with the same interview.
-- **`check`** — reports drift (missing, stale, unconfirmed) without asking or writing anything.
+- **`check`** — reports drift (missing, stale, unconfirmed) without asking or writing anything; with
+  no diagrams yet, it suggests `init`.
 
 Every node and edge carries its source in a `%% source:` comment (a file, your answer with its date,
 an ADR); what nobody confirmed is marked `inferred — confirm`. A diagram has at most 15 nodes; larger
-containers are grouped into clusters with their own sub-diagrams. `agent-dev` asks with the scope
+views are split or grouped, larger containers into clusters with their own sub-diagrams. `agent-dev` asks with the scope
 whether the change touches the architecture; if it does, or if it records an ADR, it runs `update`,
-or `init` when `docs/architecture/` does not exist yet.
+or `init` when `docs/architecture/README.md` does not exist yet.
 
 ### Cost summary
 

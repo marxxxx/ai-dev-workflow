@@ -24,7 +24,9 @@ API, a database, a scheduled job), not a Docker container.
   diagram of its modules, followed by a table `Module | Path | Responsibility` with relative links
   to the source. An edge is a code dependency: one module uses another, through the framework's
   module system or a plain import, tests excluded. Draw edges that break the project's rules in red
-  and name the rule below the diagram:
+  (declared before every other edge and coloured with one `linkStyle 0,1 stroke:red` line: indices
+  count edges in declaration order from 0, so edges added later do not shift them) and name the rule
+  below the diagram:
   - A cycle: the edges against the direction a project rule states (an ADR, `AGENTS.md`), so that
     the other edges have no cycle. Where no project rule states a direction, only both edges of a
     two-module cycle are red; name longer cycles in the text.
@@ -32,8 +34,14 @@ API, a database, a scheduled job), not a Docker container.
     or its index/barrel file), such as a repository or entity it registers for itself.
 
 Use `flowchart`, not Mermaid's C4 diagram types, with the element's C4 kind and technology in its
-label: `api["API<br/>[Container: NestJS]"]`, `db[("Database<br/>[Container: SQLite]")]`,
-`mail[["Mail provider<br/>[External system]"]]`.
+label: `user(["Customer<br/>[Person]"])`, `api["API<br/>[Container: NestJS]"]`,
+`db[("Database<br/>[Container: SQLite]")]`, `mail[["Mail provider<br/>[External system]"]]`.
+Boundaries are subgraphs labelled the same way: `subgraph shop["Shop<br/>[Software system]"]`,
+`subgraph vps["VPS<br/>[Deployment node: Ubuntu 24.04]"]`.
+
+A diagram has at most 15 nodes. With more, split the deployment view by environment, group the
+external systems of the context or container view by purpose (one `Payment providers` node), and
+cluster the modules of a component diagram (see Modules).
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
 `%% source: docker-compose.yml`, `%% source: user 2026-12-05`, `%% source: ADR-0001`, or
@@ -60,7 +68,7 @@ are modules too; small ones may share one node. Composition roots (the app modul
 environment config) are not. A file is never a node. A container whose code has
 no such grouping gets no component file.
 
-A diagram has at most 15 nodes. With more modules, group them into named clusters (by folder
+With more than 15 modules, group them into named clusters (by folder
 structure, or the project's own grouping in `AGENTS.md` or the ADRs), confirmed by the user: the
 component diagram shows the clusters (an edge: some module of one uses the other; never red), and
 each cluster gets its own section with a sub-diagram in the same file: its modules, their outgoing
@@ -106,7 +114,8 @@ parts. An ADR the change records is cited as the source of what it decided.
 
 ### `check`: drift report
 
-**`check`** never writes files and asks nothing. Compare everything the files state with the code:
+**`check`** never writes files and asks nothing. Without `docs/architecture/README.md`, say so and
+suggest `init`. Otherwise compare everything the files state with the code:
 nodes, edges, labels, sources, and the prose and tables around them (counts, descriptions). Report
 one item per line, grouped by file: the
 node, edge or statement, and the evidence (`path:line`), as **missing** (in the code, not drawn),
