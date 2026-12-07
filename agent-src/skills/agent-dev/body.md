@@ -90,10 +90,12 @@ created in a dev container is unreachable from there or collides with the checko
   `docs/architecture/`.
 - **Integration options offered** (merge, PR, keep, discard), or the workflow finishes without
   offering them — do **not** present them: the choice is already made. Base branch
-  `{{git.prTarget}}`. If a plan file exists for this work (also from an earlier run), ask whether
-  to discard the plan documents (default: yes). On yes, keep it out of the PR: if it is tracked on
-  the branch, `git rm --cached` it and commit; the local file stays for a resume. The spec is not
-  affected. Write the implementation summary (section 3), then push the branch and open a
+  `{{git.prTarget}}`. If a plan file exists for this work (also from an earlier run), discard it
+  without asking when `.adw/project.json` has `"agentDev": { "discardPlan": true }`; otherwise ask
+  whether to discard the plan documents (default: yes). On yes, set that key in
+  `.adw/project.json` (keep every other key) and tell the user once that removing it brings the
+  question back; a no is not recorded. To discard: delete the file (`git rm` if it is tracked on the
+  branch) and commit, together with the key. The spec is not affected. Write the implementation summary (section 3), then push the branch and open a
   **draft pull request** with the ticket include's commands, so a human can review and test before
   publishing it. PR title per **Naming** below; the summary plus the ticket reference is the PR
   description.

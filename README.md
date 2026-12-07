@@ -9,7 +9,7 @@ The generator is a zero-dependency Node script, published to npm as
 [`@strobl_dev/adw`](https://www.npmjs.com/package/@strobl_dev/adw). The consuming project does
 **not** need to be a Node project. It works in any repo (C#/.NET, Go, Rust, …) — the only
 requirement is Node on the machine that runs the generator (your dev box and CI). Pin a version
-(e.g. `@0.43.0`) so devs and CI stay in sync.
+(e.g. `@0.44.0`) so devs and CI stay in sync.
 
 ## What lands in your repo
 
@@ -37,7 +37,7 @@ updates with it. See [`agent-src/README.md`](agent-src/README.md) for how the so
 
 ```bash
 # 1. run the guided onboarding — writes .adw/project.json, prints the recommended tooling
-npx @strobl_dev/adw@0.43.0 init
+npx @strobl_dev/adw@0.44.0 init
 
 # 2. (the interview sets project identity, repository, and ticketing.backend.
 #    For azure-devops it also captures org/project + process template and pre-fills
@@ -47,12 +47,12 @@ npx @strobl_dev/adw@0.43.0 init
 #    with your coding agent's native /init.)
 
 # 3. generate the platform files
-npx @strobl_dev/adw@0.43.0 generate
+npx @strobl_dev/adw@0.44.0 generate
 
 # 4. commit .adw/project.json and the generated dirs
 ```
 
-Pin the version (`@0.43.0`) so devs and CI stay in sync — a C# repo has no lockfile to do it for you.
+Pin the version (`@0.44.0`) so devs and CI stay in sync — a C# repo has no lockfile to do it for you.
 
 Versions up to v0.23.0 were only distributed from Git (`npx github:marxxxx/ai-dev-workflow#v0.23.0`).
 npm 12 refuses git specs by default (`EALLOWGIT`); add `--allow-git=all` if you still need one.
@@ -147,7 +147,8 @@ about — the ticket and its comments — and otherwise follows the superpowers 
    If you chose agent testing, an [end-to-end check](#end-to-end-testing) runs before integrating.
    Instead of superpowers' merge/PR/keep menu, the run always ends with a **draft PR**
    (Gitea: a `WIP:` title), so a human reviews and tests before publishing it. Before that it asks
-   whether to discard the plan (default yes); if so, the plan file stays local and out of the PR.
+   whether to discard the plan (default yes); if so, the plan file is deleted, and the answer is
+   remembered in `.adw/project.json` (`agentDev.discardPlan`) so later runs don't ask.
 4. **Close-out** — with a ticket, post an **Implementation Summary** comment (approach,
    consequences, possible side effects, what to watch when testing, the ADRs the change adds or
    supersedes) and a **Cost Summary** comment,
@@ -296,6 +297,10 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
+**Upgrading to v0.44.0.** Discarding the plan before the PR now deletes the plan file instead of only
+keeping it out of the PR, and `agent-dev` remembers a yes in `.adw/project.json`
+(`"agentDev": { "discardPlan": true }`); remove the key to be asked again. `upgrade` does it.
+
 **Upgrading to v0.43.0.** A third generated skill, `architecture`, keeps C4 diagrams (system context,
 containers, deployment, components) of your project in `docs/architecture/` (see [Architecture diagrams](#architecture-diagrams)).
 Run `/architecture init` once (Codex: `$architecture init`), or let `agent-dev` create them with the
@@ -370,8 +375,8 @@ the developer journal/handoff, and the e2e include are gone; ticket states shrin
 longer produces; run `upgrade` instead, which removes them and then generates:
 
 ```bash
-npx @strobl_dev/adw@0.43.0 upgrade --dry-run   # list what would change
-npx @strobl_dev/adw@0.43.0 upgrade
+npx @strobl_dev/adw@0.44.0 upgrade --dry-run   # list what would change
+npx @strobl_dev/adw@0.44.0 upgrade
 ```
 
 It deletes these files, but only where they still carry the generator's `DO NOT EDIT` banner (a
