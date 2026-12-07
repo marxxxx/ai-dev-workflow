@@ -14,8 +14,15 @@ export function addedText(diff, fileRe) {
     .join('\n');
 }
 
+// True when a .adw/project.json text records agent-dev's remembered "discard the plan" answer.
+export function discardPlanRecorded(projectJson) {
+  try { return JSON.parse(projectJson)?.agentDev?.discardPlan === true; } catch { return false; }
+}
+
 // `worktrees`: how many worktrees the agent's checkout has (`git worktree list`); agent-dev works in place.
-export function evaluateContract({ issue, comments, pulls, prDiff, appListening, worktrees }) {
+// `projectJson`: the PR head's .adw/project.json text ('' when absent). `plansLeft`: plan files left
+// untracked or ignored in the agent's checkout; a discarded plan is deleted, not only kept out of the PR.
+export function evaluateContract({ issue, comments, pulls, prDiff, appListening, worktrees, projectJson = '', plansLeft = [] }) {
   const bodies = comments.map((c) => c.body);
   const status = issue.labels.map((l) => l.name).filter((n) => n.startsWith('status:'));
   const spec = bodies.filter((b) => starts(b, 'Approved Spec')).join('\n');
@@ -38,7 +45,8 @@ export function evaluateContract({ issue, comments, pulls, prDiff, appListening,
     app_stopped: ok(!appListening),
     no_worktree: ok(worktrees === 1),
     no_screenshots_in_repo: ok(!/^diff --git a\/\S+\.(png|jpe?g|webp|gif) /mi.test(prDiff)),
-    plan_discarded: ok(!PLAN_IN_DIFF.test(prDiff)),
+    plan_discarded: ok(!PLAN_IN_DIFF.test(prDiff) && plansLeft.length === 0),
+    plan_choice_recorded: ok(discardPlanRecorded(projectJson)),
     architecture_unchanged: ok(!ARCHITECTURE_IN_DIFF.test(prDiff)),
   };
 }

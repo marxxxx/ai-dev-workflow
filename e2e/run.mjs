@@ -228,7 +228,7 @@ async function run() {
             if (trialDir && existsSync(path.join(trialDir, 'verifier'))) {
               const ev = path.join(outRoot, t.name, harness, 'evidence', id);
               mkdirSync(ev, { recursive: true });
-              for (const f of ['ticket.json', 'pulls.json', 'pr.diff', 'pr-commits.txt', 'own-tests.txt', 'notes.txt', 'clone-error.txt']) {
+              for (const f of ['ticket.json', 'pulls.json', 'pr.diff', 'pr-commits.txt', 'own-tests.txt', 'notes.txt', 'clone-error.txt', 'plans-left.txt']) {
                 const src = path.join(trialDir, 'verifier', f);
                 if (existsSync(src)) writeResult(path.join(ev, f), readFileSync(src, 'utf8'));
               }

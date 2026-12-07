@@ -1,7 +1,7 @@
 // Harbor verifier: Gitea contract checks and the agent's own tests on the PR head. It stores the PR
 // head as a git bundle; acceptance and review run on the host from it (e2e/lib/postverify.mjs).
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { evaluateContract, runOwnTests, testCommand } from './checks.mjs';
@@ -30,13 +30,15 @@ write('ticket.json', { issue: { state: issue.state, labels: issue.labels.map((l)
   comments: comments.map((c) => ({ body: c.body, created_at: c.created_at })) });
 write('pulls.json', pulls.map((p) => ({ title: p.title, merged: p.merged, state: p.state, base: { ref: p.base.ref }, head: { ref: p.head.ref } })));
 
-let prDiff = ''; let ownTests = 0;
+let prDiff = ''; let ownTests = 0; let projectJson = '';
 const pr = pulls[0];
 if (pr) try {
   const dir = mkdtempSync(path.join(tmpdir(), 'pr-'));
   execFileSync('git', ['clone', '-q', '-b', pr.head.ref, `http://adw:${TOKEN}@gitea:3000/adw/demo-todo.git`, dir]);
   prDiff = execFileSync('git', ['-C', dir, 'diff', 'origin/main...HEAD'], { encoding: 'utf8' });
   write('pr.diff', prDiff);
+  const projectFile = path.join(dir, '.adw', 'project.json');
+  if (existsSync(projectFile)) projectJson = readFileSync(projectFile, 'utf8');
   write('pr-commits.txt', execFileSync('git', ['-C', dir, 'log', '--format=%h %s', 'origin/main..HEAD'], { encoding: 'utf8' }));
   // main plus the PR branch: the shape e2e/lib/bundle.mjs expects.
   execFileSync('git', ['-C', dir, 'branch', 'main', 'origin/main'], { stdio: 'pipe' });
@@ -52,7 +54,11 @@ if (pr) try {
 const worktreeList = run('/workspace', 'git', ['-c', 'safe.directory=*', 'worktree', 'list', '--porcelain']).out;
 write('worktrees.txt', worktreeList);
 const worktrees = worktreeList.split('\n').filter((l) => l.startsWith('worktree ')).length;
-const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees });
+// A discarded plan is deleted from disk: an untracked (or ignored) plan file left in the checkout fails plan_discarded.
+const plansRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md']);
+const plansLeft = plansRun.ok ? plansRun.out.split('\0').filter(Boolean) : [];
+write('plans-left.txt', plansRun.ok ? plansLeft.join('\n') : plansRun.out);
+const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft });
 const reward = { ...checks, own_tests_pass: ownTests };
 write('reward.json', reward);
 write('notes.txt', Object.entries(reward).filter(([, v]) => v !== 1).map(([k, v]) => `${k}=${v}`).join('\n'));
