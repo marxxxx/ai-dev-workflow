@@ -220,11 +220,12 @@ team's history. Point `AGENTS.md` at your ADR folder so agents find it.
 ### Architecture diagrams
 
 The generated `architecture` skill (`/architecture <mode>`, Codex: `$architecture <mode>`) keeps
-Mermaid diagrams in the views of the [C4 model](https://c4model.com) in `docs/architecture/`:
+Mermaid diagrams in the views of the [C4 model](https://c4model.com). `docs/architecture/README.md`
+introduces them and links each one; the diagrams themselves all live in `docs/architecture/diagrams/`:
 
-- `README.md` — **system context** (your system, its users and the external systems it uses) and
-  **containers** (the separately running parts: a single-page app, an API, a database, a job), with
-  protocol and direction on every arrow.
+- `context.md` — **system context**: your system, its users and the external systems it uses.
+- `containers.md` — **containers**: the separately running parts (a single-page app, an API, a
+  database, a job), with protocol and direction on every arrow.
 - `deployment.md` — **deployment**: where each container runs (hosts, Docker, proxies, volumes) and
   how it is built and delivered.
 - `<container>.md` — **components** of each container with its own code: its modules and their code

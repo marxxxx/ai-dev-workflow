@@ -132,8 +132,12 @@ test('architecture keeps sourced diagrams in docs/architecture with init, update
     for (const p of ARCHITECTURE_PATHS.filter((p) => p.endsWith('SKILL.md'))) {
       const body = outputs.find((o) => o.path === p).content;
       assert.match(body, /\nname: architecture\n/);
-      assert.match(body, /`docs\/architecture\/README\.md`/);
-      assert.match(body, /`docs\/architecture\/deployment\.md`/, `${p}: the C4 deployment view has its own file`);
+      assert.match(body, /`docs\/architecture\/README\.md` — a short intro and an index/);
+      assert.match(body, /holds no diagrams/, `${p}: the README is only the entry point`);
+      assert.match(body, /`docs\/architecture\/diagrams\/` — every diagram/, `${p}: all diagrams share one folder`);
+      for (const view of ['context', 'containers', 'deployment']) {
+        assert.match(body, new RegExp(`\`${view}\\.md\` — `), `${p}: the C4 ${view} view has its own file`);
+      }
       assert.match(body, /\bC4\b/);
       assert.match(body, /tests excluded/, `${p}: test imports are no dependencies`);
       assert.match(body, /Composition roots/, `${p}: app module and main are no modules`);
