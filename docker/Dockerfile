@@ -31,7 +31,7 @@ ARG DOCKER_BUILDX_VERSION=0.39.1-1~debian.12~bookworm
 ARG DOCKER_COMPOSE_VERSION=5.8.1-1~debian.12~bookworm
 # Bumped by `inventory.mjs update --core`: a new value invalidates this layer and everything after it.
 # The upgrade applies the Debian security fixes released since the pinned base image was built.
-ARG CORE_REFRESH=2026-12-05
+ARG CORE_REFRESH=2026-12-07
 RUN set -eux; \
     echo "core refresh ${CORE_REFRESH}"; \
     apt-get update; \
