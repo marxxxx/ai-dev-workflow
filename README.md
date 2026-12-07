@@ -243,8 +243,9 @@ The diagrams are the record; there is no other model behind them.
   no diagrams yet, it suggests `init`.
 
 Every node and edge carries its source in a `%% source:` comment (a file, your answer with its date,
-an ADR); what nobody confirmed is marked `inferred — confirm`. A diagram has at most 15 nodes; larger
-views are split or grouped, larger containers into clusters with their own sub-diagrams. `agent-dev` asks with the scope
+an ADR); what nobody confirmed is marked `inferred — confirm`. A diagram aims for about 15 nodes:
+larger views are grouped first, larger containers into clusters with their own child diagrams. For a
+large system it proposes a larger diagram or child diagrams you open from the coarser diagram's node. `agent-dev` asks with the scope
 whether the change touches the architecture; if it does, or if it records an ADR, it runs `update`,
 or `init` when `docs/architecture/README.md` does not exist yet.
 

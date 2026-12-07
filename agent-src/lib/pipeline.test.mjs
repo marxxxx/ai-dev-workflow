@@ -142,7 +142,9 @@ test('architecture keeps sourced diagrams in docs/architecture with init, update
       assert.match(body.replace(/\s+/g, ' '), /no project rule states a direction/, `${p}: red edges are deterministic`);
       assert.match(body, /`%% source: inferred — confirm`/, `${p}: unconfirmed facts are marked`);
       assert.match(body, /until the user approves/, `${p}: no question limit`);
-      assert.match(body, /at most 15 nodes/i);
+      assert.match(body, /about 15 nodes/i);
+      assert.match(body, /a guide, not a limit/, `${p}: the node count is a recommendation`);
+      assert.match(body, /child diagrams? that drill into/, `${p}: large systems get drill-down diagrams`);
       assert.match(body, /namespace/, `${p}: a .NET namespace is a module`);
       assert.match(body, /\*\*`check`\*\*[^\n]*never writes/i, `${p}: check is read-only`);
       assert.doesNotMatch(body, /\{\{.*?\}\}/);

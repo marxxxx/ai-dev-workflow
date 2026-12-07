@@ -39,9 +39,13 @@ label: `user(["Customer<br/>[Person]"])`, `api["API<br/>[Container: NestJS]"]`,
 Boundaries are subgraphs labelled the same way: `subgraph shop["Shop<br/>[Software system]"]`,
 `subgraph vps["VPS<br/>[Deployment node: Ubuntu 24.04]"]`.
 
-A diagram has at most 15 nodes. With more, split the deployment view by environment, group the
-external systems of the context or container view by purpose (one `Payment providers` node), and
-cluster the modules of a component diagram (see Modules).
+Aim for about 15 nodes per diagram. Past that, group first: the external systems of the context or
+container view by purpose (e.g. one `Payment providers` node), the deployment view by environment, the
+modules of a component diagram into clusters (see Modules). This is a guide, not a limit, and
+`check` does not report it. Where grouping would hide what matters in a large system, propose to the
+user a larger diagram or child diagrams that drill into a coarse node: the node links to its child
+diagram with (example) `click payments href "payments.md"` and, because many viewers disable Mermaid clicks,
+with a Markdown link below the diagram.
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
 `%% source: docker-compose.yml`, `%% source: user 2026-12-05`, `%% source: ADR-0001`, or
@@ -68,11 +72,13 @@ are modules too; small ones may share one node. Composition roots (the app modul
 environment config) are not. A file is never a node. A container whose code has
 no such grouping gets no component file.
 
-With more than 15 modules, group them into named clusters (by folder
+When the modules outgrow one readable diagram, group them into named clusters (by folder
 structure, or the project's own grouping in `AGENTS.md` or the ADRs), confirmed by the user: the
 component diagram shows the clusters (an edge: some module of one uses the other; never red), and
-each cluster gets its own section with a sub-diagram in the same file: its modules, their outgoing
-edges, and the incoming edges that close a cycle.
+each cluster gets a child diagram, linked from its node: its modules, their outgoing edges, and the
+incoming edges that close a cycle. A child diagram is a section of the same file
+(`click orders href "#orders"`), or its own file `<container-id>-<cluster>.md` when the container is
+large.
 
 ## Modes
 

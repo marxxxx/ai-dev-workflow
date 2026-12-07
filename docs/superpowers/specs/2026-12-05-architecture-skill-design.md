@@ -92,10 +92,14 @@ merges a module, or adds or removes a dependency between modules as drawn. *(Des
 
 ### Node limit
 
-At most 15 nodes per diagram. A deployment with more modules is grouped into named clusters (by
+About 15 nodes per diagram, as a recommendation for grouping, not a hard limit (`check` does not
+report it). A deployment with more modules is grouped into named clusters (by
 folder structure or the project's own grouping, e.g. ADR or `AGENTS.md`); the component diagram then
-shows clusters as nodes, and each cluster gets its own section with a sub-diagram in the same
-deployment file. The agent proposes the clustering during `init` and the user confirms it.
+shows clusters as nodes, and each cluster gets a child diagram linked from its node: a section of the
+same deployment file, or its own file when the container is large. Where grouping would hide what
+matters in a large system, the agent proposes a larger diagram or child diagrams that drill into a
+coarse node (Mermaid `click … href` plus a Markdown link, since many viewers disable clicks). The
+agent proposes the clustering during `init` and the user confirms it.
 
 ### Modes
 
