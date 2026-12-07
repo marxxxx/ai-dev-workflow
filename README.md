@@ -37,7 +37,7 @@ updates with it. See [`agent-src/README.md`](agent-src/README.md) for how the so
 
 ```bash
 # 1. run the guided onboarding — writes .adw/project.json, prints the recommended tooling
-npx @strobl_dev/adw@0.44.0 init
+npx @strobl_dev/adw@0.44.1 init
 
 # 2. (the interview sets project identity, repository, and ticketing.backend.
 #    For azure-devops it also captures org/project + process template and pre-fills
@@ -47,7 +47,7 @@ npx @strobl_dev/adw@0.44.0 init
 #    with your coding agent's native /init.)
 
 # 3. generate the platform files
-npx @strobl_dev/adw@0.44.0 generate
+npx @strobl_dev/adw@0.44.1 generate
 
 # 4. commit .adw/project.json and the generated dirs
 ```
@@ -297,6 +297,9 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
+**Upgrading to v0.44.1.** `architecture` gives a boundary and a node different ids, so diagrams whose
+cluster is named after one of its modules render again. `upgrade` does it.
+
 **Upgrading to v0.44.0.** Discarding the plan before the PR now deletes the plan file instead of only
 keeping it out of the PR, and `agent-dev` records a yes in `.adw/project.json`
 (`"agentDev": { "discardPlan": true }`), committed with that PR; once it is merged, later runs don't ask.
@@ -377,8 +380,8 @@ the developer journal/handoff, and the e2e include are gone; ticket states shrin
 longer produces; run `upgrade` instead, which removes them and then generates:
 
 ```bash
-npx @strobl_dev/adw@0.44.0 upgrade --dry-run   # list what would change
-npx @strobl_dev/adw@0.44.0 upgrade
+npx @strobl_dev/adw@0.44.1 upgrade --dry-run   # list what would change
+npx @strobl_dev/adw@0.44.1 upgrade
 ```
 
 It deletes these files, but only where they still carry the generator's `DO NOT EDIT` banner (a
