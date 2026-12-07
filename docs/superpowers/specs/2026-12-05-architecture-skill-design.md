@@ -219,9 +219,14 @@ user decided to align with the **C4 model**, in Mermaid `flowchart` notation wit
 
 | File | C4 view | An edge is |
 |---|---|---|
-| `docs/architecture/README.md` | System context + Containers | communication, with protocol and direction |
-| `docs/architecture/deployment.md` | Deployment | network traffic or delivery (CI, registry) |
-| `docs/architecture/<container-id>.md` | Components | a code dependency (framework module system or plain import) |
+| `docs/architecture/diagrams/context.md` | System context | communication |
+| `docs/architecture/diagrams/containers.md` | Containers | communication, with protocol and direction |
+| `docs/architecture/diagrams/deployment.md` | Deployment | network traffic or delivery (CI, registry) |
+| `docs/architecture/diagrams/<container-id>.md` | Components | a code dependency (framework module system or plain import) |
+
+All diagrams share the one folder `docs/architecture/diagrams/` (user decision, 2026-12-07);
+`docs/architecture/README.md` keeps only the intro and the index, and stays the file whose existence
+selects `update` over `init`.
 
 A container is a separately running unit (SPA, API, database, job), not a Docker container;
 infrastructure such as proxies appears only in the deployment view. Edges that break the project's

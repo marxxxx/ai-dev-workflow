@@ -10,28 +10,29 @@ comes from the user, and every fact is traceable.
 A **container** is a separately running unit of the system (a single-page app in the browser, an
 API, a database, a scheduled job), not a Docker container.
 
-- `docs/architecture/README.md` — a short intro, then:
-  - **System context**: the system as one box, the people and systems that use it, and the external
-    systems it uses.
-  - **Containers**: the containers inside the system and the external systems, without
-    infrastructure such as proxies. An edge is communication, labelled with protocol and direction
-    (REST and WebSocket, a SQLite file, SMTP).
-  - An index linking the other files.
-- `docs/architecture/deployment.md` — **Deployment**: where each container runs (hosts, clusters,
-  Docker containers, proxies, volumes) and how it is built and delivered (CI, registry). An edge is
-  network traffic or delivery.
-- `docs/architecture/<container-id>.md` — one per container with its own code: the **component**
-  diagram of its modules, followed by a table `Module | Path | Responsibility` with relative links
-  to the source. An edge is a code dependency: one module uses another, through the framework's
-  module system or a plain import, tests excluded. Draw edges that break the project's rules in red
-  (declared before every other edge and coloured with one `linkStyle 0,1 stroke:red` line: indices
-  count edges in declaration order from 0, so edges added later do not shift them) and name the rule
-  below the diagram:
-  - A cycle: the edges against the direction a project rule states (an ADR, `AGENTS.md`), so that
-    the other edges have no cycle. Where no project rule states a direction, only both edges of a
-    two-module cycle are red; name longer cycles in the text.
-  - Reaching into another module's internals: what is not in its public API (its framework exports,
-    or its index/barrel file), such as a repository or entity it registers for itself.
+- `docs/architecture/README.md` — a short intro and an index linking every diagram file. It
+  holds no diagrams.
+- `docs/architecture/diagrams/` — every diagram, one file per view:
+  - `context.md` — **System context**: the system as one box, the people and systems that use it,
+    and the external systems it uses.
+  - `containers.md` — **Containers**: the containers inside the system and the external systems,
+    without infrastructure such as proxies. An edge is communication, labelled with protocol and
+    direction (REST and WebSocket, a SQLite file, SMTP).
+  - `deployment.md` — **Deployment**: where each container runs (hosts, clusters, Docker
+    containers, proxies, volumes) and how it is built and delivered (CI, registry). An edge is
+    network traffic or delivery.
+  - `<container-id>.md` — one per container with its own code: the **component** diagram of its
+    modules, followed by a table `Module | Path | Responsibility` with relative links to the source.
+    An edge is a code dependency: one module uses another, through the framework's module system or
+    a plain import, tests excluded. Draw edges that break the project's rules in red (declared before
+    every other edge and coloured with one `linkStyle 0,1 stroke:red` line: indices count edges in
+    declaration order from 0, so edges added later do not shift them) and name the rule below the
+    diagram:
+    - A cycle: the edges against the direction a project rule states (an ADR, `AGENTS.md`), so that
+      the other edges have no cycle. Where no project rule states a direction, only both edges of a
+      two-module cycle are red; name longer cycles in the text.
+    - Reaching into another module's internals: what is not in its public API (its framework
+      exports, or its index/barrel file), such as a repository or entity it registers for itself.
 
 Use `flowchart`, not Mermaid's C4 diagram types, with the element's C4 kind and technology in its
 label: `user(["Customer<br/>[Person]"])`, `api["API<br/>[Container: NestJS]"]`,
@@ -44,7 +45,7 @@ container view by purpose (e.g. one `Payment providers` node), the deployment vi
 modules of a component diagram into clusters (see Modules). This is a guide, not a limit, and
 `check` does not report it. Where grouping would hide what matters in a large system, propose to the
 user a larger diagram or child diagrams that drill into a coarse node: the node links to its child
-diagram with (example) `click payments href "payments.md"` and, because many viewers disable Mermaid clicks,
+diagram in `diagrams/` with (example) `click payments href "payments.md"` and, because many viewers disable Mermaid clicks,
 with a Markdown link below the diagram.
 
 Diagrams are fenced `mermaid` blocks. Above each node or edge, a comment names its source:
@@ -77,8 +78,8 @@ structure, or the project's own grouping in `AGENTS.md` or the ADRs), confirmed 
 component diagram shows the clusters (an edge: some module of one uses the other; never red), and
 each cluster gets a child diagram, linked from its node: its modules, their outgoing edges, and the
 incoming edges that close a cycle. A child diagram is a section of the same file
-(`click orders href "#orders"`), or its own file `<container-id>-<cluster>.md` when the container is
-large.
+(`click orders href "#orders"`), or its own file `diagrams/<container-id>-<cluster>.md` when the
+container is large.
 
 ## Modes
 
