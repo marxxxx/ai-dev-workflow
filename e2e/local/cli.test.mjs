@@ -59,6 +59,7 @@ function stubs(root, over = {}) {
     runConversation: rec('conversation', async (a) => { seen.conversation = a; return { turns: 2, humanAsked: 0, done: true, stuck: false, error: null }; }),
     askHuman: () => 'x',
     collectSandbox: rec('collect', () => ({ ticketFile: TICKET_FILE, branches: ['7_due'], worktrees: 1, bundle: '/b.bundle', diff: '',
+      projectJson: JSON.stringify({ agentDev: { discardPlan: true } }), plansLeft: [],
       prs: [{ tool: 'gh', branch: '7_due', draft: true, title: '7: Due dates' }] })),
     draftAcceptance: rec('draft', (a) => { seen.draft = a; return [{ id: 'AC1', text: 'a date shows' }]; }),
     confirmAcceptance: rec('confirm', async ({ draft, file }) => { writeFileSync(file, draft); return parseCriteria(draft); }),
