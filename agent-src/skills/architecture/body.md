@@ -39,6 +39,10 @@ label: `user(["Customer<br/>[Person]"])`, `api["API<br/>[Container: NestJS]"]`,
 `db[("Database<br/>[Container: SQLite]")]`, `mail[["Mail provider<br/>[External system]"]]`.
 Boundaries are subgraphs labelled the same way: `subgraph shop["Shop<br/>[Software system]"]`,
 `subgraph vps["VPS<br/>[Deployment node: Ubuntu 24.04]"]`.
+An id names one element per diagram: a subgraph never shares its id with a node, or Mermaid nests
+the node in itself and refuses to render the diagram ("would create a cycle"). A cluster named after
+one of its modules gets its own id, e.g. `subgraph reporting_cluster` beside the node `reporting`.
+`end` is reserved and never an id.
 
 Aim for about 15 nodes per diagram. Past that, group first: the external systems of the context or
 container view by purpose (e.g. one `Payment providers` node), the deployment view by environment, the
