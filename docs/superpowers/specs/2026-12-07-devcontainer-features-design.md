@@ -141,10 +141,25 @@ Rules:
   each pair: `<harness> mcp add` when missing, remove + add when the definition changed, remove when
   the Feature is gone. It records what it manages in `/var/lib/adw/state/managed.json` and never
   touches other entries. It writes only on a difference.
-- Secrets travel as placeholders or passthrough: `${VAR}` for Claude, `{env:VAR}` for OpenCode,
-  `env_vars` for Codex (or a targeted TOML edit with smol-toml if `codex mcp add` cannot express it).
-- Superpowers is a plugin: Claude via a local marketplace + `plugin install`, Codex as today
-  (`plugin marketplace add` + `plugin add`), OpenCode via its plugin registration.
+- Per harness (established by the spike):
+  - **Claude:** `claude mcp add-json --scope user <name> '<json>'` with `${VAR}` placeholders in `env`
+    (expanded at server start). `add-json` is not an upsert (exit 1 when the name exists), so the
+    reconcile compares with `~/.claude.json` `mcpServers` and runs `claude mcp remove -s user` + add on
+    a difference.
+  - **Codex:** `codex mcp add <name> -- <cmd>` (an upsert). It has no flag for environment
+    passthrough, so the reconcile adds `env_vars = [...]` to `[mcp_servers.<name>]` with a targeted
+    smol-toml edit; `codex mcp get` then shows the variable masked.
+  - **OpenCode:** `opencode mcp add <name> --global --env K={env:VAR} -- <cmd>` (an upsert into
+    `~/.config/opencode/opencode.json` `mcp.servers`); `{env:VAR}` is expanded at server start.
+    `opencode mcp list` in 2.4.4 does not show global servers; checks use `opencode debug config` and a
+    real server start instead.
+- Superpowers is a plugin. Claude: `claude plugin marketplace add /opt/superpowers` +
+  `claude plugin install superpowers@superpowers-dev --scope user`. Codex: as today
+  (`plugin marketplace add` + `plugin add`). OpenCode: `opencode plugin add` takes only npm or Git
+  specifiers, so the reconcile adds `/opt/superpowers` to `plugins` in the global config with
+  jsonc-parser (today's wrapper passes the same value through `OPENCODE_CONFIG_CONTENT`).
+- Each CLI call takes 0.05–0.7 s; with writes only on a difference, an unchanged start costs a few
+  reads.
 - It also takes over the rest of today's `configureRuntime()`: Codex workspace trust,
   `cli_auth_credentials_store`, the Serena config and language-server links.
 - Workspace: `ADW_WORKSPACE`, else `git rev-parse --show-toplevel`, else the working directory.
@@ -155,24 +170,67 @@ Rules:
 
 ### Persistence
 
-- `toolstack` mounts `adw-state-${devcontainerId}` at `/var/lib/adw/state`. Harness and CLI homes
-  (`.claude`, `.codex`, `.config/opencode`, `.local/share/opencode`, `.azure`, `.config/gh`,
-  `.config/tea`) point there through symlinks from `_REMOTE_USER_HOME` or environment redirects
-  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GH_CONFIG_DIR`, `AZURE_CONFIG_DIR`), whichever the spike proves
-  robust (Claude may replace `~/.claude.json` by rename, which breaks a symlink).
+- `toolstack` mounts `adw-state-${devcontainerId}` at `/var/lib/adw/state` (in compose mode the
+  volume is prefixed with the compose project name). `install.sh` creates the state layout owned by
+  the remote user; a fresh volume takes owner and content from the image. The volume survives
+  "Rebuild Container" and is stable per project folder.
+- Harness and CLI homes (`.claude`, `.claude.json`, `.codex`, `.config/opencode`,
+  `.local/share/opencode`, `.azure`, `.config/gh`, `.config/tea`) are symlinks from
+  `_REMOTE_USER_HOME` into the state volume. The spike showed that Claude, Codex and OpenCode write
+  through them without replacing them. Symlinks need no environment, so they also work for IDE
+  extensions and any other process; `CLAUDE_CONFIG_DIR` would work too but is not needed.
 - `node_modules` masks stay necessary: the project is a bind mount of the host checkout, and a host
   `npm install` (Windows, macOS) leaves platform binaries the container cannot run; bind I/O is slow
   there too. A fresh named volume is root-owned, so the `toolstack` entrypoint (root) chowns nested
   volume mounts under the workspace to the remote user, as `workspace-mounts.mjs` does today.
 
+### Certificates and proxy
+
+Features download at build time on the user's machine, so a TLS-inspecting company proxy must be
+trusted before the first Feature installs. When certificates are configured, the generated
+`devcontainer.json` builds from a small project Dockerfile instead of the bare base image:
+
+```dockerfile
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY certs/ /usr/local/share/ca-certificates/adw/
+RUN update-ca-certificates
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+```
+
+- `build.args` carries `BASE_IMAGE` (the base digest) and the proxy variables
+  (`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` in both cases, from `${localEnv:…}`); the devcontainer CLI
+  passes them to the Feature `install.sh` steps too.
+- uv needs `UV_NATIVE_TLS=1` (set by the `serena` Feature) to trust the system store.
+- The certificates must sit in the build context: `init`/`upgrade` copy the files from
+  `AGENT_CA_DIR` into `.devcontainer/certs/` (git-ignored by default; a team may commit its public
+  root CA), and the launcher refreshes them before `up`. The CA is then part of the image, so the
+  runtime trusts it too and no certificate mount is needed.
+- Projects with their own Dockerfile (`ARG BASE_IMAGE`) get the same lines added by the migration
+  only when certificates are configured; otherwise the Dockerfile stays untouched.
+
 ### `autoUpdate`
 
-- `false` (default): root-owned install, the CLI's updater switched off via `containerEnv` or config.
-- `true`: the pinned CLI is installed as a seed in `/opt/agent-tools/seed/<name>`. `adw-configure`
-  copies it once to `/var/lib/adw/state/harness/<name>` (owned by the remote user);
-  `containerEnv` prepends `/var/lib/adw/state/bin` to `PATH`. The CLI's own updater runs there. The
-  version is then decoupled from the Feature pin; the Feature README says so.
-- A harness CLI without a built-in updater gets no `autoUpdate` option.
+All three CLIs have their own updater, and all three update an npm install with `npm install -g`:
+Claude's background auto-updater, `codex update`, and `opencode upgrade` (method npm). Today's image
+shows the gap: `claude doctor` reports `Auto-updates: enabled` but "npm global folder isn't writable",
+so updates fail silently.
+
+- `false` (default): root-owned install from the lockfile, every updater switched off explicitly:
+  `DISABLE_UPDATES=1` for Claude (it also blocks `claude update`/`install`; `DISABLE_AUTOUPDATER`
+  stops only the background check), `check_for_update_on_startup = false` in Codex's `config.toml`
+  (set by `adw-configure`), `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode.
+- `true`: the harness lives in a user-owned npm global prefix in the state volume.
+  `containerEnv` sets `NPM_CONFIG_PREFIX=/var/lib/adw/state/npm-global` and prepends its `bin` to
+  `PATH`. On first start `adw-configure` installs the pinned version there (or copies the build-time
+  tree; left to the builder). From then on the CLI's own updater writes into the prefix: with a
+  writable prefix `claude doctor` reports updates enabled without the warning, and Codex and OpenCode
+  detect the npm install. Updates survive rebuilds; the version is decoupled from the Feature pin,
+  which the Feature README says. OpenCode gets `update: "auto"` in its global config.
+- Side effect, documented: with `autoUpdate` on, the remote user's `npm install -g` also lands in the
+  state volume.
 
 ### Base image
 
@@ -201,6 +259,10 @@ Harness and core update cadences stay as in #131. `dindImage` and the `compose.d
 - `docker/build.mjs` builds local test images from the Features (`devcontainer build`) for
   generic/node/dotnet, under the existing local names `ai-dev-workflow[-node|-dotnet]:latest`, so the
   Harbor tasks stay unchanged. No push.
+- Feature entrypoints and lifecycle hooks are not baked into the image as Docker `ENTRYPOINT`; they
+  live in the `devcontainer.metadata` label and only the devcontainer CLI (or an IDE) applies them.
+  Harbor runs the test images with plain Docker, so its agent setup calls the `toolstack` entrypoint
+  and `adw-configure` explicitly.
 - `verify-runtime.sh`: unit tests, `verify-tools.sh` per test image, and a new
   `docker/tests/devcontainer-smoke.mjs` replacing `runtime-smoke`. It renders the init
   `devcontainer.json` for a fixture, runs `devcontainer up` and `exec`, then checks `<harness> mcp list`,
@@ -275,7 +337,7 @@ Hence:
 - **dind:** `AGENT_DIND=1` adds the `docker-in-docker` Feature; overlay port workarounds are reported
   as resolved, because ports sit on the dev container again.
 - **Certificates and proxy:** with `AGENT_CA_DIR` set, the CA enters the image before the Features
-  install, and proxy values pass as build args.
+  install, and proxy values pass as build args (see "Certificates and proxy" below).
 - **Missing `node_modules` masks** (part 2 of #113): the host-side scan of `check-host-artifacts`
   adds them directly; existing masks keep their old volume names.
 - **Obsolete `.adw/.env` keys** (`AGENT_IMAGE`, `AGENT_DIND`, `PROJECT_ROOT`, `HOST_UID`, `HOST_GID`)
@@ -289,31 +351,39 @@ Hence:
 - An existing `devcontainer.json` only gets its `ghcr.io/marxxxx/ai-dev-workflow/*` versions and the
   base digest bumped, textually and JSONC-preserving; `upgrade` reports it, `generate`/`check` warn.
 
-## Spike (before PR 1; results go into this spec)
+## Spike findings (2026-12-07)
 
-With a pinned devcontainer CLI, establish:
+Throwaway probes with `@devcontainers/cli` 0.92.0 on Docker Desktop (Windows, linux/amd64), the
+harness CLIs from `marxx/ai-dev-workflow:dotnet-latest` (Claude Code 2.1.336, Codex 0.174.0,
+OpenCode 2.4.4) called directly without the wrapper, a stub stdio MCP server that refuses to start
+unless its key variable arrives, and minimal local Features. The design above already reflects
+these results.
 
-- native registration per harness: `claude mcp add-json --scope user` with `${VAR}` placeholders;
-  `codex mcp add` and `env_vars` passthrough; `opencode mcp add --global --env K={env:VAR}` and
-  placeholder expansion; Superpowers registration per harness; reconcile under 5 s;
-- each harness CLI's updater: where it writes, how to switch it off (candidates:
-  `DISABLE_AUTOUPDATER`, Codex `check_for_update_on_startup`, OpenCode `autoupdate`);
-- Feature `entrypoint` (root) and Feature `postStartCommand` together with `updateRemoteUserUID`;
-  Feature `mounts` with `${devcontainerId}` volumes taking owner and content from the image; the
-  `~/.claude.json` rename question;
-- certificates and proxy at build time (a `build.dockerfile` FROM the base that adds the CA before
-  the Features; npm, uv, curl honouring it);
-- hardening `runArgs` against what the CLI and the root entrypoint need;
-- the login copy from the old volume;
-- compose mode: Features on a service with its own `build:`, sidecars with health checks, `name:`
-  keeping old volumes, `env_file`, `docker-in-docker` in compose mode.
+| Question | Result |
+|---|---|
+| Claude registration | `mcp add-json --scope user` works; `${VAR}` in `env` is expanded at server start (proven with a placeholder naming a *different* variable). Not an upsert: a second add exits 1. Claude also passes its whole environment to stdio servers. |
+| Codex registration | `mcp add` is an upsert, but only literal `--env`. A hand-added `env_vars = [...]` is accepted (`mcp get` shows it masked). |
+| OpenCode registration | `mcp add --global` upserts `mcp.servers` in `~/.config/opencode/opencode.json`; `{env:VAR}` is expanded at server start. `mcp list` (also `--standalone`) wrongly prints "No MCP servers configured"; `debug config` shows the server. |
+| Superpowers | Claude: `plugin marketplace add /opt/superpowers` (marketplace `superpowers-dev`) + `plugin install superpowers@superpowers-dev --scope user`, ~0.9 s. OpenCode `plugin add` rejects local paths (npm/Git only); a config entry is needed. |
+| Call cost | 0.04–0.7 s per CLI call. |
+| Updaters | Claude: `DISABLE_UPDATES=1` disables everything (`claude doctor`: "disabled (set by env: DISABLE_UPDATES)"); today's image reports updates enabled but cannot write. Codex: `check_for_update_on_startup`, `codex update` = `npm install -g`. OpenCode: `OPENCODE_DISABLE_AUTOUPDATE`, config `update: disable|notify|auto`, `opencode upgrade --method npm`. With a user-owned `NPM_CONFIG_PREFIX`, Claude reports updates enabled without the warning, and Codex finds its npm install there. |
+| Home symlinks into state | `.claude`, `.claude.json`, `.codex`, `.config/opencode` stay symlinks after registration writes by all three CLIs. |
+| Feature lifecycle | Feature `entrypoint` runs as root at start (no arguments); `postStartCommand` runs as the remote user; Feature `containerEnv` `PATH` prepend works; a Feature mount `adw-state-${devcontainerId}` takes owner and content from the image; it and the `node_modules` mask survive `up --remove-existing-container`. |
+| Hardening | `--cap-drop=ALL` + CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETUID, SETGID + `no-new-privileges` work with the CLI, the root entrypoint and its `chown` of nested masks. |
+| Image metadata | `devcontainer build` keeps the base `ENTRYPOINT`; Feature entrypoint, hooks and mounts live only in the `devcontainer.metadata` label. |
+| Compose mode | Works with a project Dockerfile (`ARG BASE_IMAGE` passed as build arg) plus Features on top, `env_file`, `shm_size`, ports, `extra_hosts`, a sidecar with health check and `depends_on` (reachable by service name); `name:` keeps the volume prefix; the Feature volume becomes `<name>_adw-state-<id>`. |
+| TLS inspection at build | With mitmproxy as the "company proxy": the CA Dockerfile above plus proxy build args let curl, `npm install -g`, `git ls-remote`, the uv installer and `uv python install` (with `UV_NATIVE_TLS=1`) succeed through the intercepting proxy; the proxy variables reach Feature `install.sh`. |
+| Quirks | A digest-only `FROM` logs a harmless "Error fetching image details". `devcontainer build --no-cache` implies `--pull`, which fails for a base image that exists only locally. |
+
+Not probed (low risk, to verify while building): `docker-in-docker` in compose mode,
+`updateRemoteUserUID` on a Linux host, the login copy from the old `agent-home` volume.
 
 ## Delivery
 
 One spec, three PRs:
 
-1. **Features + base:** spike, `features/`, `adw-configure`, inventory derivation, Feature CI and
-   GHCR publish. Nothing changes for consumers yet.
+1. **Features + base:** `features/`, `adw-configure`, inventory derivation, Feature CI and GHCR
+   publish. Nothing changes for consumers yet.
 2. **Internal switch:** test images for Harbor and `verify-runtime` built from Features; `adw e2e`
    on the devcontainer CLI.
 3. **Consumer cut-over:** `init`, `upgrade`, launchers, migration; removal of the compose templates,
@@ -348,7 +418,6 @@ already have a `devcontainer.json` get their adw pins bumped by every later `upg
 ## Left to the builder
 
 - Exact marker schema and the `managed.json` format.
-- Symlinks versus environment redirects per CLI, from the spike.
 - Feature README wording and the three composition examples in the main README.
 - Whether `adw.sh` detects "config changed" itself or always calls `devcontainer up` (which is a
   no-op on a running, unchanged container).
