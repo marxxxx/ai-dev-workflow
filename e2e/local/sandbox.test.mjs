@@ -116,6 +116,9 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
     // A plan left untracked on disk is listed (spaces included); the ticket file never is.
     mkdirSync(path.join(sb.work, 'docs', 'superpowers', 'plans'), { recursive: true });
     writeFileSync(path.join(sb.work, 'docs', 'superpowers', 'plans', 'my plan.md'), 'plan\n');
+    // A dependency's own plans/ under node_modules (ignored or not) is never agent-dev's plan.
+    mkdirSync(path.join(sb.work, 'node_modules', 'pkg', 'plans'), { recursive: true });
+    writeFileSync(path.join(sb.work, 'node_modules', 'pkg', 'plans', 'a.md'), 'dep\n');
     assert.deepEqual(collectSandbox({ ...sb, ticket: 7 }).plansLeft, ['docs/superpowers/plans/my plan.md']);
     g(['worktree', 'add', '-q', path.join(dir, 'wt'), '-b', 'wt'], sb.work);
     assert.equal(collectSandbox({ ...sb, ticket: 7 }).worktrees, 2, 'a linked worktree counts');

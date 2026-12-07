@@ -13,8 +13,10 @@ when you report cost.
    already was, this run **resumes** an earlier one. Find where that one stopped, working on the
    ticket's branch (see **Naming**) if one exists:
    - **Spec file, no plan** — the ticket has a `{{artifact.spec}}` comment, and the branch holds the
-     spec file that carries the ticket reference. Skip brainstorming: invoke the superpowers
-     `writing-plans` skill with that spec, then follow the workflow from there.
+     spec file that carries the ticket reference. If the branch already holds the implementation
+     (its plan was discarded at integration), continue at **Integration options offered**.
+     Otherwise skip brainstorming: invoke the superpowers `writing-plans` skill with that spec,
+     then follow the workflow from there.
    - **Spec file and plan** (a plan file for that spec) — development was interrupted. Compare the
      plan's tasks with the branch's commits and working tree to find what is done, confirm that with
      the user, then continue executing the plan from the first unfinished task, as its header says.
@@ -100,7 +102,8 @@ created in a dev container is unreachable from there or collides with the checko
   publishing it. PR title per **Naming** below; the summary plus the ticket reference is the PR
   description.
 
-The spec and plan the workflow writes, if any, are the only durable working files. Only the agreed
+The spec and plan the workflow writes, if any, are the only durable working files, the plan only
+until it is discarded. Only the agreed
 scope goes onto the ticket; the plan never does.
 
 ### Naming

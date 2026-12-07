@@ -109,7 +109,7 @@ export function collectSandbox({ work, origin, ticket, git = defaultGit }) {
   // Linked worktrees stay registered even when their directory lives only in the container.
   const worktrees = git(['-C', work, 'worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).length;
   // A discarded plan is deleted from disk: plan files left untracked (or ignored) in the clone.
-  const plansLeft = git(['-C', work, 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md']).split('\0').filter(Boolean);
+  const plansLeft = git(['-C', work, 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md', ':(exclude,glob)**/node_modules/**']).split('\0').filter(Boolean);
   if (branches.length !== 1) return { ticketFile, branches, prs, worktrees, plansLeft, projectJson: '', bundle: null, diff: '' };
   const bundle = path.join(path.dirname(origin), 'pr-head.bundle');
   git(['-C', origin, 'bundle', 'create', bundle, 'main', branches[0]]);

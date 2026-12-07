@@ -148,7 +148,7 @@ about — the ticket and its comments — and otherwise follows the superpowers 
    Instead of superpowers' merge/PR/keep menu, the run always ends with a **draft PR**
    (Gitea: a `WIP:` title), so a human reviews and tests before publishing it. Before that it asks
    whether to discard the plan (default yes); if so, the plan file is deleted, and the answer is
-   remembered in `.adw/project.json` (`agentDev.discardPlan`) so later runs don't ask.
+   recorded in the PR's `.adw/project.json` (`agentDev.discardPlan`): once merged, later runs don't ask.
 4. **Close-out** — with a ticket, post an **Implementation Summary** comment (approach,
    consequences, possible side effects, what to watch when testing, the ADRs the change adds or
    supersedes) and a **Cost Summary** comment,
@@ -298,8 +298,9 @@ and records the `skills` opt-in. Run
 changes the config hash); no `upgrade` step is needed.
 
 **Upgrading to v0.44.0.** Discarding the plan before the PR now deletes the plan file instead of only
-keeping it out of the PR, and `agent-dev` remembers a yes in `.adw/project.json`
-(`"agentDev": { "discardPlan": true }`); remove the key to be asked again. `upgrade` does it.
+keeping it out of the PR, and `agent-dev` records a yes in `.adw/project.json`
+(`"agentDev": { "discardPlan": true }`), committed with that PR; once it is merged, later runs don't ask.
+Remove the key to be asked again. `upgrade` does it.
 
 **Upgrading to v0.43.0.** A third generated skill, `architecture`, keeps C4 diagrams (system context,
 containers, deployment, components) of your project in `docs/architecture/` (see [Architecture diagrams](#architecture-diagrams)).

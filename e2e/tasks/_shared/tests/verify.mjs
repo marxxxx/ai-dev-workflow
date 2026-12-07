@@ -55,7 +55,7 @@ const worktreeList = run('/workspace', 'git', ['-c', 'safe.directory=*', 'worktr
 write('worktrees.txt', worktreeList);
 const worktrees = worktreeList.split('\n').filter((l) => l.startsWith('worktree ')).length;
 // A discarded plan is deleted from disk: an untracked (or ignored) plan file left in the checkout fails plan_discarded.
-const plansRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md']);
+const plansRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md', ':(exclude,glob)**/node_modules/**']);
 const plansLeft = plansRun.ok ? plansRun.out.split('\0').filter(Boolean) : [];
 write('plans-left.txt', plansRun.ok ? plansLeft.join('\n') : plansRun.out);
 const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft });
