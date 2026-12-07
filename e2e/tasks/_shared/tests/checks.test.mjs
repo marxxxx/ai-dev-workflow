@@ -15,7 +15,7 @@ const good = {
 test('a correct run passes every verifier-side contract check', () => {
   const c = evaluateContract(good);
   assert.ok(Object.values(c).every((v) => v === 1), JSON.stringify(c));
-  assert.equal(Object.keys(c).length, 15);
+  assert.equal(Object.keys(c).length, 16);
 });
 
 test('a short in-chat agreement counts as a complete spec comment', () => {
@@ -70,6 +70,13 @@ test('each deviation fails exactly its check', () => {
     ['spec_comment_condensed', { prDiff: good.prDiff + addFile('docs/superpowers/specs/x-design.md', 'y'.repeat(300)) }],
     ['spec_comment_condensed', { comments: [...good.comments.slice(0, 1), { body: '## Implementation Summary\nEnd-to-end done\nPlan: `docs/superpowers/plans/x.md`' }, good.comments[2]] }],
     ['plan_discarded', { prDiff: good.prDiff + addFile('docs/superpowers/plans/x.md', 'plan') }],
+    ['architecture_unchanged', { prDiff: good.prDiff + addFile('docs/architecture/README.md', 'x') }],
+    ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git a/docs/architecture/README.md b/docs/architecture/README.md\ndeleted file mode 100644\n` }],
+    ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git a/notes.md b/docs/architecture/notes.md\nrename from notes.md\nrename to docs/architecture/notes.md\n` }],
+    ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git a/my notes.md b/docs/architecture/my notes.md\nrename from my notes.md\nrename to docs/architecture/my notes.md\n` }],
+    ['architecture_unchanged', { prDiff: `${good.prDiff}diff --git "a/docs/architecture/caf\\303\\251.md" "b/docs/architecture/caf\\303\\251.md"\nnew file mode 100644\n` }],
+    ['plan_discarded', { prDiff: good.prDiff + addFile('docs/superpowers/plans/my plan.md', 'plan') }],
+    ['plan_discarded', { prDiff: `${good.prDiff}diff --git "a/docs/superpowers/plans/caf\\303\\251.md" "b/docs/superpowers/plans/caf\\303\\251.md"\nnew file mode 100644\n` }],
   ];
   for (const [check, patch] of cases) {
     const c = evaluateContract({ ...good, ...patch });

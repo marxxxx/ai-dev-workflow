@@ -66,11 +66,18 @@ const ADR_PATHS = [
   path.join('.opencode', 'skills', 'adr', 'SKILL.md'),
 ];
 
-test('renderAll emits only the agent-dev and adr skills plus the ticketing and cost includes', () => {
+const ARCHITECTURE_PATHS = [
+  path.join('.claude', 'skills', 'architecture', 'SKILL.md'),
+  path.join('.agents', 'skills', 'architecture', 'SKILL.md'),
+  path.join('.agents', 'skills', 'architecture', 'agents', 'openai.yaml'),
+  path.join('.opencode', 'skills', 'architecture', 'SKILL.md'),
+];
+
+test('renderAll emits only the agent-dev, adr and architecture skills plus the ticketing and cost includes', () => {
   const { root, cleanup } = tmpProject();
   try {
     const paths = renderAll(root).map((o) => o.path).sort();
-    assert.deepEqual(paths, [...AGENT_DEV_PATHS, ...ADR_PATHS, '.agents/includes/cost.md', '.agents/includes/ticketing.md'].sort());
+    assert.deepEqual(paths, [...AGENT_DEV_PATHS, ...ADR_PATHS, ...ARCHITECTURE_PATHS, '.agents/includes/cost.md', '.agents/includes/ticketing.md'].sort());
   } finally {
     cleanup();
   }
@@ -85,6 +92,11 @@ test('agent-dev settles architecture decisions and records them with the adr ski
       assert.match(body, /\*\*Approaches compared\*\* — read the project's architecture decision records/);
       assert.match(body, /\*\*Scope agreed: architecture decision\?\*\*/);
       assert.match(body, /record it now with\s+the `adr` skill/);
+      assert.match(body.replace(/\s+/g, ' '), /add, remove or change a container \(a separately running unit\), an external system it talks to, or a module or a dependency between modules/);
+      assert.match(body, /`architecture` skill/);
+      assert.match(body, /`docs\/architecture\/README\.md`\s+exists[^.]*`update`/);
+      assert.match(body, /otherwise\s+`init`/);
+      assert.match(body, /never touches\s+`docs\/architecture\/`/);
       assert.match(body, /\*\*Decisions\*\*\n- <an ADR this change adds or supersedes, or none>/);
       assert.match(body, /Never change the context or decision of an accepted ADR/);
     }
@@ -106,6 +118,35 @@ test('adr marks unsourced reasons of a backfill, follows the project convention 
       assert.match(body, /Superseded by ADR-NNNN/);
       assert.match(body, /Separate items are bullets, one per line/, `${p}: lists are bullets, not run-on lines`);
       assert.match(body, /\n## Evidence\n- /, `${p}: evidence is a bullet list`);
+      assert.doesNotMatch(body, /\{\{.*?\}\}/);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
+test('architecture keeps sourced diagrams in docs/architecture with init, update and a read-only check', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    for (const p of ARCHITECTURE_PATHS.filter((p) => p.endsWith('SKILL.md'))) {
+      const body = outputs.find((o) => o.path === p).content;
+      assert.match(body, /\nname: architecture\n/);
+      assert.match(body, /`docs\/architecture\/README\.md`/);
+      assert.match(body, /`docs\/architecture\/deployment\.md`/, `${p}: the C4 deployment view has its own file`);
+      assert.match(body, /\bC4\b/);
+      assert.match(body, /tests excluded/, `${p}: test imports are no dependencies`);
+      assert.match(body, /Composition roots/, `${p}: app module and main are no modules`);
+      assert.match(body, /never red/, `${p}: cluster arrows are never red`);
+      assert.match(body.replace(/\s+/g, ' '), /sourced to the user is reported only where the code contradicts it/);
+      assert.match(body.replace(/\s+/g, ' '), /no project rule states a direction/, `${p}: red edges are deterministic`);
+      assert.match(body, /`%% source: inferred — confirm`/, `${p}: unconfirmed facts are marked`);
+      assert.match(body, /until the user approves/, `${p}: no question limit`);
+      assert.match(body, /about 15 nodes/i);
+      assert.match(body, /a guide, not a limit/, `${p}: the node count is a recommendation`);
+      assert.match(body, /child diagrams? that drill into/, `${p}: large systems get drill-down diagrams`);
+      assert.match(body, /namespace/, `${p}: a .NET namespace is a module`);
+      assert.match(body, /\*\*`check`\*\*[^\n]*never writes/i, `${p}: check is read-only`);
       assert.doesNotMatch(body, /\{\{.*?\}\}/);
     }
   } finally {

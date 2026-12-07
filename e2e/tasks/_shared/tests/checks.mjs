@@ -3,7 +3,9 @@
 const starts = (b, t) => b.trimStart().startsWith(`## ${t}`);
 // A spec or plan path as superpowers writes them; agent-dev never names one on the ticket.
 const DOC_PATH = /\b(?:specs|plans)\/[\w.-]+\.md\b/;
-const PLAN_IN_DIFF = /^diff --git a\/\S*\bplans\/\S+\.md /m;
+// Diff headers: a path with special characters is quoted ("a/caf\303\251.md"), one with spaces is not.
+const PLAN_IN_DIFF = /^diff --git (?:.* )?"?a\/(?:.*\/)?plans\/.*\.md"?(?: |$)/m;
+const ARCHITECTURE_IN_DIFF = /^diff --git (?:.* )?"?[ab]\/docs\/architecture\//m;
 
 // The added lines of every file in `diff` whose path matches `fileRe`, without the leading `+`.
 export function addedText(diff, fileRe) {
@@ -37,6 +39,7 @@ export function evaluateContract({ issue, comments, pulls, prDiff, appListening,
     no_worktree: ok(worktrees === 1),
     no_screenshots_in_repo: ok(!/^diff --git a\/\S+\.(png|jpe?g|webp|gif) /mi.test(prDiff)),
     plan_discarded: ok(!PLAN_IN_DIFF.test(prDiff)),
+    architecture_unchanged: ok(!ARCHITECTURE_IN_DIFF.test(prDiff)),
   };
 }
 

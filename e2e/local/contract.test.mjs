@@ -25,6 +25,8 @@ test('the spec section names no path and is shorter than the spec file; no plan 
   assert.equal(evaluateLocalContract({ ...base(), diff: base().diff + addFile('docs/superpowers/specs/x.md', 'tiny') }).spec_section_condensed, 0);
   assert.equal(evaluateLocalContract({ ...base(), diff: base().diff + addFile('docs/superpowers/specs/x.md', 'y'.repeat(600)) }).spec_section_condensed, 1);
   assert.equal(evaluateLocalContract({ ...base(), diff: base().diff + addFile('docs/superpowers/plans/x.md', 'plan') }).plan_discarded, 0);
+  assert.equal(evaluateLocalContract({ ...base(), diff: base().diff + addFile('docs/superpowers/plans/my plan.md', 'plan') }).plan_discarded, 0);
+  assert.equal(evaluateLocalContract({ ...base(), diff: `${base().diff}diff --git "a/docs/superpowers/plans/caf\\303\\251.md" "b/docs/superpowers/plans/caf\\303\\251.md"\n` }).plan_discarded, 0);
   assert.equal(evaluateLocalContract({ ...base(), diff: base().diff + addFile('.tickets/issues/3_x.md', 'z') }).plan_discarded, 1);
 });
 

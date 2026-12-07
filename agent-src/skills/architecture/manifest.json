@@ -1,0 +1,15 @@
+{
+  "name": "architecture",
+  "description": "Use when creating, updating or checking the architecture diagrams of {{project.name}} in docs/architecture/, C4 views as Mermaid flowcharts: system context, containers, deployment and components (external services, databases, queues, APIs, module boundaries). Also use when a change adds, removes or moves a container, an external system or a module boundary (as compose files, Dockerfiles, k8s or Bicep manifests and connection strings show), when an ADR changes the architecture, or when the user runs /architecture or $architecture.",
+  "platforms": {
+    "claude": {},
+    "codex": {},
+    "opencode": {}
+  },
+  "interface": {
+    "display_name": "{{project.name}} Architecture",
+    "short_description": "Create, update or check the architecture diagrams",
+    "default_prompt": "Use $architecture to update the {{project.name}} architecture diagrams."
+  },
+  "tokens": {}
+}

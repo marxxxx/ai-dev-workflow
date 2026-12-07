@@ -9,7 +9,7 @@ The generator is a zero-dependency Node script, published to npm as
 [`@strobl_dev/adw`](https://www.npmjs.com/package/@strobl_dev/adw). The consuming project does
 **not** need to be a Node project. It works in any repo (C#/.NET, Go, Rust, …) — the only
 requirement is Node on the machine that runs the generator (your dev box and CI). Pin a version
-(e.g. `@0.42.1`) so devs and CI stay in sync.
+(e.g. `@0.43.0`) so devs and CI stay in sync.
 
 ## What lands in your repo
 
@@ -22,6 +22,7 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `.adw/.env` | per-machine container settings | no (git-ignored) |
 | `docs/superpowers/{specs,plans}/` | written by superpowers when a change needs them; the agreed scope is also posted to the ticket | yes |
 | `docs/adr/` (or your project's ADR folder) | **you** — [architecture decision records](#architecture-decisions-adrs), written by the `adr` skill, for example when an `agent-dev` run makes an architecture decision | yes |
+| `docs/architecture/` | **you** — [architecture diagrams](#architecture-diagrams), written and kept current by the `architecture` skill | yes |
 | `.agents/skills/show-me/`, `.claude/skills/show-me/`, `skills-lock.json` | third-party [show-me](#reviewing-specs-and-plans-with-show-me) skill, installed by `init`/`upgrade` with `npx skills` at the commit this adw version pins; never rendered or checked | yes |
 | `.claude/`, `.codex/`, `.opencode/`, `.agents/` | generated output | yes (review diffs on update) |
 | `.mcp.json` | merged (azure-devops backend only) — the shared `ado` server entry; other servers preserved | yes |
@@ -36,7 +37,7 @@ updates with it. See [`agent-src/README.md`](agent-src/README.md) for how the so
 
 ```bash
 # 1. run the guided onboarding — writes .adw/project.json, prints the recommended tooling
-npx @strobl_dev/adw@0.42.1 init
+npx @strobl_dev/adw@0.43.0 init
 
 # 2. (the interview sets project identity, repository, and ticketing.backend.
 #    For azure-devops it also captures org/project + process template and pre-fills
@@ -46,12 +47,12 @@ npx @strobl_dev/adw@0.42.1 init
 #    with your coding agent's native /init.)
 
 # 3. generate the platform files
-npx @strobl_dev/adw@0.42.1 generate
+npx @strobl_dev/adw@0.43.0 generate
 
 # 4. commit .adw/project.json and the generated dirs
 ```
 
-Pin the version (`@0.42.1`) so devs and CI stay in sync — a C# repo has no lockfile to do it for you.
+Pin the version (`@0.43.0`) so devs and CI stay in sync — a C# repo has no lockfile to do it for you.
 
 Versions up to v0.23.0 were only distributed from Git (`npx github:marxxxx/ai-dev-workflow#v0.23.0`).
 npm 12 refuses git specs by default (`EALLOWGIT`); add `--allow-git=all` if you still need one.
@@ -137,7 +138,8 @@ about — the ticket and its comments — and otherwise follows the superpowers 
    if the ticket already said everything. Spec and plan files are local working files: their paths
    never go onto the ticket, and the plan never does. Before the design is settled it reads your
    ADRs for the area, and with the scope it settles whether the change makes an
-   [architecture decision](#architecture-decisions-adrs).
+   [architecture decision](#architecture-decisions-adrs) or changes the
+   [architecture diagrams](#architecture-diagrams).
 3. **The rest of the superpowers workflow** — whatever superpowers chains from brainstorming
    (today: worktree, plan, implementation with TDD and review, finishing the branch). `agent-dev`
    does not restate that chain; it only hooks in at events (scope agreed, branch created,
@@ -215,6 +217,38 @@ with its source (commit, PR, ticket, document) or is marked `(inferred — confi
 reasons and unknown fields go under *Open* for reviewers, so a guess never becomes the
 team's history. Point `AGENTS.md` at your ADR folder so agents find it.
 
+### Architecture diagrams
+
+The generated `architecture` skill (`/architecture <mode>`, Codex: `$architecture <mode>`) keeps
+Mermaid diagrams in the views of the [C4 model](https://c4model.com) in `docs/architecture/`:
+
+- `README.md` — **system context** (your system, its users and the external systems it uses) and
+  **containers** (the separately running parts: a single-page app, an API, a database, a job), with
+  protocol and direction on every arrow.
+- `deployment.md` — **deployment**: where each container runs (hosts, Docker, proxies, volumes) and
+  how it is built and delivered.
+- `<container>.md` — **components** of each container with its own code: its modules and their code
+  dependencies, plus a table linking each module to its source. Dependencies that break your rules
+  (a cycle, a feature reaching into another's internals) are drawn red.
+
+The diagrams are the record; there is no other model behind them.
+
+- **`init`** — creates them: it gathers evidence from compose files, Dockerfiles, k8s/Bicep, proxy
+  configs, settings, connection strings, dependencies, module folders and namespaces, ADRs and git
+  history, and writes draft views into `docs/architecture/` right away, linking the files so you can
+  review them rendered (in your IDE's Markdown preview, for example). Then it interviews you one
+  question at a time and updates the files after each answer, until you approve.
+- **`update`** — after a change: redraws only what changed, with the same interview.
+- **`check`** — reports drift (missing, stale, unconfirmed) without asking or writing anything; with
+  no diagrams yet, it suggests `init`.
+
+Every node and edge carries its source in a `%% source:` comment (a file, your answer with its date,
+an ADR); what nobody confirmed is marked `inferred — confirm`. A diagram aims for about 15 nodes:
+larger views are grouped first, larger containers into clusters with their own child diagrams. For a
+large system it proposes a larger diagram or child diagrams you open from the coarser diagram's node. `agent-dev` asks with the scope
+whether the change touches the architecture; if it does, or if it records an ADR, it runs `update`,
+or `init` when `docs/architecture/README.md` does not exist yet.
+
 ### Cost summary
 
 One total per run — tokens and estimated USD — from a single `ccusage@20 session --json` report,
@@ -260,6 +294,12 @@ and records the `skills` opt-in. Run
 
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
+
+**Upgrading to v0.43.0.** A third generated skill, `architecture`, keeps C4 diagrams (system context,
+containers, deployment, components) of your project in `docs/architecture/` (see [Architecture diagrams](#architecture-diagrams)).
+Run `/architecture init` once (Codex: `$architecture init`), or let `agent-dev` create them with the
+next change that makes an architecture decision or changes the architecture; it now also asks about
+that when the scope is agreed. `upgrade` does the rest.
 
 **Upgrading to v0.42.1.** The implementation summary and the PR description `agent-dev` writes list
 each point as its own bullet under its heading. `upgrade` does it.
@@ -329,8 +369,8 @@ the developer journal/handoff, and the e2e include are gone; ticket states shrin
 longer produces; run `upgrade` instead, which removes them and then generates:
 
 ```bash
-npx @strobl_dev/adw@0.42.1 upgrade --dry-run   # list what would change
-npx @strobl_dev/adw@0.42.1 upgrade
+npx @strobl_dev/adw@0.43.0 upgrade --dry-run   # list what would change
+npx @strobl_dev/adw@0.43.0 upgrade
 ```
 
 It deletes these files, but only where they still carry the generator's `DO NOT EDIT` banner (a

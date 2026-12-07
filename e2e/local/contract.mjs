@@ -5,7 +5,8 @@ const ALLOWED = ['Approved Spec', 'Implementation Summary', 'Cost Summary'];
 // A spec or plan path as superpowers writes them; agent-dev never names one on the ticket. Duplicated in
 // e2e/tasks/_shared/tests/checks.mjs, which is not shipped and cannot import this module.
 const DOC_PATH = /\b(?:specs|plans)\/[\w.-]+\.md\b/;
-const PLAN_IN_DIFF = /^diff --git a\/\S*\bplans\/\S+\.md /m;
+// Diff headers: a path with special characters is quoted ("a/caf\303\251.md"), one with spaces is not.
+const PLAN_IN_DIFF = /^diff --git (?:.* )?"?a\/(?:.*\/)?plans\/.*\.md"?(?: |$)/m;
 
 // The added lines of every file in `diff` whose path matches `fileRe`, without the leading `+`.
 export function addedText(diff, fileRe) {
