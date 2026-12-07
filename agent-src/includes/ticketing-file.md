@@ -1,6 +1,5 @@
 # Ticketing: File-Based Issues
 
-Generated from `agent-src/includes/ticketing-file.md` for {{project.name}} — do not edit by hand.
 Issues are Markdown files `{{ticketing.dir}}/<number>_<slug>.md` with YAML frontmatter; use plain
 shell commands.
 

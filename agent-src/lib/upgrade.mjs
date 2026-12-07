@@ -8,8 +8,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { CUSTOM_DIR, PROJECT_FILE } from './constants.mjs';
+import { BANNER_PREFIX, CUSTOM_DIR, PACKAGE_NAME, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const OBSOLETE_UNITS = {
   agents: ['developer', 'code-reviewer', 'qa-engineer'],
@@ -77,10 +79,12 @@ function obsoleteUnitDirs() {
   ]);
 }
 
-/** Whether `content` carries the generator banner for exactly `source` (plain or .adw/custom). */
+/**
+ * Whether `content` carries a generator banner: the ≤0.43 one naming exactly `source` (plain or
+ * .adw/custom), or the later one naming the package — the obsolete path itself identifies the unit.
+ */
 function hasBanner(content, source) {
-  const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`DO NOT EDIT — generated from ${escaped}(;| \\+)`).test(content);
+  return new RegExp(`${BANNER_PREFIX}(${escapeRe(source)}(;| \\+)|${escapeRe(PACKAGE_NAME)}@)`).test(content);
 }
 
 /**

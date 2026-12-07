@@ -292,7 +292,7 @@ skills (show-me) to this version's commit. Review the diff in `.claude/`/`.codex
 commit. `generate` never touches `.adw/project.json`; `upgrade` only removes keys that are obsolete
 and records the `skills` opt-in. Run
 `check` in CI to catch a stale or mismatched version. Every generated file carries a
-`DO NOT EDIT — generated from agent-src/…` banner.
+`DO NOT EDIT — generated from @strobl_dev/adw@<version>` banner.
 
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
@@ -300,7 +300,8 @@ changes the config hash); no `upgrade` step is needed.
 **Upgrading to v0.44.0.** Discarding the plan before the PR now deletes the plan file instead of only
 keeping it out of the PR, and `agent-dev` records a yes in `.adw/project.json`
 (`"agentDev": { "discardPlan": true }`), committed with that PR; once it is merged, later runs don't ask.
-Remove the key to be asked again. `upgrade` does it.
+Remove the key to be asked again. Generated files now carry a one-line banner naming the adw version.
+`upgrade` does it.
 
 **Upgrading to v0.43.0.** A third generated skill, `architecture`, keeps C4 diagrams (system context,
 containers, deployment, components) of your project in `docs/architecture/` (see [Architecture diagrams](#architecture-diagrams)).

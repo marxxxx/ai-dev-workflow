@@ -2,17 +2,14 @@
 // dispatch table and the deterministic smokeCheck over the field sets we emit.
 
 import path from 'node:path';
-import { CUSTOM_DIR } from './constants.mjs';
+import { CUSTOM_DIR, bannerText } from './constants.mjs';
 import { dq, yamlScalar } from './serialize.mjs';
 
 function banner(unit, commentStyle) {
   const type = unit.kind === 'agent' ? 'agents' : 'skills';
-  // A customized unit is generated from the package source *and* the project's custom files,
-  // so point editors at both — hand-edits to the generated file are still caught by `check`.
-  const source = unit.customized
-    ? `agent-src/${type}/${unit.name} + ${CUSTOM_DIR}/${type}/${unit.name}`
-    : `agent-src/${type}/${unit.name}`;
-  const text = `DO NOT EDIT — generated from ${source}; run \`node agent-src/generate.mjs\``;
+  // A customized unit is generated from the package *and* the project's custom files, so point
+  // editors at those — hand-edits to the generated file are still caught by `check`.
+  const text = bannerText(unit.customized ? `${CUSTOM_DIR}/${type}/${unit.name}` : '');
   if (commentStyle === 'toml' || commentStyle === 'yaml') return `# ${text}`;
   return `<!-- ${text} -->`;
 }
@@ -28,7 +25,7 @@ function frontmatterDoc(unit, fields, body) {
     }
   }
   lines.push('---');
-  return lines.join('\n') + '\n' + banner(unit, 'html') + '\n\n' + body;
+  return lines.join('\n') + '\n' + banner(unit, 'html') + '\n' + body;
 }
 
 function renderClaudeAgent(unit, body) {

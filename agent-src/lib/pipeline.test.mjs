@@ -83,6 +83,23 @@ test('renderAll emits only the agent-dev, adr and architecture skills plus the t
   }
 });
 
+test('every output carries a one-line banner naming the adw package version, not its source paths', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    const banner = `DO NOT EDIT — generated from ${pkg.name}@${pkg.version}`;
+    for (const { path: p, content } of renderAll(root)) {
+      const lines = content.split('\n');
+      const i = lines.findIndex((l) => l.includes('DO NOT EDIT'));
+      assert.equal(lines[i], /\.(toml|yaml)$/.test(p) ? `# ${banner}` : `<!-- ${banner} -->`, p);
+      if (p.endsWith('.md')) assert.notEqual(lines[i + 1], '', `${p}: no blank line after the banner`);
+      assert.doesNotMatch(content, /agent-src|generate\.mjs/, p);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
 test('agent-dev settles architecture decisions and records them with the adr skill', () => {
   const { root, cleanup } = tmpProject();
   try {
@@ -425,7 +442,7 @@ test('.adw/custom append.md is appended after the package body with tokens resol
     assert.match(dev.content, /## House rules\nAlways lint for Test Project\./);
     assert.doesNotMatch(dev.content, /\{\{.*?\}\}/);
     // Banner now points at both sources.
-    assert.match(dev.content, /DO NOT EDIT — generated from agent-src\/skills\/agent-dev \+ \.adw\/custom\/skills\/agent-dev;/);
+    assert.match(dev.content, /<!-- DO NOT EDIT — generated from @strobl_dev\/adw@\d+\.\d+\.\d+\S* \+ \.adw\/custom\/skills\/agent-dev -->/);
   } finally {
     cleanup();
   }
