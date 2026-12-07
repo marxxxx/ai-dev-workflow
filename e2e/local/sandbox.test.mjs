@@ -94,9 +94,15 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
     assert.deepEqual([none.branches, none.bundle, none.diff, none.prs], [[], null, '', []]);
     assert.match(none.ticketFile, /status: new/);
     assert.equal(none.worktrees, 1);
+    assert.equal(none.projectJson, '');
+    assert.deepEqual(none.plansLeft, []);
 
     g(['checkout', '-qb', 'feat/7'], sb.work);
     writeFileSync(path.join(sb.work, 'f.txt'), 'x\n');
+    const projectPath = path.join(sb.work, PROJECT_FILE);
+    const project = existsSync(projectPath) ? JSON.parse(readFileSync(projectPath, 'utf8')) : {};
+    mkdirSync(path.dirname(projectPath), { recursive: true });
+    writeFileSync(projectPath, JSON.stringify({ ...project, agentDev: { discardPlan: true } }));
     g(['add', '-A'], sb.work);
     g([...COMMIT, 'commit', '-qm', 'feat'], sb.work);
     g(['push', '-q', 'origin', 'feat/7'], sb.work);
@@ -105,6 +111,15 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
     assert.equal(bundleBranch(one.bundle), 'feat/7');
     assert.match(one.diff, /\+x/);
     assert.equal(one.worktrees, 1);
+    assert.equal(JSON.parse(one.projectJson).agentDev.discardPlan, true);
+    assert.deepEqual(one.plansLeft, []);
+    // A plan left untracked on disk is listed (spaces included); the ticket file never is.
+    mkdirSync(path.join(sb.work, 'docs', 'superpowers', 'plans'), { recursive: true });
+    writeFileSync(path.join(sb.work, 'docs', 'superpowers', 'plans', 'my plan.md'), 'plan\n');
+    // A dependency's own plans/ under node_modules (ignored or not) is never agent-dev's plan.
+    mkdirSync(path.join(sb.work, 'node_modules', 'pkg', 'plans'), { recursive: true });
+    writeFileSync(path.join(sb.work, 'node_modules', 'pkg', 'plans', 'a.md'), 'dep\n');
+    assert.deepEqual(collectSandbox({ ...sb, ticket: 7 }).plansLeft, ['docs/superpowers/plans/my plan.md']);
     g(['worktree', 'add', '-q', path.join(dir, 'wt'), '-b', 'wt'], sb.work);
     assert.equal(collectSandbox({ ...sb, ticket: 7 }).worktrees, 2, 'a linked worktree counts');
     g(['worktree', 'remove', path.join(dir, 'wt')], sb.work);

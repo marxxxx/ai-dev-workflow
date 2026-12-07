@@ -1,5 +1,6 @@
 // Shared constants + tiny CLI-arg primitive. Leaf module — imports nothing from the package.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -7,6 +8,17 @@ import { fileURLToPath } from 'node:url';
 // skills/, includes/) and the config/ dir. This module lives in agent-src/lib/, so resolve
 // one level up to reach the payload root.
 export const SRC_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+const PACKAGE = JSON.parse(fs.readFileSync(path.join(SRC_DIR, '..', 'package.json'), 'utf8'));
+export const PACKAGE_NAME = PACKAGE.name;
+// What every generated file is stamped with, e.g. `@strobl_dev/adw@0.44.0`.
+export const PACKAGE_SPEC = `${PACKAGE.name}@${PACKAGE.version}`;
+export const BANNER_PREFIX = 'DO NOT EDIT — generated from ';
+
+/** One-line banner text; `customSource` names a project's .adw/custom/ input when it has one. */
+export function bannerText(customSource) {
+  return `${BANNER_PREFIX}${PACKAGE_SPEC}${customSource ? ` + ${customSource}` : ''}`;
+}
 export const KNOWN_PLATFORMS = ['claude', 'codex', 'opencode'];
 
 // Project-owned, committed files and dirs under the project root. All forward-slash relative paths,

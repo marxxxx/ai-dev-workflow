@@ -108,9 +108,13 @@ export function collectSandbox({ work, origin, ticket, git = defaultGit }) {
   const prs = existsSync(prLog) ? readFileSync(prLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
   // Linked worktrees stay registered even when their directory lives only in the container.
   const worktrees = git(['-C', work, 'worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).length;
-  if (branches.length !== 1) return { ticketFile, branches, prs, worktrees, bundle: null, diff: '' };
+  // A discarded plan is deleted from disk: plan files left untracked (or ignored) in the clone.
+  const plansLeft = git(['-C', work, 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md', ':(exclude,glob)**/node_modules/**']).split('\0').filter(Boolean);
+  if (branches.length !== 1) return { ticketFile, branches, prs, worktrees, plansLeft, projectJson: '', bundle: null, diff: '' };
   const bundle = path.join(path.dirname(origin), 'pr-head.bundle');
   git(['-C', origin, 'bundle', 'create', bundle, 'main', branches[0]]);
   const diff = git(['-C', origin, 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', `main...${branches[0]}`]);
-  return { ticketFile, branches, prs, worktrees, bundle, diff };
+  let projectJson = '';
+  try { projectJson = git(['-C', origin, 'show', `${branches[0]}:${PROJECT_FILE}`]); } catch { /* no .adw/project.json on the branch */ }
+  return { ticketFile, branches, prs, worktrees, plansLeft, projectJson, bundle, diff };
 }

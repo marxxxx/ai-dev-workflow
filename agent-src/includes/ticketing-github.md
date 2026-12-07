@@ -1,6 +1,5 @@
 # Ticketing: GitHub Issues
 
-Generated from `agent-src/includes/ticketing-github.md` for {{project.name}} — do not edit by hand.
 Use the `gh` CLI for every ticket operation. Issues live in `{{repo.slug}}`.
 
 ## Read

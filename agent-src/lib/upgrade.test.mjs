@@ -71,6 +71,19 @@ test('removeObsoleteOutputs deletes every banner-carrying legacy file and its em
   }
 });
 
+test('removeObsoleteOutputs also deletes an obsolete file carrying the package-version banner', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    write(root, '.claude/agents/developer.md', '---\nname: developer\n---\n<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.44.0 -->\nold\n');
+    write(root, '.codex/agents/developer.toml', '# DO NOT EDIT — generated from @strobl_dev/adw@0.44.0 + .adw/custom/agents/developer\n');
+    const { deleted, kept } = removeObsoleteOutputs(root);
+    assert.equal(deleted.length, 2);
+    assert.deepEqual(kept, []);
+  } finally {
+    cleanup();
+  }
+});
+
 test('removeObsoleteOutputs keeps same-named files that adw did not generate', () => {
   const { root, cleanup } = makeTmpRoot();
   try {

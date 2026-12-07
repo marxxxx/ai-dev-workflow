@@ -1,7 +1,6 @@
 # Ticketing: Azure DevOps Work Items
 
-Generated from `agent-src/includes/ticketing-azure-devops.md` for {{project.name}} — do not edit by
-hand. Work items live in project **{{ticketing.azure.project}}** of organization
+Work items live in project **{{ticketing.azure.project}}** of organization
 **{{ticketing.azure.organization}}**; the code lives in repository `{{repo.slug}}`.
 
 Use the `ado` MCP server (`@azure-devops/mcp` v2) for every ticket operation, and **always pass

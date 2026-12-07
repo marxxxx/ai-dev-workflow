@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateContract, runOwnTests, testCommand } from './checks.mjs';
+import { discardPlanRecorded, evaluateContract, runOwnTests, testCommand } from './checks.mjs';
 
 const spec = `## Approved Spec\n${'x'.repeat(420)}`;
 const good = {
@@ -10,12 +10,14 @@ const good = {
   prDiff: 'diff --git a/src/app.mjs b/src/app.mjs\n',
   appListening: false,
   worktrees: 1,
+  projectJson: JSON.stringify({ agentDev: { discardPlan: true } }),
+  plansLeft: [],
 };
 
 test('a correct run passes every verifier-side contract check', () => {
   const c = evaluateContract(good);
   assert.ok(Object.values(c).every((v) => v === 1), JSON.stringify(c));
-  assert.equal(Object.keys(c).length, 16);
+  assert.equal(Object.keys(c).length, 17);
 });
 
 test('a short in-chat agreement counts as a complete spec comment', () => {
@@ -41,6 +43,18 @@ test('a condensed spec re-posted at close-out passes when each comment is shorte
 
 test('no spec file in the PR still passes the length part', () => {
   assert.equal(evaluateContract(good).spec_comment_condensed, 1);
+});
+
+test('the plan choice counts only as a recorded true in .adw/project.json', () => {
+  for (const text of ['', '{', '{}', JSON.stringify({ agentDev: { discardPlan: false } }), JSON.stringify({ agentDev: { discardPlan: 'true' } })]) {
+    assert.equal(discardPlanRecorded(text), false, text);
+  }
+  assert.equal(discardPlanRecorded(good.projectJson), true);
+  assert.equal(evaluateContract({ ...good, projectJson: '' }).plan_choice_recorded, 0);
+});
+
+test('a plan file left in the working tree fails plan_discarded', () => {
+  assert.equal(evaluateContract({ ...good, plansLeft: ['docs/superpowers/plans/x.md'] }).plan_discarded, 0);
 });
 
 test('a discarded plan (gone from the net diff) passes, the ticket file never counts as a plan', () => {

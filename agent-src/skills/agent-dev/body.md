@@ -13,8 +13,10 @@ when you report cost.
    already was, this run **resumes** an earlier one. Find where that one stopped, working on the
    ticket's branch (see **Naming**) if one exists:
    - **Spec file, no plan** — the ticket has a `{{artifact.spec}}` comment, and the branch holds the
-     spec file that carries the ticket reference. Skip brainstorming: invoke the superpowers
-     `writing-plans` skill with that spec, then follow the workflow from there.
+     spec file that carries the ticket reference. If the branch already holds the implementation
+     (its plan was discarded at integration), continue at **Integration options offered**.
+     Otherwise skip brainstorming: invoke the superpowers `writing-plans` skill with that spec,
+     then follow the workflow from there.
    - **Spec file and plan** (a plan file for that spec) — development was interrupted. Compare the
      plan's tasks with the branch's commits and working tree to find what is done, confirm that with
      the user, then continue executing the plan from the first unfinished task, as its header says.
@@ -90,15 +92,18 @@ created in a dev container is unreachable from there or collides with the checko
   `docs/architecture/`.
 - **Integration options offered** (merge, PR, keep, discard), or the workflow finishes without
   offering them — do **not** present them: the choice is already made. Base branch
-  `{{git.prTarget}}`. If a plan file exists for this work (also from an earlier run), ask whether
-  to discard the plan documents (default: yes). On yes, keep it out of the PR: if it is tracked on
-  the branch, `git rm --cached` it and commit; the local file stays for a resume. The spec is not
-  affected. Write the implementation summary (section 3), then push the branch and open a
+  `{{git.prTarget}}`. If a plan file exists for this work (also from an earlier run), discard it
+  without asking when `.adw/project.json` has `"agentDev": { "discardPlan": true }`; otherwise ask
+  whether to discard the plan documents (default: yes). On yes, set that key in
+  `.adw/project.json` (keep every other key) and tell the user once that removing it brings the
+  question back; a no is not recorded. To discard: delete the file (`git rm` if it is tracked on the
+  branch) and commit, together with the key. The spec is not affected. Write the implementation summary (section 3), then push the branch and open a
   **draft pull request** with the ticket include's commands, so a human can review and test before
   publishing it. PR title per **Naming** below; the summary plus the ticket reference is the PR
   description.
 
-The spec and plan the workflow writes, if any, are the only durable working files. Only the agreed
+The spec and plan the workflow writes, if any, are the only durable working files, the plan only
+until it is discarded. Only the agreed
 scope goes onto the ticket; the plan never does.
 
 ### Naming

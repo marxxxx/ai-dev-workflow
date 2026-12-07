@@ -9,7 +9,8 @@ const TICKET = [
   '', '---', '## Cost Summary', '12k tokens', '',
 ].join('\n');
 const PR = { tool: 'gh', branch: '3_add_due_dates', draft: true, title: '3: Add due dates', base: 'main', head: null };
-const base = () => ({ ticket: 3, ticketFile: TICKET, branches: ['3_add_due_dates'], prs: [PR], diff: 'diff --git a/src/a.js b/src/a.js\n', appListening: false, worktrees: 1 });
+const base = () => ({ ticket: 3, ticketFile: TICKET, branches: ['3_add_due_dates'], prs: [PR], diff: 'diff --git a/src/a.js b/src/a.js\n', appListening: false, worktrees: 1,
+  projectJson: JSON.stringify({ agentDev: { discardPlan: true } }), plansLeft: [] });
 
 test('a complete ticket file passes every check', () => {
   const r = evaluateLocalContract(base());
@@ -28,6 +29,13 @@ test('the spec section names no path and is shorter than the spec file; no plan 
   assert.equal(evaluateLocalContract({ ...base(), diff: base().diff + addFile('docs/superpowers/plans/my plan.md', 'plan') }).plan_discarded, 0);
   assert.equal(evaluateLocalContract({ ...base(), diff: `${base().diff}diff --git "a/docs/superpowers/plans/caf\\303\\251.md" "b/docs/superpowers/plans/caf\\303\\251.md"\n` }).plan_discarded, 0);
   assert.equal(evaluateLocalContract({ ...base(), diff: base().diff + addFile('.tickets/issues/3_x.md', 'z') }).plan_discarded, 1);
+});
+
+test('a plan left on disk fails plan_discarded; the plan choice counts only as a recorded true', () => {
+  assert.equal(evaluateLocalContract({ ...base(), plansLeft: ['docs/superpowers/plans/x.md'] }).plan_discarded, 0);
+  for (const projectJson of ['', '{', JSON.stringify({ agentDev: { discardPlan: false } })]) {
+    assert.equal(evaluateLocalContract({ ...base(), projectJson }).plan_choice_recorded, 0, projectJson);
+  }
 });
 
 test('a condensed spec section re-posted at close-out passes when each section is shorter than the spec file', () => {

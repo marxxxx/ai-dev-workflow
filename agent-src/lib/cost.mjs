@@ -2,7 +2,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { SRC_DIR } from './constants.mjs';
+import { SRC_DIR, bannerText } from './constants.mjs';
 import { normalizeLF } from './serialize.mjs';
 import { substituteTokens } from './tokens.mjs';
 
@@ -21,7 +21,7 @@ export function renderCostInclude(config, globalTokens) {
   }
   const fragment = normalizeLF(fs.readFileSync(src, 'utf8'));
   let content = substituteTokens(fragment, globalTokens, null, 'includes/cost.md');
-  content = '<!-- DO NOT EDIT — generated from agent-src/includes/cost.md; run `node agent-src/generate.mjs` -->\n\n' + content;
+  content = `<!-- ${bannerText()} -->\n` + content;
   if (!content.endsWith('\n')) content += '\n';
   return { path: includePath, content, plain: true };
 }
