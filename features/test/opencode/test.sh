@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -e
 source dev-container-features-test-lib
-# Without the toolstack Feature nothing puts the harness link directory on PATH.
-export PATH="/opt/agent-tools/node_modules/.bin:$PATH"
 
 check "opencode --version prints the pin" bash -c '. /usr/local/share/adw/pins/opencode.env && opencode --version | grep -F "$VERSION"'
 check "opencode is linked without a wrapper" bash -c '[ "$(readlink /opt/agent-tools/node_modules/.bin/opencode)" = /opt/agent-tools/harness/opencode/node_modules/.bin/opencode ]'

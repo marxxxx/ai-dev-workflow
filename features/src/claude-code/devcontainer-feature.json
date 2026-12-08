@@ -10,6 +10,6 @@
       "description": "pinned installs the version from the Feature's lockfile; any other value installs that npm version and bypasses the pin."
     }
   },
-  "containerEnv": { "DISABLE_UPDATES": "1" },
+  "containerEnv": { "DISABLE_UPDATES": "1", "PATH": "/opt/agent-tools/node_modules/.bin:${PATH}" },
   "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
 }

@@ -34,6 +34,19 @@
       "toolstack": {}
     }
   },
+  "without-toolstack": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "claude-code": {},
+      "codex": {},
+      "opencode": {},
+      "context7": {},
+      "playwright": {},
+      "azure-cli": {},
+      "node-stack": {}
+    }
+  },
   "foreign-base": {
     "image": "mcr.microsoft.com/devcontainers/base:bookworm",
     "remoteUser": "vscode",

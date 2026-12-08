@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -e
 source dev-container-features-test-lib
-# Without the toolstack Feature nothing puts the harness link directory on PATH.
-export PATH="/opt/agent-tools/node_modules/.bin:$PATH"
 
 check "codex --version prints the pin" bash -c '. /usr/local/share/adw/pins/codex.env && codex --version | grep -F "$VERSION"'
 check "codex is linked without a wrapper" bash -c '[ "$(readlink /opt/agent-tools/node_modules/.bin/codex)" = /opt/agent-tools/harness/codex/node_modules/.bin/codex ]'

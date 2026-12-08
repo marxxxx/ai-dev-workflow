@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -e
 source dev-container-features-test-lib
-# Without the toolstack Feature nothing puts the harness link directory on PATH.
-export PATH="/opt/agent-tools/node_modules/.bin:$PATH"
 
 check "claude --version prints the pin" bash -c '. /usr/local/share/adw/pins/claude-code.env && claude --version | grep -F "$VERSION"'
 check "claude is linked without a wrapper" bash -c '[ "$(readlink /opt/agent-tools/node_modules/.bin/claude)" = /opt/agent-tools/harness/claude/node_modules/.bin/claude ]'

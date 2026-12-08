@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -e
 source dev-container-features-test-lib
-export PATH="/opt/agent-tools/node_modules/.bin:$PATH"
 
 check "az version" az version --output none
 check "az devops --help" az devops --help
