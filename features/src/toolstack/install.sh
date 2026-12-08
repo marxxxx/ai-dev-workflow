@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FEATURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ADW=/usr/local/share/adw
+STATE=/var/lib/adw/state
+TOOLS=/opt/agent-tools
+
+# shellcheck disable=SC1091
+. /etc/os-release
+case " ${ID:-} ${ID_LIKE:-} " in
+  *debian*|*ubuntu*) ;;
+  *) echo 'adw toolstack: needs a Debian or Ubuntu base image' >&2; exit 1 ;;
+esac
+
+command -v node >/dev/null 2>&1 || { echo 'adw toolstack: needs Node 24 or newer, found none' >&2; exit 1; }
+node_major="$(node -p 'process.versions.node.split(".")[0]')"
+if (( node_major < 24 )); then
+  echo "adw toolstack: needs Node 24 or newer, found $(node -v)" >&2
+  exit 1
+fi
+
+REMOTE_USER="${_REMOTE_USER:-root}"
+REMOTE_HOME="${_REMOTE_USER_HOME:-$(getent passwd "$REMOTE_USER" | cut -d: -f6)}"
+[[ -n "$REMOTE_HOME" ]] || { echo "adw toolstack: no home directory for $REMOTE_USER" >&2; exit 1; }
+REMOTE_GROUP="$(id -gn "$REMOTE_USER")"
+
+# Shared layout: the contract of every other Feature and of adw-configure.
+install -d -m 0755 "$ADW" "$ADW/bin" "$ADW/lib" "$ADW/features.d" "$ADW/startup.d" "$ADW/harness" "$ADW/pins"
+printf '%s\n' "$REMOTE_USER" > "$ADW/remote-user"
+: > "$ADW/owned-mounts"
+chmod 0644 "$ADW/remote-user" "$ADW/owned-mounts"
+
+install -m 0755 "$FEATURE_DIR/entrypoint.sh" "$ADW/entrypoint.sh"
+install -m 0755 "$FEATURE_DIR/bin/adw-configure" "$ADW/bin/adw-configure"
+for file in "$FEATURE_DIR"/lib/*.mjs; do
+  case "$file" in *.test.mjs) continue ;; esac
+  install -m 0644 "$file" "$ADW/lib/"
+done
+[[ ! -f "$FEATURE_DIR/pins.env" ]] || install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/toolstack.env"
+
+# The Feature's own npm prefix (honours HTTPS_PROXY / NODE_EXTRA_CA_CERTS from the environment).
+install -d -m 0755 "$TOOLS" "$TOOLS/toolstack" "$TOOLS/node_modules/.bin"
+install -m 0644 "$FEATURE_DIR/package.json" "$FEATURE_DIR/package-lock.json" "$TOOLS/toolstack/"
+npm ci --prefix "$TOOLS/toolstack" --omit=dev --no-audit --no-fund --ignore-scripts
+chmod 0755 "$TOOLS"/toolstack/node_modules/@ccusage/ccusage-linux-*/bin/ccusage
+npm cache clean --force >/dev/null 2>&1 || true
+ln -sf ../../toolstack/node_modules/.bin/ccusage "$TOOLS/node_modules/.bin/ccusage"
+# Lets the scripts under $ADW import jsonc-parser and smol-toml.
+ln -sfn "$TOOLS/toolstack/node_modules" "$ADW/node_modules"
+chmod -R a+rX "$TOOLS" "$ADW"
+
+# State volume layout, owned by the remote user, reached through links from the home directory.
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/.config" "$STATE/home/.local" "$STATE/home/.local/share"
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME"
+paths=(.claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea)
+for rel in "${paths[@]}"; do
+  install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
+  install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$(dirname "$REMOTE_HOME/$rel")"
+  rm -rf "${REMOTE_HOME:?}/$rel"
+  ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
+  chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
+done
+rm -f "$REMOTE_HOME/.claude.json"
+ln -s "$STATE/home/.claude.json" "$REMOTE_HOME/.claude.json"
+chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/.claude.json"

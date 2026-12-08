@@ -1,1 +1,6 @@
-{}
+{
+  "toolstack": {
+    "version": "1.0.1",
+    "hash": "sha256:2e87130157d876542c50adda9147b4e8438229eb30ebc73db507ded759b21642"
+  }
+}

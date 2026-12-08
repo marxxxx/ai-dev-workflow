@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// Stub: replaced by the real adw-configure (Task 5).
+process.exit(0);

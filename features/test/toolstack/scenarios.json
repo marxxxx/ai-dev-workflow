@@ -1,0 +1,37 @@
+{
+  "state-owner-repair": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "root",
+    "features": {
+      "toolstack": {}
+    }
+  },
+  "nested-mask-owner": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {}
+    },
+    "mounts": [
+      {
+        "source": "adw-test-nested-mask",
+        "target": "/workspace/node_modules",
+        "type": "volume"
+      }
+    ]
+  },
+  "nested-mask-repair": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "root",
+    "features": {
+      "toolstack": {}
+    },
+    "mounts": [
+      {
+        "source": "adw-test-nested-mask",
+        "target": "/workspace/node_modules",
+        "type": "volume"
+      }
+    ]
+  }
+}

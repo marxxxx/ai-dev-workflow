@@ -3,5 +3,7 @@
   "registry": "ghcr.io/marxxxx/ai-dev-workflow",
   "base": null,
   "devcontainerCli": "0.92.0",
-  "features": {}
+  "features": {
+    "toolstack": "1.0.1"
+  }
 }
