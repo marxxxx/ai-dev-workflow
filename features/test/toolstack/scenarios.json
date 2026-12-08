@@ -7,18 +7,19 @@
     }
   },
   "nested-mask-owner": {
-    "image": "ai-dev-workflow-base:test",
     "remoteUser": "dev",
     "features": {
       "toolstack": {}
     },
     "mounts": [
       {
-        "source": "adw-test-nested-mask",
         "target": "/workspace/node_modules",
         "type": "volume"
       }
-    ]
+    ],
+    "build": {
+      "dockerfile": "Dockerfile"
+    }
   },
   "nested-mask-repair": {
     "image": "ai-dev-workflow-base:test",
@@ -28,7 +29,6 @@
     },
     "mounts": [
       {
-        "source": "adw-test-nested-mask",
         "target": "/workspace/node_modules",
         "type": "volume"
       }
