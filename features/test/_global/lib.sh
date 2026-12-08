@@ -2,11 +2,14 @@
 # function returns non-zero (with the evidence on stdout) so it can run under `check`.
 # `devcontainer features test` runs the toolstack's postStartCommand (adw-configure) before the scenario script.
 
-# adw-configure always exits 0 (a broken user config must not block the start): a failure shows in its output.
+# adw-configure is on PATH, exits 0, and reports no failure (it exits 0 even when a harness fails, so a broken
+# user config never blocks the start; the failure shows in its output).
 configure_clean() {
-  local out
-  out="$(adw-configure 2>&1)"
+  local out status
+  command -v adw-configure >/dev/null || { echo 'adw-configure is not on PATH'; return 1; }
+  out="$(adw-configure 2>&1)" && status=0 || status=$?
   printf '%s\n' "$out"
+  [ "$status" -eq 0 ] || { echo "adw-configure exited $status"; return 1; }
   ! grep -q 'adw-configure: failed:' <<<"$out"
 }
 

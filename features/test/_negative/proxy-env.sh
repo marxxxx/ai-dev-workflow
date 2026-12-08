@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Review Focus 5: every Feature downloads through the proxy of the build environment. Each Feature is built
-# alone on the base image with an unreachable proxy passed as build args (as a project's devcontainer.json
-# build.args does); its install.sh must fail at a download step whose error names the proxy. A step that
-# ignored the proxy would download and the build would get further, or succeed.
-# Then the later azure-cli download steps (the Microsoft apt repository, `az extension add`) run with only
-# the HTTPS proxy set in a container of the built Feature: each must fail naming the proxy too.
+# Review Focus 5: every download step of every Feature goes through the proxy of the build environment.
+# 1. Each Feature is built alone on the base image with an unreachable proxy passed as build args (as a
+#    project's devcontainer.json build.args does): the proxy variables reach install.sh, and its first download
+#    fails naming the proxy.
+# 2. The install.sh of every Feature runs, in install order, in a container whose only way out is a forwarding
+#    proxy (an internal Docker network): every Feature must install. A step that ignores the proxy cannot
+#    connect, and its Feature fails.
 # Usage: bash features/test/_negative/proxy-env.sh [<feature-id> ...]   (default: every Feature)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PROXY=http://127.0.0.1:9
 NAMES_PROXY='127\.0\.0\.1(:| port )9|ProxyError|[Uu]nable to connect to proxy'
+all_ids=()
+for dir in "$REPO"/features/src/*/; do all_ids+=("$(basename "$dir")"); done
 ids=("$@")
-if ((${#ids[@]} == 0)); then
-  for dir in "$REPO"/features/src/*/; do ids+=("$(basename "$dir")"); done
-fi
+((${#ids[@]})) || ids=("${all_ids[@]}")
 
 failures=()
 for id in "${ids[@]}"; do
@@ -55,34 +56,60 @@ JSON
   esac
 done
 
-# The steps of azure-cli after its first download, which the run above never reaches.
-if [[ " ${ids[*]} " == *" azure-cli "* ]]; then
-  new_workspace proxy-env-azure-cli-steps
-  cat > "$WS/.devcontainer/devcontainer.json" <<JSON
-{ "image": "$BASE_IMAGE", "remoteUser": "dev", "features": { "./azure-cli": {} } }
-JSON
-  image=adw-negative-proxy-azure-cli-steps
-  echo "proxy-env: building azure-cli without a proxy to run its later download steps ..."
-  if ! devcontainer build --workspace-folder "$WS" --image-name "$image" >"$WS/build.log" 2>&1; then
-    tail -n 30 "$WS/build.log" >&2
-    failures+=("azure-cli steps: the Feature does not build without a proxy")
+# Every later download step: the install.sh of every Feature runs, in install order, as root in a container
+# on an internal Docker network without egress. The only way out is forward-proxy.mjs on a second network,
+# named by the proxy variables. A step that ignored them cannot connect and fails its Feature.
+new_workspace proxy-env-egress
+suffix="$(basename "$WS" | tr '[:upper:]' '[:lower:]')"
+network="$suffix-internal"
+proxy="$suffix-proxy"
+docker network create --internal "$network" >/dev/null
+NETWORKS+=("$network")
+docker run -d --name "$proxy" -v "$NEGATIVE_DIR/forward-proxy.mjs:/forward-proxy.mjs:ro" "$BASE_IMAGE" node /forward-proxy.mjs >/dev/null
+CONTAINERS+=("$proxy")
+docker network connect "$network" "$proxy"
+# Install order from installsAfter (ties by id), and each Feature's containerEnv, which the Features installed
+# after it see in a real build.
+node --input-type=module - "$WS/.devcontainer" "$WS/env" "${ids[@]}" > "$WS/order" <<'NODE'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+const [dir, envDir, ...ids] = process.argv.slice(2);
+const json = Object.fromEntries(ids.map(id => [id, JSON.parse(readFileSync(`${dir}/${id}/devcontainer-feature.json`, 'utf8'))]));
+const after = id => (json[id].installsAfter ?? []).map(ref => ref.replace(/^\.\//, '')).filter(ref => ids.includes(ref));
+const order = [];
+while (order.length < ids.length) {
+  const next = ids.filter(id => !order.includes(id)).sort().find(id => after(id).every(dep => order.includes(dep)));
+  if (!next) throw new Error('installsAfter cycle');
+  order.push(next);
+}
+mkdirSync(envDir, { recursive: true });
+for (const id of order) {
+  const lines = Object.entries(json[id].containerEnv ?? {}).map(([key, value]) => `export ${key}="${value}"`);
+  writeFileSync(`${envDir}/${id}.sh`, `${lines.join('\n')}\n`);
+}
+console.log(order.join('\n'));
+NODE
+echo "proxy-env: installing every Feature with egress only through the proxy ($(tr '\n' ' ' < "$WS/order")) ..."
+egress_proxy="http://$proxy:3128"
+docker run --rm --network "$network" -u root \
+  -e HTTPS_PROXY="$egress_proxy" -e https_proxy="$egress_proxy" -e HTTP_PROXY="$egress_proxy" -e http_proxy="$egress_proxy" \
+  -e _REMOTE_USER=dev -e _REMOTE_USER_HOME=/home/dev \
+  -v "$WS/.devcontainer:/features:ro" -v "$WS/env:/features-env:ro" -v "$WS/order:/features-order:ro" \
+  "$BASE_IMAGE" bash -c '
+    while read -r id; do
+      echo "=== install $id"
+      if (cd "/features/$id" && bash ./install.sh) </dev/null; then echo "=== result $id ok"; else echo "=== result $id failed ($?)"; fi
+      . "/features-env/$id.sh"
+    done < /features-order' > "$WS/egress.log" 2>&1 || true
+docker logs "$proxy" > "$WS/proxy.log" 2>&1
+while read -r id; do
+  if grep -qx "=== result $id ok" "$WS/egress.log"; then
+    pass "proxy-env: every download of $id goes through the proxy"
   else
-    # Only the HTTPS variables: both steps download over HTTPS.
-    out="$(docker run --rm -u root -e HTTPS_PROXY="$PROXY" -e https_proxy="$PROXY" "$image" bash -c '
-      . /usr/local/share/adw/pins/azure-cli.env
-      echo "== apt-get update"; apt-get update 2>&1 | grep -F packages.microsoft.com
-      echo "== az extension add"
-      AZURE_EXTENSION_DIR="$(mktemp -d)" az extension add --name azure-devops --version "$AZURE_DEVOPS_EXTENSION_VERSION" --yes --only-show-errors 2>&1 && echo "az extension add: installed"
-      true' 2>&1)"
-    docker rmi "$image" >/dev/null 2>&1 || true
-    apt_part="$(sed -n '/^== apt-get update/,/^== az extension add/p' <<<"$out")"
-    az_part="$(sed -n '/^== az extension add/,$p' <<<"$out")"
-    if grep -qE "$NAMES_PROXY" <<<"$apt_part"; then pass "proxy-env: azure-cli apt (packages.microsoft.com) goes through the proxy"
-    else printf '%s\n' "$apt_part" >&2; failures+=("azure-cli steps: apt-get update of packages.microsoft.com does not name the proxy"); fi
-    if grep -qE "$NAMES_PROXY" <<<"$az_part" && ! grep -q 'installed$' <<<"$az_part"; then pass "proxy-env: az extension add goes through the proxy"
-    else printf '%s\n' "$az_part" >&2; failures+=("azure-cli steps: az extension add does not name the proxy"); fi
+    sed -n "/^=== install $id\$/,/^=== result $id /p" "$WS/egress.log" | tail -n 25 >&2
+    failures+=("$id: an install step fails without egress except the proxy (a download that bypasses it)")
   fi
-fi
+done < "$WS/order"
+echo "proxy-env: the proxy forwarded $(grep -cE '^(CONNECT|GET|POST|HEAD) ' "$WS/proxy.log") requests to: $(sed -nE 's/^CONNECT ([^:]+):.*/\1/p; s#^[A-Z]+ http://([^/:]+).*#\1#p' "$WS/proxy.log" | sort -u | tr '\n' ' ')"
 
 if ((${#failures[@]})); then
   printf 'FAIL: proxy-env: %s\n' "${failures[@]}" >&2

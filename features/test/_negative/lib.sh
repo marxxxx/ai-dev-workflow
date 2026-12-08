@@ -6,6 +6,8 @@ NEGATIVE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$NEGATIVE_DIR/../../.." && pwd)"
 BASE_IMAGE="${ADW_TEST_BASE_IMAGE:-ai-dev-workflow-base:test}"
 WORKSPACES=()
+CONTAINERS=()
+NETWORKS=()
 
 devcontainer() { npx --prefix "$REPO/docker/tools/build" devcontainer "$@"; }
 
@@ -25,10 +27,13 @@ new_workspace() {
       copyFeatures(process.env.ADW_FEATURES_SRC, process.env.ADW_FEATURES_DEST);'
 }
 
-# Removes the workspaces with their containers, the volumes those containers used, and their images.
+# Removes the helper containers and networks, then the workspaces with their containers, the volumes those
+# containers used, and their images.
 # ADW_KEEP_WORKSPACES=1 keeps them (and the build logs inside) for debugging.
 cleanup_workspaces() {
   local ws ids volumes images
+  ((${#CONTAINERS[@]} == 0)) || docker rm -f "${CONTAINERS[@]}" >/dev/null 2>&1 || true
+  ((${#NETWORKS[@]} == 0)) || docker network rm "${NETWORKS[@]}" >/dev/null 2>&1 || true
   if [[ "${ADW_KEEP_WORKSPACES:-}" == 1 ]]; then printf 'kept: %s\n' "${WORKSPACES[@]}"; return; fi
   for ws in "${WORKSPACES[@]}"; do
     ids="$(docker ps -aq --filter "label=devcontainer.local_folder=$ws")"
