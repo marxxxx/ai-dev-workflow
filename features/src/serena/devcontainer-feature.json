@@ -1,6 +1,6 @@
 {
   "id": "serena",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "ADW Serena",
   "description": "The Serena MCP server at the revision pinned by the ADW Feature collection, with uv, its Python runtime and the TypeScript language server (and Roslyn when .NET is installed). adw-configure registers it with every installed harness.",
   "containerEnv": { "UV_NATIVE_TLS": "1" },

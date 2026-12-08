@@ -27,6 +27,8 @@ fi
 # Pin uv and install Serena as a real offline-usable tool, including its Python runtime.
 export UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1
 export UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/opt/uv/bin UV_PYTHON_INSTALL_DIR=/opt/uv/python
+# uv needs the system trust store for a corporate CA or proxy, at install time as at runtime (containerEnv).
+export UV_NATIVE_TLS=1
 curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/install-uv.sh
 sh /tmp/install-uv.sh
 rm /tmp/install-uv.sh
