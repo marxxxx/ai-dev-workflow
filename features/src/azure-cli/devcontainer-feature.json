@@ -1,6 +1,6 @@
 {
   "id": "azure-cli",
-  "version": "1.0.2",
+  "version": "1.0.0",
   "name": "ADW Azure CLI",
   "description": "The pinned Azure CLI with the azure-devops extension and the Azure DevOps MCP server (mcp-server-azuredevops), for ticketing.backend azure-devops.",
   "containerEnv": {

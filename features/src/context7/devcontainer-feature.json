@@ -1,6 +1,6 @@
 {
   "id": "context7",
-  "version": "1.0.2",
+  "version": "1.0.0",
   "name": "ADW Context7 MCP",
   "description": "The Context7 MCP server at the version pinned by the ADW Feature collection. adw-configure registers it with every installed harness; CONTEXT7_API_KEY is forwarded by name.",
   "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]

@@ -1,26 +1,26 @@
 {
   "azure-cli": {
-    "version": "1.0.2",
+    "version": "1.0.0",
     "hash": "sha256:a5bc35bdc2a11dd3acab5a03985ee32d68ed0ffe778edd87a3899fdf1a32e13e"
   },
   "claude-code": {
-    "version": "1.0.2",
+    "version": "1.0.0",
     "hash": "sha256:3df7d9de0478b5fb28165165254d5597d14322b1a454975be593b19ff6e573d8"
   },
   "codex": {
-    "version": "1.0.2",
+    "version": "1.0.0",
     "hash": "sha256:1eed7b5af75137ecc3fa4b20dec73650154b607691e40df01511c410c9c0654d"
   },
   "context7": {
-    "version": "1.0.2",
+    "version": "1.0.0",
     "hash": "sha256:a5d7785acc71c6825bec704ca08d3cc15b91635dcb8931d1dd2c73a9172db58c"
   },
   "docker-in-docker": {
-    "version": "1.0.3",
+    "version": "1.0.0",
     "hash": "sha256:9360369eef3299a41c21533cee7e375799d6cdeff6e96b493f1e5bceb5d68b94"
   },
   "dotnet-stack": {
-    "version": "1.0.1",
+    "version": "1.0.0",
     "hash": "sha256:f910853d094d4310f4dbc1d6f2176b8d5d9bbc1ac595ad39209ed421aba43075"
   },
   "github-cli": {
@@ -28,23 +28,23 @@
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
   "node-stack": {
-    "version": "1.0.1",
+    "version": "1.0.0",
     "hash": "sha256:57de4f34c5c21b332d5d3278cdf6c6e92d7f4be3e04c52f5190b99a7f95c9e59"
   },
   "opencode": {
-    "version": "1.0.2",
+    "version": "1.0.0",
     "hash": "sha256:f533b157390022396b50ebfcd8452b845960edc988607980defea14d786b8f39"
   },
   "playwright": {
-    "version": "1.0.2",
+    "version": "1.0.0",
     "hash": "sha256:eefef06a63df0174c6c7c305c5069491fb64eb5e3de2a53a322fab44e65be15b"
   },
   "serena": {
-    "version": "1.0.3",
+    "version": "1.0.0",
     "hash": "sha256:adbd627bdad447cdccbe99167d751c37a21bf4ac5feeff82749f8bce436cfe07"
   },
   "superpowers": {
-    "version": "1.0.2",
+    "version": "1.0.0",
     "hash": "sha256:e873aea4e5be8c97534a8f835c5fe5e40960aac4fb349d80d5751c4f8bc53f9b"
   },
   "tea": {
@@ -52,7 +52,7 @@
     "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
   },
   "toolstack": {
-    "version": "1.0.5",
+    "version": "1.0.0",
     "hash": "sha256:823dab642f67c04ef099a850c8f6ba59ad79e0ae89b00603e15ecb85ada6519b"
   }
 }
