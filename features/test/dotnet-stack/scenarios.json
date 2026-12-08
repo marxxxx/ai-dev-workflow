@@ -7,5 +7,21 @@
       "dotnet-stack": {},
       "playwright": {}
     }
+  },
+  "build-output": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "dotnet-stack": {}
+    }
+  },
+  "build-output-owner": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "root",
+    "features": {
+      "toolstack": {},
+      "dotnet-stack": {}
+    }
   }
 }

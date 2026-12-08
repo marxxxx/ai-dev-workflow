@@ -1,6 +1,6 @@
 {
   "id": "dotnet-stack",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "ADW .NET stack",
   "description": "The pinned .NET SDK, dotnet-ef and the ASP.NET Core HTTPS development certificate, trusted at every start (IMAGE_VARIANT=dotnet). Needs Debian 12 (bookworm).",
   "containerEnv": {
@@ -10,7 +10,18 @@
     "DOTNET_NOLOGO": "1",
     "IMAGE_VARIANT": "dotnet",
     "PATH": "/opt/dotnet-tools:${PATH}",
-    "SSL_CERT_DIR": "/var/lib/adw/state/home/.aspnet/dev-certs/trust:/etc/ssl/certs"
+    "SSL_CERT_DIR": "/var/lib/adw/state/home/.aspnet/dev-certs/trust:/etc/ssl/certs",
+    "ArtifactsPath": "/var/cache/adw/dotnet/artifacts",
+    "NUGET_PACKAGES": "/var/cache/adw/dotnet/nuget/packages"
   },
-  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+  "mounts": [
+    {
+      "source": "adw-dotnet-${devcontainerId}",
+      "target": "/var/cache/adw/dotnet",
+      "type": "volume"
+    }
+  ],
+  "installsAfter": [
+    "ghcr.io/marxxxx/ai-dev-workflow/toolstack"
+  ]
 }

@@ -60,3 +60,10 @@ for rel in .aspnet .pki; do
 done
 
 install -m 0755 "$FEATURE_DIR/trust-dev-cert.sh" "$ADW/startup.d/10-trust-dev-cert"
+
+# Build output and packages stay out of the bind mount (obj/project.assets.json holds absolute paths).
+# A fresh volume takes owner and content from this directory; the toolstack entrypoint repairs a foreign owner.
+CACHE=/var/cache/adw/dotnet
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$CACHE" "$CACHE/artifacts" "$CACHE/nuget" "$CACHE/nuget/packages"
+install -d -m 0755 "$ADW"
+echo "$CACHE" >> "$ADW/owned-mounts"

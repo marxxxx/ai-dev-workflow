@@ -20,8 +20,8 @@
     "hash": "sha256:aa9f030b660f071c9f9ef2e562bddf807d11a0ec58754cf6f7408d59647fcb21"
   },
   "dotnet-stack": {
-    "version": "1.0.0",
-    "hash": "sha256:bd3943b6905795f61b688e16fe83f1d0ae56a7cd847193cf05a5c1643d3e1546"
+    "version": "1.0.1",
+    "hash": "sha256:f910853d094d4310f4dbc1d6f2176b8d5d9bbc1ac595ad39209ed421aba43075"
   },
   "github-cli": {
     "version": "1.0.0",
