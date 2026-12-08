@@ -14,6 +14,11 @@ if (( $(node -p 'process.versions.node.split(".")[0]') < 24 )); then
   exit 1
 fi
 
+if [[ ! "$VERSION_OPTION" =~ ^[A-Za-z0-9._+~:/@-]+$ ]]; then
+  echo "adw codex: invalid version option '$VERSION_OPTION'; use pinned, a version, a dist-tag or an npm spec" >&2
+  exit 1
+fi
+
 if [[ ! -x "$ADW/bin/adw-configure" ]]; then
   echo 'adw codex: the toolstack Feature is not installed; MCP servers and Superpowers will not be registered' >&2
 fi
@@ -34,6 +39,6 @@ fi
 
 npm cache clean --force >/dev/null 2>&1 || true
 ln -sfn "$PREFIX/node_modules/.bin/$BIN" "$TOOLS/node_modules/.bin/$BIN"
-printf '{ "package": "%s", "version": "%s", "bin": "%s" }\n' "$PACKAGE" "$INSTALLED" "$BIN" > "$ADW/harness/codex.json"
+node -e 'process.stdout.write(JSON.stringify({ package: process.argv[1], version: process.argv[2], bin: process.argv[3] }) + "\n")' "$PACKAGE" "$INSTALLED" "$BIN" > "$ADW/harness/codex.json"
 install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/codex.env"
 chmod -R a+rX "$TOOLS" "$ADW"

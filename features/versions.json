@@ -1,15 +1,15 @@
 {
   "claude-code": {
-    "version": "1.0.0",
-    "hash": "sha256:5b728433e3ae0257444164eac0f9f356f0c4341f391510a15e3a9a917d5c9b7f"
+    "version": "1.0.1",
+    "hash": "sha256:42b1264159ff99044c4acae8dae2fcd864a0775c02aaddc3985a9e43a52aa636"
   },
   "codex": {
-    "version": "1.0.0",
-    "hash": "sha256:bd447cc856203ca498d3cef7bad0db64be9f71afc38425622e56e890b10911fd"
+    "version": "1.0.1",
+    "hash": "sha256:f178ca7809591a7a4519d84069bd5039f683e663ec7b21ad88248f3224d3cf25"
   },
   "opencode": {
-    "version": "1.0.0",
-    "hash": "sha256:d90a6693ab2c0154d65ef1b63a8a2e03ac40f3d089e11829dffcd3e29c2d88eb"
+    "version": "1.0.1",
+    "hash": "sha256:a8cb980ca6f02943ea7cd21fa625c4007f131407eeb269dd95df7d9bb567ba48"
   },
   "toolstack": {
     "version": "1.0.4",
