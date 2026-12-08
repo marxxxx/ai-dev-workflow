@@ -37,7 +37,7 @@ jobs:
           - { name: serena, kind: feature, features: toolstack dotnet-stack serena }
           - { name: playwright, kind: feature, features: toolstack playwright }
           - { name: context7, kind: feature, features: toolstack context7 }
-          - { name: azure-cli, kind: feature, features: azure-cli }
+          - { name: azure-cli, kind: feature, features: toolstack azure-cli }
           - { name: docker-in-docker, kind: feature, features: toolstack docker-in-docker }
           - { name: node-stack, kind: feature, features: node-stack }
           - { name: dotnet-stack, kind: feature, features: toolstack dotnet-stack playwright }

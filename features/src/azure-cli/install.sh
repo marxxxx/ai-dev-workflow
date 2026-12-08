@@ -49,10 +49,12 @@ apt-get update
 apt-get install -y --no-install-recommends "azure-cli=${AZURE_CLI_VERSION}"
 rm -rf /var/lib/apt/lists/*
 
-# Extensions live in the image, not in the persisted ~/.azure.
-az extension add --name azure-devops --version "${AZURE_DEVOPS_EXTENSION_VERSION}" --yes --only-show-errors
+# Extensions live in the image, not in the persisted ~/.azure. What az writes besides (config, logs) goes to a
+# throwaway directory: ~/.azure may already be the toolstack's link into the state volume.
+az_config="$(mktemp -d)"
+AZURE_CONFIG_DIR="$az_config" az extension add --name azure-devops --version "${AZURE_DEVOPS_EXTENSION_VERSION}" --yes --only-show-errors
+rm -rf "$az_config"
 chmod -R a+rX "$AZURE_EXTENSION_DIR"
-rm -rf /root/.azure
 
 install -d -m 0755 "$TOOLS" "$TOOLS/node_modules/.bin" "$PREFIX"
 install -m 0644 "$FEATURE_DIR/package.json" "$FEATURE_DIR/package-lock.json" "$PREFIX/"

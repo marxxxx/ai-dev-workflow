@@ -1,0 +1,10 @@
+{
+  "with-toolstack-root": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "root",
+    "features": {
+      "toolstack": {},
+      "azure-cli": {}
+    }
+  }
+}
