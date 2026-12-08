@@ -12,15 +12,16 @@ log() { printf 'adw dind: %s\n' "$*" >&2; }
 start_dockerd() {
   if [[ "$(id -u)" != 0 ]]; then log 'not running as root; dockerd not started'; return 1; fi
   command -v dockerd >/dev/null 2>&1 || { log 'dockerd not found'; return 1; }
-  if docker info >/dev/null 2>&1; then return 0; fi
+  # Each probe is bounded too: a hung daemon would otherwise hold `docker info` far past the 30 s.
+  local deadline=$((SECONDS + 30)) left
+  if timeout 5 docker info >/dev/null 2>&1; then return 0; fi
   if ! pgrep -x dockerd >/dev/null 2>&1; then
     # A stale pid file from a previous run of this container would stop dockerd from starting.
     rm -f /var/run/docker.pid
     setsid nohup dockerd --host="unix://$SOCK" --group=docker >>"$LOG" 2>&1 </dev/null &
   fi
-  local i
-  for ((i = 0; i < 30; i++)); do
-    docker info >/dev/null 2>&1 && return 0
+  while (( (left = deadline - SECONDS) > 0 )); do
+    timeout "$(( left < 5 ? left : 5 ))" docker info >/dev/null 2>&1 && return 0
     sleep 1
   done
   return 1
