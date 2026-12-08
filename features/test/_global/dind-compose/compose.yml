@@ -1,0 +1,13 @@
+# Compose-mode fixture of the dind-compose scenario (copied next to the generated devcontainer.json):
+# the dev service plus a sidecar, both from the local base image so nothing is pulled.
+services:
+  dev:
+    image: ai-dev-workflow-base:test
+    init: true
+    command: sleep infinity
+    volumes:
+      - ..:/workspace:cached
+  sidecar:
+    image: ai-dev-workflow-base:test
+    init: true
+    command: sleep infinity

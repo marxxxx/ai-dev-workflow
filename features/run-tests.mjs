@@ -4,7 +4,7 @@
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const COLLECTION = 'ghcr.io/marxxxx/ai-dev-workflow/';
@@ -19,20 +19,28 @@ export function localInstallsAfter(featureJson, localIds) {
   return { ...featureJson, installsAfter };
 }
 
+// Copies every Feature dir of `src` to `dest/<id>` (no node_modules), with localInstallsAfter applied. The
+// standalone scripts under test/_negative use it for a workspace's .devcontainer/; returns the ids.
+export function copyFeatures(src, dest) {
+  const skipModules = (path) => !path.split(sep).includes('node_modules');
+  const ids = readdirSync(src, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  for (const id of ids) {
+    cpSync(join(src, id), join(dest, id), { recursive: true, filter: skipModules });
+    const file = join(dest, id, 'devcontainer-feature.json');
+    if (!existsSync(file)) continue;
+    const json = localInstallsAfter(JSON.parse(readFileSync(file, 'utf8')), ids);
+    writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+  }
+  return ids;
+}
+
 function main(args) {
   const here = dirname(fileURLToPath(import.meta.url));
   const repo = dirname(here);
   const tmp = mkdtempSync(join(tmpdir(), 'adw-features-'));
   try {
-    const skipModules = (src) => !src.split('/').includes('node_modules');
-    for (const dir of ['src', 'test']) cpSync(join(here, dir), join(tmp, dir), { recursive: true, filter: skipModules });
-    const localIds = readdirSync(join(tmp, 'src'));
-    for (const id of localIds) {
-      const file = join(tmp, 'src', id, 'devcontainer-feature.json');
-      if (!existsSync(file)) continue;
-      const json = localInstallsAfter(JSON.parse(readFileSync(file, 'utf8')), localIds);
-      writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
-    }
+    copyFeatures(join(here, 'src'), join(tmp, 'src'));
+    cpSync(join(here, 'test'), join(tmp, 'test'), { recursive: true });
     const result = spawnSync('npx', ['--prefix', join(repo, 'docker/tools/build'), 'devcontainer', 'features', 'test',
       '--project-folder', tmp, ...args], { stdio: 'inherit' });
     return result.status ?? 1;
