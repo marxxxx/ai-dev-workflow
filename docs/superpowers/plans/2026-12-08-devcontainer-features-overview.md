@@ -4,6 +4,7 @@
 > executed with superpowers:subagent-driven-development (recommended) or superpowers:executing-plans.
 
 **Spec:** `docs/superpowers/specs/2026-12-07-devcontainer-features-design.md`
+**Open work and follow-ups:** `docs/superpowers/plans/2026-12-08-devcontainer-features-followups.md` (read it before starting a plan)
 
 ## Why four PRs and an integration branch
 
