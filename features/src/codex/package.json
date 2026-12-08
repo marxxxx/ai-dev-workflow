@@ -1,0 +1,9 @@
+{
+  "name": "adw-feature-codex",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@openai/codex": "0.174.0"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "adw-feature-context7",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@upstash/context7-mcp": "4.9.6"
+  }
+}

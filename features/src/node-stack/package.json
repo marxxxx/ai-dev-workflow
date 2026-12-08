@@ -1,0 +1,12 @@
+{
+  "name": "adw-feature-node-stack",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "pnpm": "12.26.0",
+    "typescript": "7.0.2",
+    "typescript-language-server": "6.1.0",
+    "yarn": "1.22.22"
+  }
+}
