@@ -13,7 +13,8 @@ import {
   writeCodexConfig,
 } from './harness-config.mjs';
 import {
-  CODEX_MARKETPLACE_NAME, installedPlugins, planPlugins, pluginCommands, pluginProblem, withOpenCodePlugin,
+  CODEX_MARKETPLACE_NAME, claudeMarketplaces, codexMarketplaceRemove, installedPlugins, planPlugins, pluginCommands,
+  pluginProblem, staleCodexMarketplace, withOpenCodePlugin,
 } from './plugins.mjs';
 import { LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks } from './runtime.mjs';
 import { workspaceMounts } from './workspace-mounts.mjs';
@@ -237,11 +238,27 @@ function loadManaged(file) {
   return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
 }
 
+// The configured marketplace sources the plan needs; a stale Codex marketplace is removed first.
+function pluginMarketplaces(harness, { home, markers, run, log }) {
+  if (harness === 'claude') return { marketplaces: claudeMarketplaces(run), changed: false };
+  if (harness !== 'codex') return { marketplaces: {}, changed: false };
+  const source = readCodexConfig(home).marketplaces?.[CODEX_MARKETPLACE_NAME]?.source;
+  if (!staleCodexMarketplace(source, markers, existsSync)) {
+    return { marketplaces: source === undefined ? {} : { [CODEX_MARKETPLACE_NAME]: source }, changed: false };
+  }
+  log(`codex: remove plugin marketplace ${CODEX_MARKETPLACE_NAME} (${source})`);
+  const argv = codexMarketplaceRemove();
+  runChecked(run, argv, argv.join(' '));
+  return { marketplaces: {}, changed: true };
+}
+
 // Reconciles the plugins of one harness; managed.plugins[harness] follows each action that succeeded.
-function reconcilePlugins(harness, { home, markers, managed, run, log }) {
+function reconcilePlugins(harness, { home, markers, managed, run, log, warnings }) {
   const before = managed.plugins[harness] ?? {};
   if (!markers.some(marker => marker.plugin) && isEmpty(before)) return false;
-  const plan = planPlugins({ harness, markers, managed: before, installed: installedPlugins(harness, run, home) });
+  const { marketplaces, changed } = pluginMarketplaces(harness, { home, markers, run, log });
+  const plan = planPlugins({ harness, markers, managed: before, installed: installedPlugins(harness, run, home), marketplaces });
+  warnings.push(...plan.warnings);
   const progress = { ...before };
   managed.plugins[harness] = progress;
   for (const action of plan.actions) {
@@ -252,18 +269,14 @@ function reconcilePlugins(harness, { home, markers, managed, run, log }) {
       const next = withOpenCodePlugin(text, action.plugin.path, action.kind !== 'uninstall', `~/.config/opencode/${path.basename(file)}`);
       if (next !== text) atomicWrite(file, next);
     } else {
-      const codexMarketplaceSource = harness === 'codex'
-        ? readCodexConfig(home).marketplaces?.[CODEX_MARKETPLACE_NAME]?.source : undefined;
-      for (const argv of pluginCommands(harness, action, { codexMarketplaceSource })) {
-        runChecked(run, argv, argv.join(' '));
-      }
+      for (const argv of pluginCommands(harness, action, { marketplaces })) runChecked(run, argv, argv.join(' '));
     }
     if (action.kind === 'uninstall') delete progress[name];
     else progress[name] = action.plugin;
   }
   if (Object.keys(plan.managed).length) managed.plugins[harness] = plan.managed;
   else delete managed.plugins[harness];
-  return plan.actions.length > 0;
+  return changed || plan.actions.length > 0;
 }
 
 function applyCodexBaseConfig(home, workspace) {
@@ -324,7 +337,7 @@ function register({ home, state, workspace, markersDir, legacy, run, commandExis
   };
   if (harnesses.includes('codex')) step('codex', 'mcp', () => applyCodexBaseConfig(home, workspace));
   for (const harness of harnesses) step(harness, 'mcp', () => reconcile(harness, { home, workspace, markers, managed, run, log, warnings }));
-  for (const harness of harnesses) step(harness, 'plugins', () => reconcilePlugins(harness, { home, markers, managed, run, log }));
+  for (const harness of harnesses) step(harness, 'plugins', () => reconcilePlugins(harness, { home, markers, managed, run, log, warnings }));
   if (!isDeepStrictEqual(managed, stored)) {
     try {
       atomicWrite(managedFile, `${JSON.stringify(deepSort(managed), null, 2)}\n`);

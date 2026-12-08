@@ -5,7 +5,7 @@ import fs, {
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import {
   NETWORK_ENV, configure, defHash, desiredServers, mcpCommands, planMcp, readMarkers, withCodexServerExtras,
 } from './configure.mjs';
@@ -31,11 +31,14 @@ const serena = {
     codex: { tool_timeout_sec: 300 },
   },
 };
+// The static Codex marketplace must exist: Codex fails while a configured local source is missing.
+const codexMarketplace = mkdtempSync(path.join(tmpdir(), 'adw-codex-marketplace-'));
+after(() => rmSync(codexMarketplace, { recursive: true, force: true }));
 const superpowers = {
   id: 'superpowers',
   plugin: {
     name: 'superpowers', path: '/opt/superpowers', revision: 'aaa',
-    claudeMarketplace: 'superpowers-dev', codexMarketplace: '/usr/local/share/adw/codex-marketplace',
+    claudeMarketplace: 'superpowers-dev', codexMarketplace,
   },
 };
 const def = desiredServers([playwright], 'claude', ctx).playwright;
@@ -113,13 +116,18 @@ function fakeHarnesses(home) {
 const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
 const fail = stderr => ({ status: 1, stdout: '', stderr });
 
-// claude plugin, as probed with Claude Code 2.1.339: marketplace add is idempotent, install of an
-// installed plugin is a no-op, uninstall of a missing one fails.
+// claude plugin, as probed with Claude Code 2.1.339: marketplace add is idempotent (and repoints a
+// name added from another directory), install of an installed plugin is a no-op, uninstall of a
+// missing one fails.
 function fakeClaudePlugin(state, argv) {
   const [, , sub, ...rest] = argv;
   if (sub === 'list') return ok(JSON.stringify([...state.installed].map(id => ({ id, scope: 'user' }))));
   if (sub === 'marketplace') {
     const [action, value] = rest;
+    if (action === 'list') {
+      return ok(JSON.stringify([...state.marketplaces].map(([name, dir]) => ({ name, source: 'directory', path: dir, installLocation: dir }))));
+    }
+    // An add of an existing name repoints it.
     if (action === 'add') { state.marketplaces.set('superpowers-dev', value); return ok(); }
     if (!state.marketplaces.has(value)) return fail(`Marketplace '${value}' not found`);
     if (action === 'remove') state.marketplaces.delete(value);
@@ -137,15 +145,23 @@ function fakeClaudePlugin(state, argv) {
 }
 
 // codex plugin, as probed with Codex 0.174.0: the installed plugins and marketplaces live in
-// config.toml; a marketplace name that exists with another source must be removed first.
+// config.toml; a marketplace name that exists with another source must be removed first; while a
+// configured local source is missing, everything but the removes fails, and a plugin whose
+// marketplace was removed stays in config.toml but no longer shows in `plugin list`.
 function fakeCodexPlugin(home, argv) {
   const [, , sub, ...rest] = argv;
   assert.equal(rest.at(-1), '--json');
   const config = readCodexConfig(home);
   config.plugins ??= {};
   config.marketplaces ??= {};
+  const missing = Object.entries(config.marketplaces).find(([, entry]) => !existsSync(entry.source));
+  const removing = sub === 'remove' || (sub === 'marketplace' && rest[0] === 'remove');
+  if (missing && !removing) {
+    return fail(`Error: failed to load configured marketplace snapshot(s):\n- \`${missing[0]}\` at ${missing[1].source}: marketplace root does not contain a supported manifest`);
+  }
   if (sub === 'list') {
-    return ok(JSON.stringify({ installed: Object.keys(config.plugins).map(pluginId => ({ pluginId })), available: [] }));
+    const listed = Object.keys(config.plugins).filter(pluginId => config.marketplaces[pluginId.split('@')[1]]);
+    return ok(JSON.stringify({ installed: listed.map(pluginId => ({ pluginId })), available: [] }));
   }
   if (sub === 'marketplace') {
     const [action, value] = rest;
@@ -154,6 +170,7 @@ function fakeCodexPlugin(home, argv) {
       if (existing && existing.source !== value) return fail("Error: marketplace 'agent-runtime' is already added from a different source; remove it before adding this source");
       config.marketplaces['agent-runtime'] = { source_type: 'local', source: value };
     } else if (action === 'remove') {
+      if (!config.marketplaces[value]) return fail(`Error: marketplace \`${value}\` is not configured or installed`);
       delete config.marketplaces[value];
     }
   } else if (sub === 'add') {
@@ -453,7 +470,7 @@ test('configure: superpowers is installed in claude and codex, and an unchanged 
   assert.deepEqual(writeCalls(fake.calls), [
     ['claude', 'plugin', 'marketplace', 'add', '/opt/superpowers'],
     ['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user'],
-    ['codex', 'plugin', 'marketplace', 'add', '/usr/local/share/adw/codex-marketplace', '--json'],
+    ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
     ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
   ]);
   assert.deepEqual(readOpenCodeConfig(home).value.plugins, ['/opt/superpowers']);
@@ -476,7 +493,7 @@ test('configure: a new superpowers revision reinstalls, a dropped Feature uninst
     ['claude', 'plugin', 'marketplace', 'update', 'superpowers-dev'],
     ['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user'],
     ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
-    ['codex', 'plugin', 'marketplace', 'add', '/usr/local/share/adw/codex-marketplace', '--json'],
+    ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
     ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
   ]);
   assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.claude.superpowers.revision, 'bbb');
@@ -512,20 +529,63 @@ test('opencode superpowers is a config entry, comments kept, written once', t =>
 });
 
 test('configure: the Codex marketplace of the old home is swapped for the static one', t => {
-  const { home, fake, options } = setup(t, { harnesses: ['codex'], markers: [superpowers] });
+  const { home, fake, logs, options } = setup(t, { harnesses: ['codex'], markers: [superpowers] });
+  // As the legacy import brings ~/.codex along: the old marketplace below /home/dev no longer exists.
   writeCodexConfig(home, {
     marketplaces: { 'agent-runtime': { source_type: 'local', source: '/home/dev/.cache/ai-dev-workflow/codex-marketplace' } },
     plugins: { 'superpowers@agent-runtime': { enabled: true } },
   });
   const r = configure(options);
   assert.deepEqual(r.failed, []);
-  assert.deepEqual(writeCalls(fake.calls), [
-    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'codex' && argv[1] === 'plugin'), [
     ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
-    ['codex', 'plugin', 'marketplace', 'add', '/usr/local/share/adw/codex-marketplace', '--json'],
+    ['codex', 'plugin', 'list', '--json'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
     ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
   ]);
-  assert.equal(readCodexConfig(home).marketplaces['agent-runtime'].source, '/usr/local/share/adw/codex-marketplace');
+  assert.match(logs.join('\n'), /remove plugin marketplace agent-runtime/);
+  assert.equal(readCodexConfig(home).marketplaces['agent-runtime'].source, codexMarketplace);
+  fake.calls.length = 0;
+  assert.equal(configure(options).changed, false);
+  assert.deepEqual(writeCalls(fake.calls), []);
+});
+
+test('configure: a dropped superpowers Feature whose static Codex marketplace is gone is still uninstalled', t => {
+  const { root, home, state, markersDir, fake, options } = setup(t, { harnesses: ['codex'], markers: [] });
+  const gone = path.join(root, 'codex-marketplace');
+  mkdirSync(gone);
+  writeMarkers(markersDir, [{ ...superpowers, plugin: { ...superpowers.plugin, codexMarketplace: gone } }]);
+  configure(options);
+  rmSync(gone, { recursive: true });
+  writeMarkers(markersDir, []);
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), [
+    ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+  ]);
+  const config = readCodexConfig(home);
+  assert.deepEqual([config.marketplaces ?? {}, config.plugins ?? {}], [{}, {}]);
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.codex, undefined);
+});
+
+test('configure: a Claude superpowers-dev marketplace of the user is never repointed or removed', t => {
+  const { state, markersDir, fake, options } = setup(t, { harnesses: ['claude'], markers: [superpowers] });
+  // The user's own clone, added and installed before adw.
+  fake.run(['claude', 'plugin', 'marketplace', 'add', '/home/me/src/superpowers']);
+  fake.run(['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user']);
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), []);
+  assert.match(r.warnings.join('\n'), /claude: plugin marketplace superpowers-dev comes from \/home\/me\/src\/superpowers.*left as is/);
+  assert.ok(!existsSync(path.join(state, 'managed.json')));
+  writeMarkers(markersDir, []);
+  configure(options);
+  assert.deepEqual(writeCalls(fake.calls), []);
+  assert.deepEqual(JSON.parse(fake.run(['claude', 'plugin', 'marketplace', 'list', '--json']).stdout).map(entry => entry.path), ['/home/me/src/superpowers']);
 });
 
 test('configure: a failing plugin command fails that harness only', t => {

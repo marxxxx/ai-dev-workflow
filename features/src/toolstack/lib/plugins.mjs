@@ -3,7 +3,7 @@
 // the plugin path goes into `plugins` of the global config instead.
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { HarnessConfigError, editOpenCodeConfig, readJsonc, readOpenCodeConfig } from './harness-config.mjs';
+import { HarnessConfigError, editOpenCodeConfig, readCodexConfig, readJsonc, readOpenCodeConfig } from './harness-config.mjs';
 
 // The name in the static Codex marketplace the superpowers Feature builds (as the old image did).
 export const CODEX_MARKETPLACE_NAME = 'agent-runtime';
@@ -32,52 +32,90 @@ export function pluginId(harness, plugin) {
   throw new Error(`unknown harness ${harness}`);
 }
 
+const marketplaceName = (harness, plugin) => (harness === 'codex' ? CODEX_MARKETPLACE_NAME : plugin.claudeMarketplace);
+const ownSource = (harness, plugin) => (harness === 'codex' ? plugin.codexMarketplace : plugin.path);
+
 // managed: what adw installed in this harness, by plugin name (the whole marker entry, so an
-// uninstall still knows the marketplace after the marker is gone). An installed plugin adw does
-// not manage yet (the old image's home) is reinstalled, so it comes from the pinned revision.
-export function planPlugins({ harness, markers, managed = {}, installed = new Set() }) {
+// uninstall still knows the marketplace after the marker is gone). marketplaces: the configured
+// source of each marketplace name (null for a non-local one).
+//
+// Claude's marketplace name is superpowers' own upstream dev name, so one with another source is
+// the user's: adw neither installs from it (`marketplace add` would repoint it) nor removes it.
+// The Codex id (agent-runtime) and the OpenCode entry (the plugin path) are adw's own: an installed
+// plugin adw does not manage (a lost managed.json) is reinstalled, so it comes from the pin.
+export function planPlugins({ harness, markers, managed = {}, installed = new Set(), marketplaces = {} }) {
   const actions = [];
   const next = {};
+  const warnings = [];
+  const source = plugin => marketplaces[marketplaceName(harness, plugin)];
+  const foreign = plugin => harness === 'claude' && source(plugin) !== undefined && source(plugin) !== plugin.path;
+  const skipped = new Set();
   for (const { plugin } of markers) {
     if (!plugin) continue;
+    if (foreign(plugin)) {
+      warnings.push(`claude: plugin marketplace ${plugin.claudeMarketplace} comes from ${source(plugin) ?? 'a remote source'}, `
+        + `not ${plugin.path}; ${pluginId(harness, plugin)} left as is`);
+      skipped.add(plugin.name);
+      continue;
+    }
     const before = managed[plugin.name];
-    if (!installed.has(pluginId(harness, plugin))) actions.push({ kind: 'install', plugin });
+    // A Claude reinstall updates the marketplace, so without one it is an install.
+    const missing = !installed.has(pluginId(harness, plugin)) || (harness === 'claude' && source(plugin) === undefined);
+    if (missing) actions.push({ kind: 'install', plugin });
     else if (!isDeepStrictEqual(before, plugin)) actions.push({ kind: 'reinstall', plugin });
     next[plugin.name] = plugin;
   }
   for (const [name, plugin] of Object.entries(managed)) {
-    if (!Object.hasOwn(next, name) && installed.has(pluginId(harness, plugin))) actions.push({ kind: 'uninstall', plugin });
+    if (Object.hasOwn(next, name) || skipped.has(name) || foreign(plugin)) continue;
+    if (installed.has(pluginId(harness, plugin))) actions.push({ kind: 'uninstall', plugin });
   }
-  return { actions, managed: next };
+  return { actions, managed: next, warnings };
 }
 
-// codexMarketplaceSource: the source config.toml has for the marketplace name. Codex refuses to
-// add a name that exists with another source (the old image's marketplace below the home).
-export function pluginCommands(harness, action, { codexMarketplaceSource } = {}) {
+// marketplaces as for planPlugins: an uninstall removes the marketplace only when it is adw's.
+export function pluginCommands(harness, action, { marketplaces = {} } = {}) {
   const { kind, plugin } = action;
   const id = pluginId(harness, plugin);
+  const ownMarketplace = marketplaces[marketplaceName(harness, plugin)] === ownSource(harness, plugin);
   if (harness === 'claude') {
     const install = ['claude', 'plugin', 'install', id, '--scope', 'user'];
     const uninstall = ['claude', 'plugin', 'uninstall', id, '--scope', 'user'];
     if (kind === 'install') return [['claude', 'plugin', 'marketplace', 'add', plugin.path], install];
     if (kind === 'reinstall') return [uninstall, ['claude', 'plugin', 'marketplace', 'update', plugin.claudeMarketplace], install];
-    return [uninstall, ['claude', 'plugin', 'marketplace', 'remove', plugin.claudeMarketplace]];
+    return [uninstall, ...(ownMarketplace ? [['claude', 'plugin', 'marketplace', 'remove', plugin.claudeMarketplace]] : [])];
   }
   if (harness === 'codex') {
     // `codex plugin add` copies the plugin into its cache; a reinstall removes that copy first.
     const remove = ['codex', 'plugin', 'remove', id, '--json'];
-    const removeMarketplace = ['codex', 'plugin', 'marketplace', 'remove', CODEX_MARKETPLACE_NAME, '--json'];
-    if (kind === 'uninstall') return [remove, removeMarketplace];
-    const stale = codexMarketplaceSource !== undefined && codexMarketplaceSource !== plugin.codexMarketplace;
+    if (kind === 'uninstall') return [remove, ...(ownMarketplace ? [codexMarketplaceRemove()] : [])];
     return [
       ...(kind === 'reinstall' ? [remove] : []),
-      ...(stale ? [removeMarketplace] : []),
       ['codex', 'plugin', 'marketplace', 'add', plugin.codexMarketplace, '--json'],
       ['codex', 'plugin', 'add', id, '--json'],
     ];
   }
   if (harness === 'opencode') return [];
   throw new Error(`unknown harness ${harness}`);
+}
+
+export const codexMarketplaceRemove = () => ['codex', 'plugin', 'marketplace', 'remove', CODEX_MARKETPLACE_NAME, '--json'];
+
+// Codex fails every `plugin` command while a configured local marketplace source is missing (the old
+// image's one below /home/dev, or the static one of a dropped superpowers Feature), and refuses to add
+// the name with another source. Such an agent-runtime entry is removed before anything else.
+export function staleCodexMarketplace(source, markers, exists) {
+  if (typeof source !== 'string') return false;
+  if (!exists(source)) return true;
+  const desired = markers.find(marker => marker.plugin)?.plugin;
+  return Boolean(desired) && source !== desired.codexMarketplace;
+}
+
+// name -> path of the configured Claude marketplaces (null for a non-directory source).
+export function claudeMarketplaces(run) {
+  const entries = list(run, 'claude', ['marketplace', 'list']);
+  return Object.fromEntries((Array.isArray(entries) ? entries : [])
+    .filter(entry => typeof entry?.name === 'string')
+    .map(entry => [entry.name, typeof entry.path === 'string' ? entry.path : null]));
 }
 
 // Adds (or removes) the plugin path in `plugins`; comments and formatting stay. The same text comes
@@ -96,14 +134,13 @@ function openCodePlugins(value, label) {
   return plugins;
 }
 
-function list(run, harness) {
-  const argv = [harness, 'plugin', 'list', '--json'];
+function list(run, harness, sub = ['list']) {
+  const argv = [harness, 'plugin', ...sub, '--json'];
+  const label = argv.slice(0, -1).join(' ');
   const result = run(argv);
-  if (result.status !== 0) {
-    throw new Error(`${harness} plugin list failed: ${(result.stderr || result.stdout || '').trim() || `exit ${result.status}`}`);
-  }
+  if (result.status !== 0) throw new Error(`${label} failed: ${(result.stderr || result.stdout || '').trim() || `exit ${result.status}`}`);
   try { return JSON.parse(result.stdout); }
-  catch (error) { throw new Error(`${harness} plugin list printed no JSON (${error.message})`); }
+  catch (error) { throw new Error(`${label} printed no JSON (${error.message})`); }
 }
 
 export function installedPlugins(harness, run, home) {
@@ -112,8 +149,12 @@ export function installedPlugins(harness, run, home) {
     return new Set(Array.isArray(plugins) ? plugins.map(plugin => plugin?.id).filter(Boolean) : []);
   }
   if (harness === 'codex') {
+    // config.toml keeps a plugin whose marketplace is gone; `plugin list` no longer shows it.
     const { installed } = list(run, harness) ?? {};
-    return new Set(Array.isArray(installed) ? installed.map(plugin => plugin?.pluginId).filter(Boolean) : []);
+    return new Set([
+      ...(Array.isArray(installed) ? installed.map(plugin => plugin?.pluginId).filter(Boolean) : []),
+      ...Object.keys(readCodexConfig(home).plugins ?? {}),
+    ]);
   }
   if (harness === 'opencode') {
     const { file, value } = readOpenCodeConfig(home);
