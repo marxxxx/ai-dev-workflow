@@ -155,7 +155,9 @@ tests one at a time per Docker host; they share containers and state volumes.
 
 `.github/workflows/features.yml` tests every pull request. On a push to `main` (for now also the
 integration branch `feat/143-devcontainer-features`) it scans the base image and `features/src`, then
-publishes the base image and every Feature version that is not on GHCR yet, and attests them.
+publishes the base image and every Feature version that is not on GHCR yet. It then attests each pinned
+Feature version and the base image that has no attestation yet, so a failed attest job is made up on the
+next push.
 
 GHCR creates new packages private. After the first publish make each package
 `ai-dev-workflow/<id>` and `ai-dev-workflow/base` public (GitHub, Packages, Package settings, Change

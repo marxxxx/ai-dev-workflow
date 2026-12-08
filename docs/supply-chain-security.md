@@ -29,7 +29,7 @@ To be walked through any of it, ask your agent: the project skill `supply-chain-
 | Every PR and push to `main` | CI: tests, workflow lint, image build, runtime checks, **scan** | Red/green checks; Trivy results in *Security → Code scanning* |
 | Push to `main`, scan green | Push of the changed variants, then **attest** | New dated + `latest` tags; attestations under *Actions → Attestations* |
 | Nightly, 04:23 UTC | **Image scan** of the published `*latest` images, plus `inventory.mjs outdated` | Updated code-scanning alerts; on a fixable finding or new advisory: one PR from `security/core-refresh` (by the `adw-security` App), or the issue *Unresolved image vulnerabilities* when the refresh changes nothing |
-| Push to `main` (and the integration branch), scans green | `features.yml` publishes the base image and each Feature version not yet on GHCR (`ghcr.io/marxxxx/ai-dev-workflow/<id>`, `.../base`), then **attests** the base digest and every newly published Feature version | Packages on GHCR (made public once, by hand); attestations under *Actions → Attestations* |
+| Push to `main` (and the integration branch), scans green | `features.yml` publishes the base image and each Feature version not yet on GHCR (`ghcr.io/marxxxx/ai-dev-workflow/<id>`, `.../base`), then **attests** the base digest and every pinned Feature version that has no attestation yet | Packages on GHCR (made public once, by hand); attestations under *Actions → Attestations* |
 | Weekly | Dependabot | One grouped PR with new Actions SHAs |
 
 The nightly job doesn't open a second refresh PR while one is open.

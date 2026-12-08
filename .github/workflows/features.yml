@@ -88,6 +88,7 @@ jobs:
   scan-features:
     name: Scan the Features
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,6 +124,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      attestations: read # which published digests are attested already
     concurrency:
       group: features-publish-${{ github.ref }}
     outputs:
@@ -177,16 +179,7 @@ jobs:
       - name: Scan the Features for fixable CRITICAL/HIGH vulnerabilities and secrets
         run: node docker/scan.mjs --fs features/src
       - name: Push the base image to GHCR
-        run: node docker/build.mjs push-base --repository "$GHCR_NAMESPACE/base" --tag "$IMAGE_TAG" --digests-file "$RUNNER_TEMP/base-pushed.json"
-      - name: Record the published Feature tags
-        run: |
-          node --input-type=module -e '
-            import { readFileSync, writeFileSync } from "node:fs";
-            import { listTags } from "./docker/tools/ghcr.mjs";
-            const { registry, features } = JSON.parse(readFileSync("agent-src/config/features.json", "utf8"));
-            const before = {};
-            for (const id of Object.keys(features)) before[id] = await listTags(fetch, `${registry}/${id}`);
-            writeFileSync(process.env.RUNNER_TEMP + "/tags-before.json", JSON.stringify(before));'
+        run: node docker/build.mjs push-base --repository "$GHCR_NAMESPACE/base" --tag "$IMAGE_TAG"
       - name: Publish the Features
         uses: devcontainers/action@bef2cf2d1a019b00b45e184f83035e01bd1972f3 # v1.4.4
         with:
@@ -195,26 +188,20 @@ jobs:
           generate-docs: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # What to attest: the base digest pushed above and every Feature version that was not on GHCR before.
+      # What to attest: every pinned Feature version, base:latest and the pinned base digest that GitHub holds no
+      # attestation for yet, so a run whose attest job failed or that published nothing new still signs what is left.
+      # The lookups authenticate, because GHCR creates new packages private.
       - name: Collect the digests to attest
         id: published
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node --input-type=module -e '
-            import { readFileSync, appendFileSync } from "node:fs";
-            import { manifestDigest } from "./docker/tools/ghcr.mjs";
-            const { registry, features } = JSON.parse(readFileSync("agent-src/config/features.json", "utf8"));
-            const before = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/tags-before.json", "utf8"));
-            const items = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/base-pushed.json", "utf8"))
-              .map(({ repository, digest }) => ({ subject: repository, digest, sbom: true }));
-            for (const [id, version] of Object.entries(features)) {
-              if (before[id].includes(version)) continue;
-              const digest = await manifestDigest(fetch, `${registry}/${id}`, version);
-              if (!digest) throw new Error(`${registry}/${id}:${version} was not published`);
-              items.push({ subject: `${registry}/${id}`, digest, sbom: false });
-            }
-            appendFileSync(process.env.GITHUB_OUTPUT, `attestations=${JSON.stringify(items)}\n`);'
+          plan="$(node docker/tools/ghcr.mjs attest-plan --base-repository "$GHCR_NAMESPACE/base")"
+          echo "$plan"
+          echo "attestations=$plan" >> "$GITHUB_OUTPUT"
 
-  # Signed SLSA provenance for every digest published above, and a CycloneDX SBOM for the base image. Verify with
+  # Signed SLSA provenance for every digest listed above, and a CycloneDX SBOM for the base image. Verify with
   # gh attestation verify oci://ghcr.io/marxxxx/ai-dev-workflow/<id>:<version> -R <this repository>
   attest:
     name: Attest ${{ matrix.item.subject }}
@@ -250,6 +237,7 @@ jobs:
         if: matrix.item.sbom
         run: trivy image --config '' --no-progress --format cyclonedx --output "$RUNNER_TEMP/sbom.cdx.json" "$SUBJECT@$DIGEST"
       - name: Attest build provenance
+        if: matrix.item.provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.SUBJECT }}
