@@ -82,6 +82,7 @@ jobs:
         run: |
           bash features/test/_negative/no-node.sh
           bash features/test/_negative/dropped-feature.sh
+          bash features/test/_negative/added-feature.sh
           bash features/test/_negative/proxy-env.sh
 
   # The Features are scanned before anything is merged or published (the publish job scans again before its push).

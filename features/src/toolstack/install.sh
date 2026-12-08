@@ -28,8 +28,9 @@ REMOTE_GROUP="$(id -gn "$REMOTE_USER")"
 # Shared layout: the contract of every other Feature and of adw-configure.
 install -d -m 0755 "$ADW" "$ADW/bin" "$ADW/lib" "$ADW/features.d" "$ADW/startup.d" "$ADW/harness" "$ADW/pins"
 printf '%s\n' "$REMOTE_USER" > "$ADW/remote-user"
-: > "$ADW/owned-mounts"
-chmod 0644 "$ADW/remote-user" "$ADW/owned-mounts"
+# Other Features append to these lists, possibly before this one installs: create them, never truncate.
+touch "$ADW/owned-mounts" "$ADW/state-dirs"
+chmod 0644 "$ADW/remote-user" "$ADW/owned-mounts" "$ADW/state-dirs"
 
 install -m 0755 "$FEATURE_DIR/entrypoint.sh" "$ADW/entrypoint.sh"
 install -m 0755 "$FEATURE_DIR/bin/adw-configure" "$ADW/bin/adw-configure"
@@ -52,7 +53,8 @@ ln -sf ../../toolstack/node_modules/.bin/ccusage "$TOOLS/node_modules/.bin/ccusa
 ln -sfn "$TOOLS/toolstack/node_modules" "$ADW/node_modules"
 chmod -R a+rX "$TOOLS" "$ADW"
 
-# State volume layout, owned by the remote user, reached through links from the home directory.
+# State volume layout, owned by the remote user, reached through links from the home directory. Docker copies it
+# into an empty volume only; state-dirs lets the entrypoint create what an existing volume lacks.
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/.config" "$STATE/home/.local" "$STATE/home/.local/share"
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME"
@@ -63,6 +65,7 @@ for rel in "${paths[@]}"; do
   rm -rf "${REMOTE_HOME:?}/$rel"
   ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
   chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
+  grep -qxF "home/$rel" "$ADW/state-dirs" || echo "home/$rel" >> "$ADW/state-dirs"
 done
 rm -f "$REMOTE_HOME/.claude.json"
 ln -s "$STATE/home/.claude.json" "$REMOTE_HOME/.claude.json"

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Root entrypoint of the toolstack Feature. Keeps the state volume, the mounts the Features
-# registered in owned-mounts and the volumes nested in the workspace owned by the remote user,
-# then runs the given command. Never fatal: a failed repair only warns.
+# Root entrypoint of the toolstack Feature. Creates the state directories the Features registered
+# in state-dirs that the state volume lacks (Docker copies the image's layout only into an empty
+# volume, so a Feature added later would find none), keeps the state volume, the mounts the
+# Features registered in owned-mounts and the volumes nested in the workspace owned by the remote
+# user, then runs the given command. Never fatal: a failed repair only warns.
 set -u
 
 ADW=/usr/local/share/adw
@@ -34,6 +36,31 @@ repair() {
   own_tree "$1" || warn "could not adjust ownership of $1"
 }
 
+# Creates each missing directory of a state-dirs entry (a path relative to the state root) for the
+# remote user. Never follows a link: an entry that meets one is skipped.
+ensure_state_dirs() {
+  local rel dir part parts
+  [[ -r "$ADW/state-dirs" && -d "$STATE" && ! -L "$STATE" ]] || return 0
+  while IFS= read -r rel || [[ -n "$rel" ]]; do
+    [[ -n "$rel" ]] || continue
+    case "/$rel/" in
+      //*|*/../*|*/./*) warn "state-dirs: ignored $rel (not a plain relative path)"; continue ;;
+    esac
+    dir="$STATE"
+    IFS=/ read -r -a parts <<<"$rel"
+    for part in "${parts[@]}"; do
+      [[ -n "$part" ]] || continue
+      dir="$dir/$part"
+      if [[ -L "$dir" ]]; then warn "$dir is a link; $STATE/$rel not created"; break; fi
+      [[ -d "$dir" ]] && continue
+      if ! mkdir -m 0755 -- "$dir" || ! chown "$OWNER_UID:$OWNER_GID" -- "$dir"; then
+        warn "could not create $dir"
+        break
+      fi
+    done
+  done < "$ADW/state-dirs"
+}
+
 repair_all() {
   local user path mount
   user="$(cat "$ADW/remote-user" 2>/dev/null)" || { warn 'no remote-user file; ownership not repaired'; return 0; }
@@ -41,6 +68,7 @@ repair_all() {
     { warn "unknown user $user; ownership not repaired"; return 0; }
   [[ "$(id -u)" == 0 ]] || { warn 'not running as root; ownership not repaired'; return 0; }
 
+  ensure_state_dirs
   repair "$STATE"
   if [[ -r "$ADW/owned-mounts" ]]; then
     while IFS= read -r path || [[ -n "$path" ]]; do

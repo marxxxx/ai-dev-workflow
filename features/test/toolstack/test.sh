@@ -11,6 +11,7 @@ check ".claude.json is a symlink into state" bash -c '[ "$(readlink ~/.claude.js
 check "ccusage runs" ccusage --version
 check "features.d exists" test -d /usr/local/share/adw/features.d
 check "owned-mounts is a readable list of absolute paths" bash -c '[ -r /usr/local/share/adw/owned-mounts ] && ! grep -qvE "^/" /usr/local/share/adw/owned-mounts'
+check "state-dirs lists every home link of the toolstack, relative to the state root" bash -c 'for rel in .claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea; do grep -qxF "home/$rel" /usr/local/share/adw/state-dirs || exit 1; done'
 check "state is a volume" bash -c 'grep -q " /var/lib/adw/state " /proc/self/mountinfo'
 
 reportResults

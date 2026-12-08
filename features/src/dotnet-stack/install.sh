@@ -50,13 +50,17 @@ NUGET_PACKAGES=/tmp/nuget-packages dotnet tool install dotnet-ef --version "${DO
 rm -rf /tmp/nuget-packages
 chmod -R a+rX /opt/dotnet-tools
 
-# The development certificate and its trust live in the state volume (the fixed SSL_CERT_DIR names it).
+# The development certificate and its trust live in the state volume (the fixed SSL_CERT_DIR names it). A state
+# volume that exists from before this Feature lacks the directories: the toolstack entrypoint creates every entry
+# of state-dirs.
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home" "$REMOTE_HOME"
 for rel in .aspnet .pki; do
   install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
   rm -rf "${REMOTE_HOME:?}/$rel"
   ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
   chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
+  touch "$ADW/state-dirs"
+  grep -qxF "home/$rel" "$ADW/state-dirs" || echo "home/$rel" >> "$ADW/state-dirs"
 done
 
 install -m 0755 "$FEATURE_DIR/trust-dev-cert.sh" "$ADW/startup.d/10-trust-dev-cert"
