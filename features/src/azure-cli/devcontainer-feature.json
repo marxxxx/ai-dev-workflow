@@ -1,0 +1,11 @@
+{
+  "id": "azure-cli",
+  "version": "1.0.0",
+  "name": "ADW Azure CLI",
+  "description": "The pinned Azure CLI with the azure-devops extension and the Azure DevOps MCP server (mcp-server-azuredevops), for ticketing.backend azure-devops.",
+  "containerEnv": {
+    "AZURE_EXTENSION_DIR": "/opt/azure-cli/extensions",
+    "AZURE_CORE_COLLECT_TELEMETRY": "false"
+  },
+  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+}

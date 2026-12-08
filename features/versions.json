@@ -1,4 +1,8 @@
 {
+  "azure-cli": {
+    "version": "1.0.0",
+    "hash": "sha256:3cd497f06b8a024ac1be8c5a13307acc826de91b48d8e1570442f411fc97d006"
+  },
   "claude-code": {
     "version": "1.0.1",
     "hash": "sha256:42b1264159ff99044c4acae8dae2fcd864a0775c02aaddc3985a9e43a52aa636"
@@ -10,6 +14,10 @@
   "context7": {
     "version": "1.0.1",
     "hash": "sha256:9638344a6f580758dc30d5167fb8f273725bbcbad0a593be107b4ae6bec004b9"
+  },
+  "github-cli": {
+    "version": "1.0.0",
+    "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
   "opencode": {
     "version": "1.0.1",
@@ -26,6 +34,10 @@
   "superpowers": {
     "version": "1.0.1",
     "hash": "sha256:7a0f4397de3685cddc4cdbc2e1a438a28c0f88fc3d68f3704f6edd6e9dca43d7"
+  },
+  "tea": {
+    "version": "1.0.0",
+    "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
   },
   "toolstack": {
     "version": "1.0.4",
