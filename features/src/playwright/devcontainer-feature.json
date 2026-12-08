@@ -1,8 +1,8 @@
 {
   "id": "playwright",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "ADW Playwright MCP",
   "description": "The Playwright MCP server and the Chromium revision of its pinned Playwright. adw-configure registers it with every installed harness.",
   "containerEnv": { "PLAYWRIGHT_BROWSERS_PATH": "/opt/ms-playwright" },
-  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+  "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
 }

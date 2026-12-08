@@ -1,6 +1,6 @@
 {
   "id": "claude-code",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "ADW Claude Code",
   "description": "The Claude Code CLI at the version pinned by the ADW Feature collection, root-owned, with its updater switched off.",
   "options": {
@@ -11,5 +11,5 @@
     }
   },
   "containerEnv": { "DISABLE_UPDATES": "1" },
-  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+  "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
 }

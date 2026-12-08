@@ -1,6 +1,6 @@
 {
   "id": "opencode",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "ADW OpenCode",
   "description": "The OpenCode CLI at the version pinned by the ADW Feature collection, root-owned, with its updater switched off.",
   "options": {
@@ -11,5 +11,5 @@
     }
   },
   "containerEnv": { "OPENCODE_DISABLE_AUTOUPDATE": "1" },
-  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+  "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
 }

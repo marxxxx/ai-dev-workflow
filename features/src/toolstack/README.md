@@ -16,4 +16,6 @@ rebuilds. The home directory links into it (`~/.claude`, `~/.claude.json`, `~/.c
 
 The root entrypoint keeps the state tree, every path in `owned-mounts` and every volume nested in
 `/workspace` (override with `ADW_WORKSPACE`) owned by the remote user, then runs its arguments.
-It needs a Debian or Ubuntu base image with Node 24 or newer.
+It needs a Debian or Ubuntu base image with Node 24 or newer. On a base without Node, add
+`ghcr.io/devcontainers/features/node` with `"version": "24"`: every Feature of the collection that needs Node
+installs after it.

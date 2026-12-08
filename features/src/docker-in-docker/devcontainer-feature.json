@@ -1,6 +1,6 @@
 {
   "id": "docker-in-docker",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "name": "ADW Docker-in-Docker",
   "description": "A pinned Docker daemon inside the dev container (docker-ce, buildx, compose), started by the container entrypoint. Runs the container privileged: root-equivalent on the host.",
   "privileged": true,
@@ -11,5 +11,5 @@
     { "source": "adw-dind-${devcontainerId}", "target": "/var/lib/docker", "type": "volume" }
   ],
   "entrypoint": "/usr/local/share/adw/dind-entrypoint.sh",
-  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+  "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
 }
