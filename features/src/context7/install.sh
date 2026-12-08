@@ -23,7 +23,7 @@ npm cache clean --force >/dev/null 2>&1 || true
 ln -sfn "$PREFIX/node_modules/.bin/context7-mcp" "$TOOLS/node_modules/.bin/context7-mcp"
 
 node -e '
-const marker = { id: "context7", mcp: { name: "context7", command: "context7-mcp", args: [], envVars: ["CONTEXT7_API_KEY"] } };
+const marker = { id: "context7", mcp: { name: "context7", command: "/opt/agent-tools/node_modules/.bin/context7-mcp", args: [], envVars: ["CONTEXT7_API_KEY"] } };
 require("node:fs").writeFileSync(process.argv[1], `${JSON.stringify(marker)}\n`);
 ' "$ADW/features.d/context7.json"
 chmod -R a+rX "$TOOLS" "$ADW/features.d"

@@ -38,7 +38,7 @@ rm -rf /var/lib/apt/lists/*
 # Playwright MCP writes only below the workspace and its output dir: /tmp keeps screenshots out of the repo.
 node -e '
 const marker = { id: "playwright", mcp: {
-  name: "playwright", command: "playwright-mcp",
+  name: "playwright", command: "/opt/agent-tools/node_modules/.bin/playwright-mcp",
   args: ["--headless", "--browser", "chromium", "--isolated", "--output-dir", "/tmp"],
   env: { PLAYWRIGHT_BROWSERS_PATH: "/opt/ms-playwright" },
 } };
