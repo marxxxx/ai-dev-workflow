@@ -4,6 +4,9 @@
   "base": null,
   "devcontainerCli": "0.92.0",
   "features": {
+    "claude-code": "1.0.0",
+    "codex": "1.0.0",
+    "opencode": "1.0.0",
     "toolstack": "1.0.4"
   }
 }

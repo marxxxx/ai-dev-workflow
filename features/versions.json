@@ -1,4 +1,16 @@
 {
+  "claude-code": {
+    "version": "1.0.0",
+    "hash": "sha256:5b728433e3ae0257444164eac0f9f356f0c4341f391510a15e3a9a917d5c9b7f"
+  },
+  "codex": {
+    "version": "1.0.0",
+    "hash": "sha256:bd447cc856203ca498d3cef7bad0db64be9f71afc38425622e56e890b10911fd"
+  },
+  "opencode": {
+    "version": "1.0.0",
+    "hash": "sha256:d90a6693ab2c0154d65ef1b63a8a2e03ac40f3d089e11829dffcd3e29c2d88eb"
+  },
   "toolstack": {
     "version": "1.0.4",
     "hash": "sha256:7c3063a534f330137097ce7919ece3bf1614440c190bed82ffc17253d17612a4"
