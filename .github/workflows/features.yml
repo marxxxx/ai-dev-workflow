@@ -84,9 +84,37 @@ jobs:
           bash features/test/_negative/dropped-feature.sh
           bash features/test/_negative/proxy-env.sh
 
+  # The Features are scanned before anything is merged or published (the publish job scans again before its push).
+  scan-features:
+    name: Scan the Features
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0 # Trivy; same version in ci.yml, features.yml and image-scan.yml
+          cache: true
+      - name: Cache the Trivy vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: Scan the Features for fixable CRITICAL/HIGH vulnerabilities and secrets
+        run: node docker/scan.mjs --fs features/src
+
   publish:
     name: Publish to GHCR
-    needs: test
+    needs: [test, scan-features]
     if: >-
       github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/143-devcontainer-features')
@@ -95,8 +123,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
     concurrency:
       group: features-publish-${{ github.ref }}
     outputs:
@@ -148,6 +174,8 @@ jobs:
       # A fixable CRITICAL/HIGH finding fails the job before anything is pushed.
       - name: Scan the base image for fixable CRITICAL/HIGH vulnerabilities
         run: node docker/scan.mjs --image "ai-dev-workflow-base:$IMAGE_TAG"
+      - name: Scan the Features for fixable CRITICAL/HIGH vulnerabilities and secrets
+        run: node docker/scan.mjs --fs features/src
       - name: Push the base image to GHCR
         run: node docker/build.mjs push-base --repository "$GHCR_NAMESPACE/base" --tag "$IMAGE_TAG" --digests-file "$RUNNER_TEMP/base-pushed.json"
       - name: Record the published Feature tags

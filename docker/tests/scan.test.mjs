@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FINDINGS, IGNOREFILE, scanImages, scanOutcome, scanPlan, withCategory } from '../scan.mjs';
+import { FINDINGS, IGNOREFILE, fsScanArgs, scanImages, scanOutcome, scanPlan, withCategory } from '../scan.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 const valueOf = (args, flag) => args[args.indexOf(flag) + 1];
@@ -25,6 +25,19 @@ test('scanImages with --image scans exactly that ref', () => {
   assert.deepEqual(scanImages({ image: 'ai-dev-workflow-base:test' }), [{ stack: 'base', ref: 'ai-dev-workflow-base:test' }]);
   assert.deepEqual(scanImages({ image: 'ghcr.io/o/r/base@sha256:' + 'a'.repeat(64), tag: 'ignored' }).map(image => image.ref), ['ghcr.io/o/r/base@sha256:' + 'a'.repeat(64)]);
   assert.throws(() => scanImages({ image: '--severity=LOW' }), /image/);
+});
+
+test('fsScanArgs gates a source tree on fixable CRITICAL/HIGH vulnerabilities and secrets with the same accept list', () => {
+  const args = fsScanArgs('features/src');
+  assert.equal(args[0], 'fs');
+  assert.equal(args.at(-1), 'features/src');
+  assert.equal(valueOf(args, '--scanners'), 'vuln,secret');
+  assert.equal(valueOf(args, '--severity'), 'CRITICAL,HIGH');
+  assert.ok(args.includes('--ignore-unfixed'));
+  assert.equal(valueOf(args, '--ignorefile'), IGNOREFILE);
+  assert.equal(valueOf(args, '--exit-code'), String(FINDINGS));
+  assert.equal(valueOf(args, '--config'), '');
+  assert.throws(() => fsScanArgs('--bad'), /path/);
 });
 
 test('the gate fails only on fixable CRITICAL and HIGH vulnerabilities outside the accept list', () => {
