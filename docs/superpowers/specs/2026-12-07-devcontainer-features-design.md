@@ -120,7 +120,7 @@ may be named `base`.
 | `github-cli`, `tea` | gh; tea binary with sha256 check |
 | `azure-cli` | az + `azure-devops` extension + `@azure-devops/mcp` |
 | `docker-in-docker` | pinned docker-ce, containerd, CLI, buildx, compose plugin; `privileged`; data volume; Testcontainers env |
-| `node-stack`, `dotnet-stack` | today's `stack-node` / `stack-dotnet` (pinned dotnet-install, dotnet-ef, dev-cert startup hook) |
+| `node-stack`, `dotnet-stack` | today's `stack-node` / `stack-dotnet` (pinned dotnet-install, dotnet-ef, dev-cert startup hook); `dotnet-stack` also carries the build-output isolation (see Persistence) |
 
 Rules:
 
@@ -183,6 +183,16 @@ Rules:
   `npm install` (Windows, macOS) leaves platform binaries the container cannot run; bind I/O is slow
   there too. A fresh named volume is root-owned, so the `toolstack` entrypoint (root) chowns nested
   volume mounts under the workspace to the remote user, as `workspace-mounts.mjs` does today.
+- .NET build output stays out of the bind mount, as today. Without it, `obj/project.assets.json`
+  holds absolute paths (`/workspace/…` vs `C:\…`), so host and container restores break each other.
+  Today the image `ENV` sets `ArtifactsPath` and `NUGET_PACKAGES`; a Feature has no image `ENV`, so
+  `dotnet-stack` sets both in its `containerEnv`. That value is static (no `_REMOTE_USER_HOME`), and
+  `/home/dev` is no volume any more, so both point at a fixed path on a `dotnet-stack` mount,
+  `adw-dotnet-${devcontainerId}` → `/var/cache/adw/dotnet` (`artifacts/`, `nuget/packages/`).
+  `install.sh` creates the layout owned by the remote user, so the fresh volume takes that owner;
+  restores and incremental builds survive "Rebuild Container". The build-time assertion of today's
+  `verify-artifacts.mjs` (a build leaves no in-tree `bin`/`obj`) becomes a `dotnet-stack` scenario
+  test.
 
 ### Certificates and proxy
 
