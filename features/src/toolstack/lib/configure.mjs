@@ -229,12 +229,16 @@ function reconcile(harness, { home, workspace, markers, managed, run, log, warni
   return plan.actions.length > 0 || extras;
 }
 
+// Deleting managed.json makes adw forget what it registered: planMcp then leaves those servers as the user's.
+const MANAGED_RECOVERY = 'fix it or delete it. Without it adw takes the MCP servers it registered before for yours and '
+  + 'no longer updates or removes them; remove them from the harness to have adw register them again';
+
 function loadManaged(file) {
   if (!existsSync(file)) return { version: 1, mcp: {}, plugins: {} };
   let value;
   try { value = JSON.parse(readFileSync(file, 'utf8')); }
-  catch (error) { throw new Error(`${file} is not valid JSON (${error.message}); nothing was registered`); }
-  if (!isObject(value)) throw new Error(`${file} must hold an object; nothing was registered`);
+  catch (error) { throw new Error(`${file} is not valid JSON (${error.message}); nothing was registered: ${MANAGED_RECOVERY}`); }
+  if (!isObject(value)) throw new Error(`${file} must hold an object; nothing was registered: ${MANAGED_RECOVERY}`);
   return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
 }
 

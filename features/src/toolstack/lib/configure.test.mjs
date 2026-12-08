@@ -458,6 +458,9 @@ test('configure: an invalid managed.json changes nothing and names the file, the
   assert.deepEqual(fake.calls, []);
   assert.deepEqual(hooks, [path.join(startupDir, '10-hook')]);
   assert.match(r.failed.join('\n'), /managed\.json/);
+  // The way out: fix the file, or delete it and take over the servers adw registered before.
+  assert.match(r.failed.join('\n'), /fix it or delete it/);
+  assert.match(r.failed.join('\n'), /no longer updates or removes/);
   assert.equal(readFileSync(path.join(state, 'managed.json'), 'utf8'), '{ broken');
 });
 
