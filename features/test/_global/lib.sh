@@ -13,12 +13,13 @@ configure_clean() {
   ! grep -q 'adw-configure: failed:' <<<"$out"
 }
 
-# `claude mcp list` names every given server (its lines start with "<name>: ").
+# `claude mcp list` names every given server and could start it: it checks each server's health, and a line reads
+# "<name>: <command> - ✔ Connected" for a server that started (Claude Code's own wording).
 claude_lists() {
   local out name
   out="$(claude mcp list 2>&1)" || { printf '%s\n' "$out"; return 1; }
   for name in "$@"; do
-    grep -q "^${name}: " <<<"$out" || { printf 'claude mcp list lacks %s:\n%s\n' "$name" "$out"; return 1; }
+    grep -q "^${name}: .* - ✔ Connected\$" <<<"$out" || { printf 'claude mcp list lacks a connected %s:\n%s\n' "$name" "$out"; return 1; }
   done
 }
 
