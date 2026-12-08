@@ -74,8 +74,13 @@ Manual release checks (spec "Test coverage → Manual, before release"):
 - [ ] Migrate copies of both real consumer projects (`--dry-run` first). Confirm logins, database and
   `node_modules` volumes, sidecar reachability, ports, the dotnet build and its `/workspace` launch
   profile, and the company CA at build and run time.
+- [ ] .NET build output (dotnet project copy): `./adw.sh dotnet build` leaves no `bin/` or `obj/` in
+  the checkout, and `printenv ArtifactsPath NUGET_PACKAGES` shows `/var/cache/adw/dotnet/artifacts` and
+  `/var/cache/adw/dotnet/nuget/packages`. A host restore (Windows/macOS) and a container restore then
+  run one after the other without breaking each other. After "Rebuild Container"
+  (`./adw.sh rebuild`), the next `dotnet build` is incremental (restored packages are still there).
 - [ ] In VS Code (Dev Containers: Reopen in Container): the Claude extension sees the MCP servers; a
-  login survives "Rebuild Container"; with `autoUpdate: true` an update does too.
+  login survives "Rebuild Container".
 - [ ] Harbor run on the Feature-built test images (`e2e-run` skill): no regression against the last run.
 - [ ] `adw e2e` on a migrated fixture project.
 
@@ -91,29 +96,27 @@ Manual release checks (spec "Test coverage → Manual, before release"):
 
 Each is repeated in the task that implements it. Confirm or veto them when you review the plans.
 
-1. **`autoUpdate` without `containerEnv`.** Feature `containerEnv` is static JSON and cannot depend
-   on an option. So each harness Feature installs a small shim at
-   `/opt/agent-tools/node_modules/.bin/<cli>`. It sets the updater switches (`DISABLE_UPDATES=1` /
-   `OPENCODE_DISABLE_AUTOUPDATE=1` when off) or `NPM_CONFIG_PREFIX=/var/lib/adw/state/npm-global` (when
-   on), then runs the real CLI. Side effect: only processes started by that harness see the state
-   prefix. A plain `npm install -g` by the user stays where it was.
-2. **No certificate install at container start.** The spec's "Certificates and proxy" section bakes
+1. **No certificate install at container start.** The spec's "Certificates and proxy" section bakes
    the CA into the image and needs no certificate mount, so the `toolstack` entrypoint does not
    install CAs. (The spec's Feature table still lists "CA install".)
-3. **`check-host-artifacts` and `startup.d` run in `adw-configure`** (`postStartCommand`, as the remote
+2. **`check-host-artifacts` and `startup.d` run in `adw-configure`** (`postStartCommand`, as the remote
    user), not in the root entrypoint. Their output then shows in `devcontainer up` and the IDE log,
    and the hooks (dev-cert trust, Docker proxy config, Serena home) are per-user work anyway. The root
    entrypoint keeps the ownership fixes.
-4. **The launcher logic lives in a generated `.adw/launch.mjs`.** `adw.sh` and `adw.ps1` are
+3. **The launcher logic lives in a generated `.adw/launch.mjs`.** `adw.sh` and `adw.ps1` are
    generated two-line wrappers around it. The devcontainer CLI needs Node on the host anyway, and one
    implementation replaces the duplicated sh/PowerShell `.env` parsing and certificate copying.
-5. **`adw e2e` talks to running dev containers with `docker exec`** (containers started by
+4. **`adw e2e` talks to running dev containers with `docker exec`** (containers started by
    `devcontainer up`), not `devcontainer exec`. That keeps `callLlm`'s argv builders and the
    session's exec helpers unchanged. The generated config sets everything through `containerEnv`,
    which `docker exec` sees too.
-6. **Logins move through a read-only mount, not a host-side copy.** A migrated `devcontainer.json`
+5. **Logins move through a read-only mount, not a host-side copy.** A migrated `devcontainer.json`
    mounts the old `<slug>-ai_agent-home` volume read-only at `/var/lib/adw/legacy-home`. On its first
    start `adw-configure` copies the harness homes from there into the state volume. Copying from the
    host would need the CLI's internal `devcontainerId` before the container exists.
-7. **.NET caches live in the state volume** (`NUGET_PACKAGES`, `ArtifactsPath`, the dev-cert dirs),
-   so the `dotnet-stack` Feature needs no remote-user home path in its static `containerEnv`.
+6. **The ASP.NET dev-certificate dirs (`~/.aspnet`, `~/.pki`) are symlinks into the state volume**, so
+   `SSL_CERT_DIR` in the `dotnet-stack` Feature's static `containerEnv` can name a fixed path
+   (`/var/lib/adw/state/home/.aspnet/dev-certs/trust`). The spec does not say where the dev
+   certificate lives once `/home/dev` is no volume. `ArtifactsPath` and `NUGET_PACKAGES` follow the
+   spec exactly: the `adw-dotnet-${devcontainerId}` mount at `/var/cache/adw/dotnet`, which has its own
+   task (Plan 1, Task 12).

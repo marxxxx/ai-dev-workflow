@@ -43,6 +43,8 @@ container from pinned Features. The same container serves the IDE and the termin
 - Multi-arch Features beyond what the pinned upstream binaries offer today (amd64; arm64 where the
   current Dockerfile already supports it).
 - A Feature for the generator. It is not part of the container setup.
+- Harness self-update inside the container. The Feature pin or its `version` option decides the CLI
+  version, and every updater is off. An opt-in self-update is a follow-up (see Follow-ups).
 
 ## Anti-goals
 
@@ -52,7 +54,6 @@ container from pinned Features. The same container serves the IDE and the termin
   leaves every other entry alone; `devcontainer.json` is never regenerated.
 - Silent loss during migration. Anything in an old compose setup that the migration cannot map is
   reported, and the old files then stay in place.
-- An updater adw invents. `autoUpdate` uses a harness CLI's own updater or is not offered.
 
 ## Constraints
 
@@ -83,9 +84,8 @@ container from pinned Features. The same container serves the IDE and the termin
    when needed, then `devcontainer exec "$@"`. Same container as VS Code.
 6. **Docker inside the container** via an own, pinned `docker-in-docker` Feature. The container then
    runs privileged; the docs warn as `DIND_WARNING` does today.
-7. **Harness self-update** via option `autoUpdate` (default `false`: pinned, updater off). With
-   `true` the CLI lives in the persistent state volume and its own updater keeps it current across
-   rebuilds.
+7. **Harness versions come from the Feature**: the pin by default, or the option `version`. Every
+   harness updater is switched off. No self-update option for now (follow-up).
 
 ## Approaches considered
 
@@ -112,7 +112,7 @@ may be named `base`.
 | Feature | Contents (from today's Dockerfile / runtime) |
 |---|---|
 | `toolstack` | reconcile script `adw-configure` (from `launch-agent.mjs`) as `postStartCommand`; root `entrypoint` (CA install, nested-mount ownership, `startup.d`, `check-host-artifacts`); smol-toml, jsonc-parser, ccusage; state volume `adw-state-${devcontainerId}` → `/var/lib/adw/state` |
-| `claude-code`, `codex`, `opencode` | pinned CLI from its lockfile; options `version`, `autoUpdate` |
+| `claude-code`, `codex`, `opencode` | pinned CLI from its lockfile; option `version` |
 | `superpowers` | clone at the pinned revision into `/opt/superpowers`, with today's checks |
 | `serena` | uv + Serena + TypeScript language server; Roslyn when `dotnet` is present (`installsAfter: dotnet-stack`) |
 | `playwright` | `@playwright/mcp` + Chromium in `/opt/ms-playwright` |
@@ -221,26 +221,20 @@ ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
 - Projects with their own Dockerfile (`ARG BASE_IMAGE`) get the same lines added by the migration
   only when certificates are configured; otherwise the Dockerfile stays untouched.
 
-### `autoUpdate`
+### Harness versions and updaters
 
-All three CLIs have their own updater, and all three update an npm install with `npm install -g`:
-Claude's background auto-updater, `codex update`, and `opencode upgrade` (method npm). Today's image
-shows the gap: `claude doctor` reports `Auto-updates: enabled` but "npm global folder isn't writable",
-so updates fail silently.
+All three CLIs have their own updater (Claude's background auto-updater, `codex update`,
+`opencode upgrade`). Today's image shows the gap: `claude doctor` reports `Auto-updates: enabled`
+but "npm global folder isn't writable", so updates fail silently.
 
-- `false` (default): root-owned install from the lockfile, every updater switched off explicitly:
-  `DISABLE_UPDATES=1` for Claude (it also blocks `claude update`/`install`; `DISABLE_AUTOUPDATER`
-  stops only the background check), `check_for_update_on_startup = false` in Codex's `config.toml`
-  (set by `adw-configure`), `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode.
-- `true`: the harness lives in a user-owned npm global prefix in the state volume.
-  `containerEnv` sets `NPM_CONFIG_PREFIX=/var/lib/adw/state/npm-global` and prepends its `bin` to
-  `PATH`. On first start `adw-configure` installs the pinned version there (or copies the build-time
-  tree; left to the builder). From then on the CLI's own updater writes into the prefix: with a
-  writable prefix `claude doctor` reports updates enabled without the warning, and Codex and OpenCode
-  detect the npm install. Updates survive rebuilds; the version is decoupled from the Feature pin,
-  which the Feature README says. OpenCode gets `update: "auto"` in its global config.
-- Side effect, documented: with `autoUpdate` on, the remote user's `npm install -g` also lands in the
-  state volume.
+- Version: `npm ci` from the Feature's lockfile by default. The option `version` installs another
+  version and prints a warning that the pin is bypassed. A newer harness arrives with a newer Feature
+  version, which `upgrade` bumps.
+- Root-owned install, every updater switched off explicitly: `DISABLE_UPDATES=1` for Claude (it also
+  blocks `claude update`/`install`; `DISABLE_AUTOUPDATER` stops only the background check) and
+  `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode, both in the Feature's static `containerEnv`;
+  `check_for_update_on_startup = false` in Codex's `config.toml` (set by `adw-configure`).
+- The binary in `/opt/agent-tools/node_modules/.bin` is a link to the real CLI; no wrapper.
 
 ### Base image
 
@@ -280,7 +274,7 @@ Harness and core update cadences stay as in #131. `dindImage` and the `compose.d
   `dind-smoke` moves to the `docker-in-docker` Feature.
 - `docker/scan.mjs` scans the base image and the full-composition test images; the gate rules stay.
 - New workflow `features.yml`: `devcontainer features test` per Feature plus scenarios "claude-code
-  only", "all three", "toolstack only", "autoUpdate", "foreign base"
+  only", "all three", "toolstack only", "foreign base"
   (`mcr.microsoft.com/devcontainers/base:bookworm` + Node). On `main`: publish the base image (scan,
   attest) and the Features (`devcontainers/action`, skips published versions).
 - `ci.yml` builds, verifies and scans only; Docker Hub login, push and attestation go.
@@ -410,7 +404,7 @@ already have a `devcontainer.json` get their adw pins bumped by every later `upg
 
 - Unit (`npm test` and the docker tests): `adw-configure` as a pure plan (markers × harnesses →
   commands), idempotence, removal of dropped Features, no clear-text secret, workspace resolution,
-  the `autoUpdate` seed; inventory derivation and hash/version drift; `container.test.mjs`,
+  inventory derivation and hash/version drift; `container.test.mjs`,
   `onboard.test.mjs`; `devcontainer-migrate.test.mjs` with synthetic fixtures modelled on the two
   projects above (own Dockerfile + sidecars + many masks + ports; old dotnet template + `TZ` +
   certificates + dind), deletion only without unknowns, pin bump without other changes, idempotence.
@@ -422,8 +416,16 @@ already have a `devcontainer.json` get their adw pins bumped by every later `upg
 - Manual, before release: migrate copies of both real projects (`--dry-run` first), then confirm
   logins, database and `node_modules` volumes, sidecar reachability, ports, the dotnet build and its
   `/workspace` launch profile, and the company CA at build and run time. In VS Code: the Claude
-  extension sees the MCP servers; a login survives "Rebuild Container"; an `autoUpdate` update does
-  too.
+  extension sees the MCP servers; a login survives "Rebuild Container".
+
+## Follow-ups
+
+- **Opt-in harness self-update** (an `autoUpdate` option, dropped from this change). The idea: the
+  CLI lives in a user-owned npm prefix in the state volume (`NPM_CONFIG_PREFIX=/var/lib/adw/state/npm-global`),
+  `adw-configure` seeds the pinned version there on first start, and the CLI's own updater keeps it
+  current across rebuilds (OpenCode with `update: "auto"`). The spike row "Updaters" holds the
+  evidence. Open point: Feature `containerEnv` is static and cannot depend on an option, so it needs
+  a per-harness launcher shim or a separate Feature.
 
 ## Left to the builder
 
