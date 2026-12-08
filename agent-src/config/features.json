@@ -1,0 +1,7 @@
+{
+  "$comment": "Derived from docker/tools/inventory.json and features/versions.json: edit those, then run node docker/tools/inventory.mjs sync.",
+  "registry": "ghcr.io/marxxxx/ai-dev-workflow",
+  "base": null,
+  "devcontainerCli": "0.92.0",
+  "features": {}
+}

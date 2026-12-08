@@ -10,6 +10,7 @@ import {
   imageInventory, resolveUpdates, renderPinsEnv, FEATURE_IDS, FEATURE_NPM, FEATURE_PINS, selectChanges, syncDerivedFiles,
   EXIT_REFRESH_DUE, pinGroup, npmAuditAdvisories, nodeSecurityAdvisories, coreRefreshStatus, outdatedReport,
   parseUpdateArgs, parseAuditOutput, runOutdated, runUpdate,
+  featureHash, bumpPatch, syncFeatureVersions, featureVersionDrift, renderFeaturesConfig, readVersions, syncFeaturesConfig,
 } from '../tools/inventory.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
@@ -26,7 +27,8 @@ const featureFiles = [
   ...[...Object.keys(FEATURE_NPM), ...harnessFeatures].flatMap(id => [`../features/src/${id}/package.json`, `../features/src/${id}/package-lock.json`]),
   ...Object.keys(FEATURE_PINS).map(id => `../features/src/${id}/pins.env`),
 ];
-const pinnedFiles = ['Dockerfile', 'base/Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
+const featuresConfig = '../agent-src/config/features.json';
+const pinnedFiles = ['Dockerfile', featuresConfig, '../features/versions.json', 'base/Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
   'tools/inventory.json', 'tools/package.json', 'tools/package-lock.json', 'tools/image-inventory.json', 'tools/build/package.json', 'tools/build/package-lock.json',
   ...harnessFiles, ...featureFiles];
 
@@ -671,4 +673,119 @@ test('update --harnesses refreshes the lockfiles of the harnesses, the harness F
   assert.deepEqual(await refreshedDirs(t, ['--harnesses']), [
     '../e2e/local/image', '../features/src/claude-code', '../features/src/codex', '../features/src/opencode',
     'tools/harness/claude', 'tools/harness/codex', 'tools/harness/opencode']);
+});
+
+// Features fixtures: <root>/src/<id>/{devcontainer-feature.json,install.sh} plus <root>/versions.json.
+function fixtureFeatures(t, features = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'agent-features-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const versions = {};
+  for (const [id, { version, hash }] of Object.entries(features)) {
+    const dir = path.join(root, 'src', id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'devcontainer-feature.json'), `{\n  "id": "${id}",\n  "version": "${version}"\n}\n`);
+    writeFileSync(path.join(dir, 'install.sh'), '#!/usr/bin/env bash\n');
+    if (hash) versions[id] = { version, hash };
+  }
+  if (Object.keys(versions).length) writeFileSync(path.join(root, 'versions.json'), JSON.stringify(versions));
+  return root;
+}
+const featureText = (root, file) => readFileSync(path.join(root, file), 'utf8');
+const setFeatureVersion = (dir, version) => {
+  const file = path.join(dir, 'devcontainer-feature.json');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/"version": "[^"]*"/, `"version": "${version}"`));
+};
+
+test('featureHash ignores the version value of devcontainer-feature.json', t => {
+  const root = fixtureFeatures(t, { tea: { version: '1.0.0' } });
+  const dir = path.join(root, 'src/tea');
+  const before = featureHash(dir);
+  setFeatureVersion(dir, '1.0.7');
+  assert.equal(featureHash(dir), before);
+  assert.match(before, /^sha256:[0-9a-f]{64}$/);
+});
+
+test('featureHash changes when install.sh changes', t => {
+  const root = fixtureFeatures(t, { tea: { version: '1.0.0' } });
+  const dir = path.join(root, 'src/tea');
+  const before = featureHash(dir);
+  writeFileSync(path.join(dir, 'install.sh'), '#!/usr/bin/env bash\necho changed\n');
+  assert.notEqual(featureHash(dir), before);
+});
+
+test('bumpPatch', () => {
+  assert.equal(bumpPatch('1.2.3'), '1.2.4');
+  assert.equal(bumpPatch('1.0.9'), '1.0.10');
+});
+
+test('syncFeatureVersions bumps the patch version once per content change and writes it into devcontainer-feature.json', t => {
+  const root = fixtureFeatures(t, { tea: { version: '1.0.0', hash: 'sha256:old' } });
+  assert.deepEqual(syncFeatureVersions(root), ['tea']);
+  assert.equal(readVersions(root).tea.version, '1.0.1');
+  assert.match(featureText(root, 'src/tea/devcontainer-feature.json'), /"version": "1\.0\.1"/);
+  assert.deepEqual(syncFeatureVersions(root), []);
+});
+
+test('a new Feature starts at 1.0.0', t => {
+  const root = fixtureFeatures(t, { tea: { version: '0.0.0' } });
+  assert.deepEqual(syncFeatureVersions(root), ['tea']);
+  assert.equal(readVersions(root).tea.version, '1.0.0');
+  assert.match(featureText(root, 'src/tea/devcontainer-feature.json'), /"version": "1\.0\.0"/);
+  assert.deepEqual(syncFeatureVersions(root), []);
+});
+
+test('a dir with only derived files is not a Feature yet', t => {
+  const root = fixtureFeatures(t, { tea: { version: '0.0.0' } });
+  mkdirSync(path.join(root, 'src/codex'));
+  writeFileSync(path.join(root, 'src/codex/pins.env'), 'A=1\n');
+  assert.deepEqual(syncFeatureVersions(root), ['tea']);
+  assert.deepEqual(Object.keys(readVersions(root)), ['tea']);
+  assert.deepEqual(featureVersionDrift(root), []);
+});
+
+test('a deliberate version edit in versions.json is copied to devcontainer-feature.json by the next sync', t => {
+  const root = fixtureFeatures(t, { tea: { version: '0.0.0' } });
+  syncFeatureVersions(root);
+  const versions = readVersions(root);
+  versions.tea.version = '1.1.0';
+  writeFileSync(path.join(root, 'versions.json'), JSON.stringify(versions));
+  assert.equal(featureVersionDrift(root).length, 1);
+  assert.deepEqual(syncFeatureVersions(root), ['tea']);
+  assert.equal(readVersions(root).tea.version, '1.1.0');
+  assert.match(featureText(root, 'src/tea/devcontainer-feature.json'), /"version": "1\.1\.0"/);
+});
+
+test('featureVersionDrift reports a changed hash and a version mismatch', t => {
+  const root = fixtureFeatures(t, { tea: { version: '1.0.0', hash: 'sha256:old' }, codex: { version: '1.0.0' } });
+  assert.deepEqual(featureVersionDrift(root).filter(line => line.startsWith('features/versions.json')),
+    ['features/versions.json: codex content changed; run sync', 'features/versions.json: tea content changed; run sync']);
+  syncFeatureVersions(root);
+  assert.deepEqual(featureVersionDrift(root), []);
+  setFeatureVersion(path.join(root, 'src/tea'), '1.0.5');
+  assert.match(featureVersionDrift(root).join('\n'), /tea.*1\.0\.5.*versions\.json/);
+});
+
+test('renderFeaturesConfig: base null until publishedBase.digest is pinned', () => {
+  const inventory = JSON.parse(readFileSync(path.join(dockerDir, 'tools/inventory.json'), 'utf8'));
+  const versions = { tea: { version: '1.0.3', hash: 'sha256:x' } };
+  const unpinned = JSON.parse(renderFeaturesConfig({ ...inventory, publishedBase: { repository: 'ghcr.io/x/base', digest: null } }, versions));
+  assert.equal(unpinned.base, null);
+  assert.deepEqual(unpinned.features, { tea: '1.0.3' });
+  assert.equal(unpinned.registry, 'ghcr.io/marxxxx/ai-dev-workflow');
+  assert.equal(unpinned.devcontainerCli, inventory.buildNpmPackages['@devcontainers/cli']);
+  const pinned = JSON.parse(renderFeaturesConfig({ ...inventory, publishedBase: { repository: 'ghcr.io/x/base', digest: 'sha256:abc' } }, versions));
+  assert.equal(pinned.base, 'ghcr.io/x/base@sha256:abc');
+});
+
+test('no Feature is named base', () => {
+  assert.ok(!FEATURE_IDS.includes('base'));
+});
+
+test('findDrift reports a stale features.json and syncFeaturesConfig repairs it', t => {
+  const root = fixture(t);
+  assert.deepEqual(findDrift(root), []);
+  writeFileSync(path.join(root, featuresConfig), '{}\n');
+  assert.match(findDrift(root).join('\n'), /features\.json/);
+  assert.deepEqual(syncFeaturesConfig(root), [featuresConfig]);
+  assert.deepEqual(findDrift(root), []);
 });

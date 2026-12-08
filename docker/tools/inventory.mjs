@@ -16,7 +16,8 @@
 //
 // Exit codes: 0 ok; 1 failure or drift; 2 usage; 3 `outdated --json` only: the core refresh is due.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -105,6 +106,8 @@ const NPM_GROUPS = [
   ...featureGroups,
 ];
 const BASE_DOCKERFILE = 'base/Dockerfile';
+const FEATURES_CONFIG = '../agent-src/config/features.json';
+const FEATURE_REGISTRY = 'ghcr.io/marxxxx/ai-dev-workflow';
 const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), ...Object.keys(FEATURE_PINS).map(featurePinsFile), IMAGE_INVENTORY, 'Dockerfile', BASE_DOCKERFILE, DIND_OVERLAY, SKILLS_CONFIG];
 
 export const EXIT_REFRESH_DUE = 3;
@@ -207,6 +210,117 @@ export function renderDerivedFiles(inventory, current) {
   return rendered;
 }
 
+// Per-Feature semver: a content hash over everything below features/src/<id>/ (the version value of
+// devcontainer-feature.json excluded) is kept in features/versions.json; a changed hash bumps the patch version.
+// Only a dir with a devcontainer-feature.json is a Feature; one with just derived files is not yet.
+const FEATURE_JSON = 'devcontainer-feature.json';
+const VERSION_VALUE = /("version"\s*:\s*")[^"]*(")/;
+const versionsFile = featuresDir => path.join(featuresDir, 'versions.json');
+
+function featureFiles(dir, prefix = '') {
+  return readdirSync(path.join(dir, prefix), { withFileTypes: true })
+    .flatMap(entry => entry.isDirectory() ? featureFiles(dir, `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`])
+    .sort();
+}
+
+export function featureHash(featureDir) {
+  const hash = createHash('sha256');
+  for (const file of featureFiles(featureDir)) {
+    let content = readFileSync(path.join(featureDir, file), 'utf8');
+    if (file === FEATURE_JSON) content = content.replace(VERSION_VALUE, (_, a, b) => `${a}0.0.0${b}`);
+    hash.update(`${file}\0${content}\0`);
+  }
+  return `sha256:${hash.digest('hex')}`;
+}
+
+export function bumpPatch(version) {
+  const [major, minor, patch] = version.split('.');
+  return `${major}.${minor}.${Number(patch) + 1}`;
+}
+
+function featureIds(featuresDir) {
+  const src = path.join(featuresDir, 'src');
+  if (!existsSync(src)) return [];
+  return readdirSync(src, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && existsSync(path.join(src, entry.name, FEATURE_JSON)))
+    .map(entry => entry.name).sort();
+}
+
+export function readVersions(featuresDir) {
+  const file = versionsFile(featuresDir);
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+}
+
+function writeFeatureVersion(featuresDir, id, version) {
+  const file = path.join(featuresDir, 'src', id, FEATURE_JSON);
+  const text = readFileSync(file, 'utf8');
+  const next = text.replace(VERSION_VALUE, `$1${version}$2`);
+  if (next !== text) writeFileSync(file, next);
+}
+
+function declaredVersion(featuresDir, id) {
+  return JSON.parse(readFileSync(path.join(featuresDir, 'src', id, FEATURE_JSON), 'utf8')).version;
+}
+
+export function syncFeatureVersions(featuresDir) {
+  const versions = readVersions(featuresDir);
+  const changed = [];
+  for (const id of featureIds(featuresDir)) {
+    const hash = featureHash(path.join(featuresDir, 'src', id));
+    const entry = versions[id];
+    if (!entry) versions[id] = { version: '1.0.0', hash };
+    else if (entry.hash !== hash) versions[id] = { version: bumpPatch(entry.version), hash };
+    else if (declaredVersion(featuresDir, id) === entry.version) continue;
+    writeFeatureVersion(featuresDir, id, versions[id].version);
+    changed.push(id);
+  }
+  if (changed.length || !existsSync(versionsFile(featuresDir))) writeFileSync(versionsFile(featuresDir), toJson(sorted(versions)));
+  return changed;
+}
+
+export function featureVersionDrift(featuresDir) {
+  const versions = readVersions(featuresDir);
+  const drift = [];
+  for (const id of featureIds(featuresDir)) {
+    const entry = versions[id];
+    if (entry?.hash !== featureHash(path.join(featuresDir, 'src', id))) drift.push(`features/versions.json: ${id} content changed; run sync`);
+    if (entry && declaredVersion(featuresDir, id) !== entry.version) {
+      drift.push(`features/src/${id}/${FEATURE_JSON}: version ${declaredVersion(featuresDir, id)} differs from features/versions.json (${entry.version}); run sync`);
+    }
+  }
+  return drift;
+}
+
+export function renderFeaturesConfig(inventory, versions) {
+  const { repository, digest } = inventory.publishedBase;
+  return toJson({
+    $comment: 'Derived from docker/tools/inventory.json and features/versions.json: edit those, then run node docker/tools/inventory.mjs sync.',
+    registry: FEATURE_REGISTRY,
+    base: digest ? `${repository}@${digest}` : null,
+    devcontainerCli: inventory.buildNpmPackages['@devcontainers/cli'],
+    features: Object.fromEntries(Object.entries(sorted(versions)).map(([id, entry]) => [id, entry.version])),
+  });
+}
+
+const featuresDirOf = dir => path.join(dir, '..', 'features');
+
+// features.json follows versions.json, so it is rendered after syncFeatureVersions, not with the other derived files.
+function featuresConfigDrift(dir) {
+  const rendered = renderFeaturesConfig(readInventory(dir), readVersions(featuresDirOf(dir)));
+  const file = path.join(dir, FEATURES_CONFIG);
+  const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  return rendered === current ? [] : [`${FEATURES_CONFIG}: ${current === '' ? 'missing' : firstDifference(current, rendered)}`];
+}
+
+export function syncFeaturesConfig(dir = DOCKER_DIR) {
+  const changed = syncFeatureVersions(featuresDirOf(dir));
+  if (featuresConfigDrift(dir).length) {
+    writeDerived(dir, FEATURES_CONFIG, renderFeaturesConfig(readInventory(dir), readVersions(featuresDirOf(dir))));
+    changed.push(FEATURES_CONFIG);
+  }
+  return changed;
+}
+
 function firstDifference(actual, expected) {
   const actualLines = actual.split('\n');
   const expectedLines = expected.split('\n');
@@ -254,7 +368,7 @@ export function findDrift(dir = DOCKER_DIR) {
     .filter(file => rendered[file] !== current[file])
     .map(file => `${file}: ${current[file] === '' ? 'missing' : firstDifference(current[file], rendered[file])}`);
   const locks = NPM_GROUPS.flatMap(group => lockfileDrift(group.packages(inventory), readLockfile(dir, group), group.lockfile));
-  return [...drift, ...locks, ...followerDrift(inventory, JSON.parse(read(dir, LOCKFILE)))];
+  return [...drift, ...locks, ...followerDrift(inventory, JSON.parse(read(dir, LOCKFILE))), ...featureVersionDrift(featuresDirOf(dir)), ...featuresConfigDrift(dir)];
 }
 
 // The base image's npm, not the host's: lockfiles always come from the pinned npm.
@@ -711,6 +825,7 @@ export async function runUpdate({ dir = DOCKER_DIR, args, sources, today = new D
     harnesses: NPM_GROUPS.filter(npmGroup => npmGroup.harness || npmGroup.id === 'e2e').map(npmGroup => npmGroup.id),
   }[group];
   syncDerivedFiles(dir, { freshGroups, generateLockfile: generate });
+  syncFeaturesConfig(dir);
   if (touchesCore) {
     const minSeverity = next.updatePolicy?.auditMinSeverity ?? 'high';
     const remaining = await auditAdvisories(sources, dir, minSeverity);
@@ -731,7 +846,7 @@ async function main([command = 'check', ...args]) {
     case 'check':
       return reportDrift(findDrift());
     case 'sync': {
-      const changed = syncDerivedFiles();
+      const changed = [...syncDerivedFiles(), ...syncFeaturesConfig()];
       console.log(changed.length ? `Rewrote ${changed.join(', ')}.` : 'Nothing to rewrite.');
       return reportDrift(findDrift());
     }
