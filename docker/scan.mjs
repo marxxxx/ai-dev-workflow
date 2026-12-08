@@ -4,6 +4,7 @@
 // not accepted in docker/.trivyignore.yaml.
 //   node docker/scan.mjs [--tag latest]                          the locally built images (docker/build.mjs)
 //   node docker/scan.mjs --repository marxx/ai-dev-workflow      the published <prefix>latest images
+//   node docker/scan.mjs --image <ref>                           exactly that one image (the base image)
 //   [--sarif-dir <dir>]  also writes <stack>.sarif per variant (CRITICAL/HIGH, unfixed included) for code scanning
 // Exit code: 0 clean, 3 vulnerable, 1 the scan itself failed. Trivy comes from PATH, or from $TRIVY.
 import { spawnSync } from 'node:child_process';
@@ -18,7 +19,11 @@ export const IGNOREFILE = path.join(DOCKER_DIR, '.trivyignore.yaml');
 export const FINDINGS = 4;
 const GATE_SEVERITY = 'CRITICAL,HIGH';
 
-export function scanImages({ tag = 'latest', repository } = {}) {
+export function scanImages({ tag = 'latest', repository, image } = {}) {
+  if (image !== undefined) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(image)) throw new Error(`invalid image reference: ${image}`);
+    return [{ stack: 'base', ref: image }];
+  }
   assertTag(tag);
   if (repository === undefined) return VARIANTS.map(variant => ({ stack: variant.stack, ref: `${variant.image}:${tag}` }));
   assertRepository(repository);
@@ -66,7 +71,7 @@ function trivy(args) {
 
 function main(args) {
   const sarifDir = option(args, '--sarif-dir');
-  const images = scanImages({ tag: option(args, '--tag'), repository: option(args, '--repository') });
+  const images = scanImages({ tag: option(args, '--tag'), repository: option(args, '--repository'), image: option(args, '--image') });
   if (sarifDir !== undefined) mkdirSync(sarifDir, { recursive: true });
   const statuses = [];
   for (const step of scanPlan({ images, sarifDir })) {

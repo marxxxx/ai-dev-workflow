@@ -41,6 +41,11 @@ jobs:
       - name: Run full test suite
         run: npm test
 
+      - name: Run the Feature unit tests
+        run: |
+          npm ci --prefix features/src/toolstack --ignore-scripts
+          npm run test:features
+
   workflow-lint:
     name: Workflow lint
     runs-on: ubuntu-latest

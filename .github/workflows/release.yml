@@ -40,6 +40,11 @@ jobs:
       - name: Run full test suite
         run: npm test
 
+      # The package pins Feature versions and a base image digest (agent-src/config/features.json): they must be
+      # on GHCR before a package that points to them goes out.
+      - name: Check the pinned Features and base image are published
+        run: node docker/tools/ghcr.mjs check-published
+
       - name: Publish (skipped if this version is already on npm)
         run: |
           name="$(node -p "require('./package.json').name")"

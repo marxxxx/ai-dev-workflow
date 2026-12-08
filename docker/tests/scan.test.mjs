@@ -21,6 +21,12 @@ test('scans the locally built images by default and the published ones with --re
   assert.throws(() => scanImages({ tag: 'bad tag' }), /tag/);
 });
 
+test('scanImages with --image scans exactly that ref', () => {
+  assert.deepEqual(scanImages({ image: 'ai-dev-workflow-base:test' }), [{ stack: 'base', ref: 'ai-dev-workflow-base:test' }]);
+  assert.deepEqual(scanImages({ image: 'ghcr.io/o/r/base@sha256:' + 'a'.repeat(64), tag: 'ignored' }).map(image => image.ref), ['ghcr.io/o/r/base@sha256:' + 'a'.repeat(64)]);
+  assert.throws(() => scanImages({ image: '--severity=LOW' }), /image/);
+});
+
 test('the gate fails only on fixable CRITICAL and HIGH vulnerabilities outside the accept list', () => {
   const [{ gate }] = scanPlan({ images: [{ stack: 'node', ref: 'img:1' }] });
   assert.equal(gate[0], 'image');
