@@ -20,6 +20,7 @@ To be walked through any of it, ask your agent: the project skill `supply-chain-
 | **Pinned workflows** (every `uses:` on a commit SHA, enforced by zizmor) | A hijacked action tag running in CI (as with trivy-action in March 2026) | A malicious commit you pin on purpose |
 | **Dependabot cooldown** (7 days, Actions only) | Adopting a hijacked action release in its first week | — |
 | **Attestations** (signed provenance + SBOM per pushed digest) | Developers running an image this CI didn't build | An image this CI built from bad inputs |
+| **Feature collection** (`features.yml`): Trivy scan of the base image and of `features/src` (`docker/scan.mjs --image`, `--fs`) before every publish | Publishing the base image or a Feature with a fixable CRITICAL or HIGH finding | Unfixed CVEs; malicious code without a CVE |
 
 ## What runs on its own
 
@@ -28,6 +29,7 @@ To be walked through any of it, ask your agent: the project skill `supply-chain-
 | Every PR and push to `main` | CI: tests, workflow lint, image build, runtime checks, **scan** | Red/green checks; Trivy results in *Security → Code scanning* |
 | Push to `main`, scan green | Push of the changed variants, then **attest** | New dated + `latest` tags; attestations under *Actions → Attestations* |
 | Nightly, 04:23 UTC | **Image scan** of the published `*latest` images, plus `inventory.mjs outdated` | Updated code-scanning alerts; on a fixable finding or new advisory: one PR from `security/core-refresh` (by the `adw-security` App), or the issue *Unresolved image vulnerabilities* when the refresh changes nothing |
+| Push to `main` (and the integration branch), scans green | `features.yml` publishes the base image and each Feature version not yet on GHCR (`ghcr.io/marxxxx/ai-dev-workflow/<id>`, `.../base`), then **attests** the base digest and every newly published Feature version | Packages on GHCR (made public once, by hand); attestations under *Actions → Attestations* |
 | Weekly | Dependabot | One grouped PR with new Actions SHAs |
 
 The nightly job doesn't open a second refresh PR while one is open.

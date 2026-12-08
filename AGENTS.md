@@ -130,8 +130,15 @@ Hand-maintained, not generated. `docker/tools/inventory.json` is the single sour
 `docker/tools/package.json`, its lockfile, `docker/tools/harness/*/package.json` and their lockfiles,
 `docker/tools/image-inventory.json`, `e2e/local/image/package.json` and its lockfile, the `FROM`/`ARG` pins of the one
 `docker/Dockerfile`, the `image:` line of
-`agent-src/container/compose.dind.yml` and `agent-src/config/skills.json` (`agentSkills`) are derived — never
+`agent-src/container/compose.dind.yml`, `agent-src/config/skills.json` (`agentSkills`),
+`features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
+`agent-src/config/features.json` and `docker/tools/build/` are derived — never
 hand-edit them (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
+
+The Dev Container Features live in `features/` (`src/<id>/`, tests in `test/`, run through
+`node features/run-tests.mjs`) and their base image in `docker/base/`; both are published to GHCR by
+`.github/workflows/features.yml`. A Feature's version follows its content hash (`sync` bumps the
+patch; `check` fails without it). `release.yml` gates on `node docker/tools/ghcr.mjs check-published`.
 
 Nothing is published unscanned: CI's `container` job runs `docker/scan.mjs` (Trivy) after
 `verify-runtime.sh` and fails on fixable CRITICAL/HIGH findings before the push. Accepted findings
