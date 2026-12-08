@@ -24,4 +24,9 @@ Installs and does:
   variables into `~/.docker/config.json`, so nested builds and containers get them. Behind a proxy, pass the CA and
   proxy variables as usual; nothing here bypasses TLS.
 
+Sets `TESTCONTAINERS_HOST_OVERRIDE=localhost`, as the compose Docker overlay does: ports published by nested
+containers answer on `localhost`. The overlay's `DOCKER_HOST` and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` point at its
+sidecar's socket; here the daemon runs in the container itself on the default `/var/run/docker.sock`, which Docker
+clients and Testcontainers (Ryuk) use without an override, so they are left out.
+
 Install it after the `toolstack` Feature (`installsAfter`); it works without it but then has no startup hook runner.

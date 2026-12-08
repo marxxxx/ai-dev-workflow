@@ -13,6 +13,7 @@ check "published port answers on localhost" bash -c '
   trap "docker rm -f $id >/dev/null 2>&1" EXIT
   for _ in $(seq 1 30); do curl -fsS localhost:18080 >/dev/null 2>&1 && exit 0; sleep 1; done
   curl -fsS localhost:18080 >/dev/null'
+check "Testcontainers host override is set" bash -c '[ "$TESTCONTAINERS_HOST_OVERRIDE" = localhost ]'
 check "docker compose version" docker compose version
 check "docker buildx version" docker buildx version
 check "remote user is in the docker group" bash -c 'id -nG | tr " " "\n" | grep -qx docker'

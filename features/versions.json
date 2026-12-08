@@ -16,8 +16,8 @@
     "hash": "sha256:9638344a6f580758dc30d5167fb8f273725bbcbad0a593be107b4ae6bec004b9"
   },
   "docker-in-docker": {
-    "version": "1.0.1",
-    "hash": "sha256:0ab050065db334a64714d222f131f0c90c60a0cd9a00a435b5562512d031fb61"
+    "version": "1.0.2",
+    "hash": "sha256:aa9f030b660f071c9f9ef2e562bddf807d11a0ec58754cf6f7408d59647fcb21"
   },
   "github-cli": {
     "version": "1.0.0",
