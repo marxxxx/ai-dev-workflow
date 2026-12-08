@@ -19,9 +19,17 @@
     "version": "1.0.2",
     "hash": "sha256:aa9f030b660f071c9f9ef2e562bddf807d11a0ec58754cf6f7408d59647fcb21"
   },
+  "dotnet-stack": {
+    "version": "1.0.0",
+    "hash": "sha256:bd3943b6905795f61b688e16fe83f1d0ae56a7cd847193cf05a5c1643d3e1546"
+  },
   "github-cli": {
     "version": "1.0.0",
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
+  },
+  "node-stack": {
+    "version": "1.0.0",
+    "hash": "sha256:3708d94ba722682b1da8b21ae453d2e27095be288d0834ea0cf279096d4d80a6"
   },
   "opencode": {
     "version": "1.0.1",

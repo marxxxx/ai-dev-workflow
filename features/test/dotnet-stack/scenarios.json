@@ -1,0 +1,11 @@
+{
+  "dev-cert": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "dotnet-stack": {},
+      "playwright": {}
+    }
+  }
+}

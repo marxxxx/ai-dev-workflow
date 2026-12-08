@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FEATURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ADW=/usr/local/share/adw
+STATE=/var/lib/adw/state
+DOTNET_ROOT=/usr/share/dotnet
+
+# shellcheck disable=SC1091
+. "$FEATURE_DIR/pins.env"
+# shellcheck disable=SC1091
+. /etc/os-release
+case " ${ID:-} ${ID_LIKE:-} " in
+  *debian*|*ubuntu*) ;;
+  *) echo 'adw dotnet-stack: needs a Debian base image (apt)' >&2; exit 1 ;;
+esac
+# libicu72 exists only in Debian 12.
+if [[ "${ID:-}" != debian || "${VERSION_CODENAME:-}" != bookworm ]]; then
+  echo "adw dotnet-stack: needs Debian 12 (bookworm), which provides libicu72; found ${PRETTY_NAME:-unknown}" >&2
+  exit 1
+fi
+
+REMOTE_USER="${_REMOTE_USER:-root}"
+REMOTE_HOME="${_REMOTE_USER_HOME:-$(getent passwd "$REMOTE_USER" | cut -d: -f6)}"
+[[ -n "$REMOTE_HOME" ]] || { echo "adw dotnet-stack: no home directory for $REMOTE_USER" >&2; exit 1; }
+REMOTE_GROUP="$(id -gn "$REMOTE_USER")"
+
+export DEBIAN_FRONTEND=noninteractive
+need=(libicu72 libnss3-tools libssl3 openssl)
+command -v curl >/dev/null 2>&1 || need+=(curl ca-certificates)
+# libnss3-tools (certutil) and openssl let dotnet dev-certs trust its certificate on Linux.
+apt-get update
+apt-get install -y --no-install-recommends "${need[@]}"
+rm -rf /var/lib/apt/lists/*
+
+install -d -m 0755 "$ADW/pins" "$ADW/startup.d"
+install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/dotnet-stack.env"
+
+# Honours the proxy and CA environment (curl, dotnet-install, NuGet).
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1 DOTNET_ROOT
+curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+chmod +x /tmp/dotnet-install.sh
+/tmp/dotnet-install.sh --version "${DOTNET_SDK_VERSION}" --install-dir "$DOTNET_ROOT"
+rm /tmp/dotnet-install.sh
+chmod -R a+rX "$DOTNET_ROOT"
+ln -sfn "$DOTNET_ROOT/dotnet" /usr/local/bin/dotnet
+
+# dotnet-ef goes to /opt/dotnet-tools; its restore uses a throwaway cache.
+NUGET_PACKAGES=/tmp/nuget-packages dotnet tool install dotnet-ef --version "${DOTNET_EF_VERSION}" --tool-path /opt/dotnet-tools
+rm -rf /tmp/nuget-packages
+chmod -R a+rX /opt/dotnet-tools
+
+# The development certificate and its trust live in the state volume (the fixed SSL_CERT_DIR names it).
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home" "$REMOTE_HOME"
+for rel in .aspnet .pki; do
+  install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
+  rm -rf "${REMOTE_HOME:?}/$rel"
+  ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
+  chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
+done
+
+install -m 0755 "$FEATURE_DIR/trust-dev-cert.sh" "$ADW/startup.d/10-trust-dev-cert"
