@@ -1,0 +1,7 @@
+{
+  "id": "superpowers",
+  "version": "1.0.1",
+  "name": "ADW Superpowers",
+  "description": "The Superpowers plugin at the revision pinned by the ADW Feature collection, with a static Codex marketplace. adw-configure registers it with every installed harness.",
+  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+}

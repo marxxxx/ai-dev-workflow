@@ -6,7 +6,11 @@
   "features": {
     "claude-code": "1.0.1",
     "codex": "1.0.1",
+    "context7": "1.0.1",
     "opencode": "1.0.1",
+    "playwright": "1.0.1",
+    "serena": "1.0.1",
+    "superpowers": "1.0.1",
     "toolstack": "1.0.4"
   }
 }

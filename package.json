@@ -75,7 +75,7 @@
   ],
   "scripts": {
     "test": "node --test agent-src/*.test.mjs agent-src/lib/*.test.mjs e2e/lib/*.test.mjs e2e/local/*.test.mjs e2e/tasks/_shared/tests/checks.test.mjs",
-    "test:features": "node --test features/run-tests.test.mjs features/install-validation.test.mjs features/src/toolstack/lib/*.test.mjs"
+    "test:features": "node --test features/run-tests.test.mjs features/install-validation.test.mjs features/src/toolstack/lib/*.test.mjs features/src/serena/lib/*.test.mjs"
   },
   "engines": {
     "node": ">=24"

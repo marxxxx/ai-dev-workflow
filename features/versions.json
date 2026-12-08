@@ -7,9 +7,25 @@
     "version": "1.0.1",
     "hash": "sha256:f178ca7809591a7a4519d84069bd5039f683e663ec7b21ad88248f3224d3cf25"
   },
+  "context7": {
+    "version": "1.0.1",
+    "hash": "sha256:9638344a6f580758dc30d5167fb8f273725bbcbad0a593be107b4ae6bec004b9"
+  },
   "opencode": {
     "version": "1.0.1",
     "hash": "sha256:a8cb980ca6f02943ea7cd21fa625c4007f131407eeb269dd95df7d9bb567ba48"
+  },
+  "playwright": {
+    "version": "1.0.1",
+    "hash": "sha256:608740f07ded980b9946f989e0aef6961010958b0d0cde8f4aba696bd5680e11"
+  },
+  "serena": {
+    "version": "1.0.1",
+    "hash": "sha256:d5ab67ce339e4890bc3479f9df2924a2f8616e659690c44aa4a15d38c8c7b3d0"
+  },
+  "superpowers": {
+    "version": "1.0.1",
+    "hash": "sha256:7a0f4397de3685cddc4cdbc2e1a438a28c0f88fc3d68f3704f6edd6e9dca43d7"
   },
   "toolstack": {
     "version": "1.0.4",

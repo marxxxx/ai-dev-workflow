@@ -1,0 +1,10 @@
+{
+  "with-toolstack": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "context7": {}
+    }
+  }
+}
