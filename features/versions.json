@@ -1,7 +1,7 @@
 {
   "azure-cli": {
-    "version": "1.0.0",
-    "hash": "sha256:3cd497f06b8a024ac1be8c5a13307acc826de91b48d8e1570442f411fc97d006"
+    "version": "1.0.1",
+    "hash": "sha256:5ebdbc801f883aa3cdcd99926bcbc4863f56e24ed5c3528fa12b8594dd0789e8"
   },
   "claude-code": {
     "version": "1.0.1",

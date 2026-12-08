@@ -4,7 +4,7 @@
   "base": null,
   "devcontainerCli": "0.92.0",
   "features": {
-    "azure-cli": "1.0.0",
+    "azure-cli": "1.0.1",
     "claude-code": "1.0.1",
     "codex": "1.0.1",
     "context7": "1.0.1",

@@ -9,11 +9,15 @@ export AZURE_EXTENSION_DIR=/opt/azure-cli/extensions
 export AZURE_CORE_COLLECT_TELEMETRY=false
 
 # shellcheck disable=SC1091
+. "$FEATURE_DIR/pins.env"
+# shellcheck disable=SC1091
 . /etc/os-release
-case " ${ID:-} ${ID_LIKE:-} " in
-  *debian*|*ubuntu*) ;;
-  *) echo 'adw azure-cli: needs a Debian or Ubuntu base image' >&2; exit 1 ;;
-esac
+# The Microsoft apt suite follows the pin's ~<codename> suffix (e.g. 2.94.0-1~bookworm).
+SUITE="${AZURE_CLI_VERSION##*~}"
+if [[ "${ID:-}" != debian || "${VERSION_CODENAME:-}" != "$SUITE" ]]; then
+  echo "adw azure-cli: the pinned Azure CLI (${AZURE_CLI_VERSION}) needs Debian (${SUITE}); found ${PRETTY_NAME:-unknown}" >&2
+  exit 1
+fi
 
 command -v node >/dev/null 2>&1 || { echo 'adw azure-cli: needs Node 24 or newer, found none' >&2; exit 1; }
 if (( $(node -p 'process.versions.node.split(".")[0]') < 24 )); then
@@ -30,8 +34,6 @@ if ((${#need[@]})); then
   apt-get install -y --no-install-recommends ca-certificates "${need[@]}"
 fi
 
-# shellcheck disable=SC1091
-. "$FEATURE_DIR/pins.env"
 install -d -m 0755 "$ADW/pins"
 install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/azure-cli.env"
 
@@ -41,7 +43,7 @@ curl -fsSL https://packages.microsoft.com/keys/microsoft.asc -o /tmp/microsoft.a
 gpg --dearmor --yes -o /etc/apt/keyrings/microsoft.gpg /tmp/microsoft.asc
 rm /tmp/microsoft.asc
 chmod go+r /etc/apt/keyrings/microsoft.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ bookworm main" \
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ ${SUITE} main" \
   > /etc/apt/sources.list.d/azure-cli.list
 apt-get update
 apt-get install -y --no-install-recommends "azure-cli=${AZURE_CLI_VERSION}"
