@@ -1,3 +1,44 @@
 #!/usr/bin/env node
-// Stub: replaced by the real adw-configure (Task 5).
-process.exit(0);
+// The toolstack Feature's postStartCommand (runs as the remote user): registers the MCP servers of
+// the installed Features with every installed harness. Exits 0 even when a harness fails, so a
+// broken user config never blocks the container start; the failure names the file.
+import { spawnSync } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { MARKERS_DIR, STATE_DIR, configure } from '../lib/configure.mjs';
+
+function commandExists(name) {
+  return (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).some(dir => {
+    const file = path.join(dir, name);
+    try {
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+// stdin closed: a CLI that would prompt fails instead of hanging the container start.
+function run(argv) {
+  const result = spawnSync(argv[0], argv.slice(1), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr || result.error?.message || '' };
+}
+
+try {
+  const result = configure({
+    home: homedir(),
+    state: process.env.ADW_STATE || STATE_DIR,
+    workspace: process.env.ADW_WORKSPACE || process.cwd(),
+    markersDir: MARKERS_DIR,
+    run,
+    commandExists,
+    log: message => console.log(`adw-configure: ${message}`),
+  });
+  for (const warning of result.warnings) console.warn(`adw-configure: warning: ${warning}`);
+  for (const failure of result.failed) console.error(`adw-configure: failed: ${failure}`);
+} catch (error) {
+  console.error(`adw-configure: failed: ${error.message}`);
+}
+process.exitCode = 0;

@@ -213,12 +213,14 @@ export function renderDerivedFiles(inventory, current) {
 // Per-Feature semver: a content hash over everything below features/src/<id>/ (the version value of
 // devcontainer-feature.json excluded) is kept in features/versions.json; a changed hash bumps the patch version.
 // Only a dir with a devcontainer-feature.json is a Feature; one with just derived files is not yet.
+// A node_modules there is a local install for the Feature's unit tests (git-ignored), never content.
 const FEATURE_JSON = 'devcontainer-feature.json';
 const VERSION_VALUE = /("version"\s*:\s*")[^"]*(")/;
 const versionsFile = featuresDir => path.join(featuresDir, 'versions.json');
 
 function featureFiles(dir, prefix = '') {
   return readdirSync(path.join(dir, prefix), { withFileTypes: true })
+    .filter(entry => !(entry.isDirectory() && entry.name === 'node_modules'))
     .flatMap(entry => entry.isDirectory() ? featureFiles(dir, `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`])
     .sort();
 }

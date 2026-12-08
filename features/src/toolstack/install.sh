@@ -33,6 +33,8 @@ chmod 0644 "$ADW/remote-user" "$ADW/owned-mounts"
 
 install -m 0755 "$FEATURE_DIR/entrypoint.sh" "$ADW/entrypoint.sh"
 install -m 0755 "$FEATURE_DIR/bin/adw-configure" "$ADW/bin/adw-configure"
+# Also reachable without the Feature's PATH (plain docker exec, IDE processes).
+ln -sfn "$ADW/bin/adw-configure" /usr/local/bin/adw-configure
 for file in "$FEATURE_DIR"/lib/*.mjs; do
   case "$file" in *.test.mjs) continue ;; esac
   install -m 0644 "$file" "$ADW/lib/"

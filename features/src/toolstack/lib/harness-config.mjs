@@ -1,0 +1,104 @@
+// Readers and writers for the harnesses' user configs. A missing file is empty; an invalid one
+// throws a HarnessConfigError naming it, so adw-configure fails that harness only.
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+// In the container, node_modules next to lib/ links to the toolstack npm tree.
+const require = createRequire(import.meta.url);
+const { parse: parseToml, stringify: stringifyToml } = require('smol-toml');
+const { applyEdits, modify, parse: parseJsonc, printParseErrorCode } = require('jsonc-parser');
+
+export class HarnessConfigError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'HarnessConfigError';
+  }
+}
+
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+function expectObject(value, label) {
+  if (!isObject(value)) throw new HarnessConfigError(`${label} must hold an object`);
+  return value;
+}
+
+// Temporary names are unique: containers sharing a state volume may start concurrently. The
+// harness homes are links into the state volume, so the rename happens next to the real file.
+export function atomicWrite(file, content) {
+  const target = existsSync(file) ? realpathSync(file) : file;
+  mkdirSync(path.dirname(target), { recursive: true });
+  const temporary = `${target}.tmp-${randomUUID()}`;
+  writeFileSync(temporary, content, { mode: 0o600 });
+  renameSync(temporary, target);
+}
+
+export function deepSort(value) {
+  if (Array.isArray(value)) return value.map(deepSort);
+  if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, deepSort(value[key])]));
+}
+
+export function readJson(file, label = file) {
+  if (!existsSync(file)) return undefined;
+  try { return JSON.parse(readFileSync(file, 'utf8')); }
+  catch (error) { throw new HarnessConfigError(`${label} is not valid JSON: ${error.message}`); }
+}
+
+export function readJsonc(text, label) {
+  const errors = [];
+  const value = parseJsonc(text, errors, { allowTrailingComma: true });
+  if (errors.length) {
+    const first = errors[0];
+    throw new HarnessConfigError(`${label} is not valid JSONC at offset ${first.offset}: ${printParseErrorCode(first.error)}`);
+  }
+  return value;
+}
+
+// smol-toml returns null-prototype objects; plain ones compare equal to the definitions.
+function plain(value) {
+  if (Array.isArray(value)) return value.map(plain);
+  if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plain(item)]));
+}
+
+export function readToml(file, label = file) {
+  if (!existsSync(file)) return {};
+  try { return plain(parseToml(readFileSync(file, 'utf8'))); }
+  catch (error) { throw new HarnessConfigError(`${label} is not valid TOML: ${error.message}`); }
+}
+
+export function readClaudeServers(home) {
+  const label = '~/.claude.json';
+  const config = expectObject(readJson(path.join(home, '.claude.json'), label) ?? {}, label);
+  return expectObject(config.mcpServers ?? {}, `${label} mcpServers`);
+}
+
+const codexFile = home => path.join(home, '.codex', 'config.toml');
+
+export function readCodexConfig(home) {
+  return readToml(codexFile(home), '~/.codex/config.toml');
+}
+
+export function writeCodexConfig(home, value) {
+  atomicWrite(codexFile(home), stringifyToml(value));
+}
+
+// OpenCode 2 reads both; `opencode mcp add --global` writes to the one that exists, opencode.json first.
+export function readOpenCodeConfig(home) {
+  const dir = path.join(home, '.config', 'opencode');
+  const file = ['opencode.json', 'opencode.jsonc'].map(name => path.join(dir, name)).find(existsSync)
+    ?? path.join(dir, 'opencode.json');
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const label = `~/.config/opencode/${path.basename(file)}`;
+  const value = text.trim() ? expectObject(readJsonc(text, label), label) : {};
+  return { file, value, text };
+}
+
+// A targeted edit that keeps comments and formatting; value undefined removes the entry.
+export function editOpenCodeConfig(text, jsonPath, value) {
+  const source = text.trim() ? text : '{}\n';
+  const edits = modify(source, jsonPath, value, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } });
+  return applyEdits(source, edits);
+}

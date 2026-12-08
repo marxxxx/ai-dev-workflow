@@ -1,0 +1,257 @@
+// adw-configure: registers the MCP servers of the installed MCP Features with each installed
+// harness through the harness's own CLI. The Features drop markers into features.d; managed.json
+// in the state volume records what adw registered, so only those entries are ever replaced or
+// removed, and nothing is written when nothing differs.
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  atomicWrite, deepSort, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig, writeCodexConfig,
+} from './harness-config.mjs';
+
+export const MARKERS_DIR = '/usr/local/share/adw/features.d';
+export const STATE_DIR = '/var/lib/adw/state';
+export const HARNESSES = ['claude', 'codex', 'opencode'];
+// Codex starts stdio MCP servers with only a few base variables (HOME, PATH, ...), while Claude
+// Code and OpenCode pass their whole environment on. Codex gets these by name (env_vars), so the
+// proxy and the CA bundle for a TLS-inspecting proxy reach every managed server.
+export const NETWORK_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+  'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE'];
+
+// Server names become CLI arguments and TOML keys; variable names become placeholders.
+const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isStrings = value => Array.isArray(value) && value.every(item => typeof item === 'string');
+const isEmpty = value => value === undefined
+  || (Array.isArray(value) ? value.length === 0 : isObject(value) && Object.keys(value).length === 0);
+
+function markerProblem(marker) {
+  if (!isObject(marker) || typeof marker.id !== 'string' || !marker.id) return 'needs an id';
+  const { mcp } = marker;
+  if (mcp === undefined) return null;
+  if (!isObject(mcp)) return 'mcp must be an object';
+  if (typeof mcp.name !== 'string' || !SERVER_NAME.test(mcp.name)) return 'mcp.name must be letters, digits, - or _';
+  if (typeof mcp.command !== 'string' || !mcp.command) return 'mcp.command must be a path';
+  if (mcp.args !== undefined && !isStrings(mcp.args)) return 'mcp.args must be strings';
+  if (mcp.env !== undefined && !(isObject(mcp.env)
+    && Object.entries(mcp.env).every(([key, value]) => ENV_NAME.test(key) && typeof value === 'string'))) {
+    return 'mcp.env must map variable names to strings';
+  }
+  if (mcp.envVars !== undefined && !(isStrings(mcp.envVars) && mcp.envVars.every(name => ENV_NAME.test(name)))) {
+    return 'mcp.envVars must be variable names';
+  }
+  if (mcp.harnessArgs !== undefined && !(isObject(mcp.harnessArgs) && Object.values(mcp.harnessArgs).every(isStrings))) {
+    return 'mcp.harnessArgs must map harnesses to strings';
+  }
+  if (mcp.codex !== undefined && !isObject(mcp.codex)) return 'mcp.codex must be an object';
+  return null;
+}
+
+export function readMarkers(dir, warn = () => {}) {
+  if (!existsSync(dir)) return [];
+  const markers = [];
+  for (const file of readdirSync(dir).filter(name => name.endsWith('.json')).sort()) {
+    let marker;
+    try { marker = JSON.parse(readFileSync(path.join(dir, file), 'utf8')); }
+    catch (error) { warn(`marker ${file} is not valid JSON (${error.message}); skipped`); continue; }
+    const problem = markerProblem(marker);
+    if (problem) { warn(`marker ${file}: ${problem}; skipped`); continue; }
+    markers.push(marker);
+  }
+  markers.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const names = new Set();
+  return markers.filter(({ id, mcp }) => {
+    if (!mcp) return true;
+    if (names.has(mcp.name)) { warn(`marker ${id}: MCP server ${mcp.name} is already defined by another marker; skipped`); return false; }
+    names.add(mcp.name);
+    return true;
+  });
+}
+
+// The harness-native definition. Environment variables the server needs are referenced by name,
+// so no value (secret or not) ever lands in a config file.
+export function desiredServers(markers, harness, { workspace, home }) {
+  const substitute = value => value.replaceAll('${workspace}', workspace).replaceAll('${home}', home);
+  const servers = {};
+  for (const { mcp } of markers) {
+    if (!mcp) continue;
+    const { command } = mcp;
+    const args = [...(mcp.args ?? []), ...(mcp.harnessArgs?.[harness] ?? [])].map(substitute);
+    const env = Object.fromEntries(Object.entries(mcp.env ?? {}).map(([key, value]) => [key, substitute(value)]));
+    const envVars = mcp.envVars ?? [];
+    if (harness === 'claude') {
+      servers[mcp.name] = {
+        type: 'stdio', command, args,
+        env: { ...env, ...Object.fromEntries(envVars.map(key => [key, `\${${key}:-}`])) },
+      };
+    } else if (harness === 'codex') {
+      servers[mcp.name] = { command, args, env, env_vars: [...new Set([...envVars, ...NETWORK_ENV])], ...(mcp.codex ?? {}) };
+    } else if (harness === 'opencode') {
+      servers[mcp.name] = {
+        type: 'local', command: [command, ...args],
+        environment: { ...env, ...Object.fromEntries(envVars.map(key => [key, `{env:${key}}`])) },
+      };
+    } else {
+      throw new Error(`unknown harness ${harness}`);
+    }
+  }
+  return servers;
+}
+
+export function defHash(def) {
+  return `sha256:${createHash('sha256').update(JSON.stringify(deepSort(def))).digest('hex')}`;
+}
+
+// Keys a harness adds on its own, and empty values it leaves out, are no difference.
+function entryMatches(current, def) {
+  if (!isObject(current)) return false;
+  return Object.entries(def).every(([key, value]) => (isEmpty(value) ? isEmpty(current[key]) : isDeepStrictEqual(current[key], value)));
+}
+
+export function planMcp({ harness, desired, current = {}, managed = {} }) {
+  const actions = [];
+  const next = {};
+  const warnings = [];
+  for (const [name, def] of Object.entries(desired)) {
+    const hash = defHash(def);
+    if (!Object.hasOwn(current, name)) {
+      actions.push({ kind: 'add', name, def });
+    } else if (!Object.hasOwn(managed, name)) {
+      warnings.push(`${harness}: MCP server ${name} exists and is not managed by adw; left as is`);
+      continue;
+    } else if (managed[name] !== hash || !entryMatches(current[name], def)) {
+      actions.push({ kind: 'replace', name, def });
+    }
+    next[name] = hash;
+  }
+  for (const name of Object.keys(managed)) {
+    if (!Object.hasOwn(desired, name) && Object.hasOwn(current, name)) actions.push({ kind: 'remove', name });
+  }
+  return { actions, managed: next, warnings };
+}
+
+export function mcpCommands(harness, action) {
+  const { kind, name, def } = action;
+  if (harness === 'claude') {
+    const remove = ['claude', 'mcp', 'remove', '-s', 'user', name];
+    const add = ['claude', 'mcp', 'add-json', '--scope', 'user', name, JSON.stringify(def)];
+    return kind === 'remove' ? [remove] : kind === 'replace' ? [remove, add] : [add];
+  }
+  if (harness === 'codex') {
+    // `codex mcp add` is an upsert; env, env_vars and extras follow as a config edit.
+    return kind === 'remove' ? [['codex', 'mcp', 'remove', name]] : [['codex', 'mcp', 'add', name, '--', def.command, ...def.args]];
+  }
+  if (harness === 'opencode') {
+    // `opencode mcp add --global` is an upsert. OpenCode 2.4.4 has no `mcp remove`: configure
+    // removes the entry from the global config instead.
+    if (kind === 'remove') return [];
+    const env = Object.entries(def.environment ?? {}).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
+    return [['opencode', 'mcp', 'add', name, '--global', ...env, '--', ...def.command]];
+  }
+  throw new Error(`unknown harness ${harness}`);
+}
+
+// Sets what `codex mcp add` cannot: env, env_vars and the Codex-only keys. Pure; the same object
+// comes back when nothing changes (or the server is not registered).
+export function withCodexServerExtras(config, name, def) {
+  const server = config.mcp_servers?.[name];
+  if (!isObject(server)) return config;
+  const changes = Object.entries(def)
+    .filter(([key, value]) => key !== 'command' && key !== 'args' && !(key === 'env' && isEmpty(value)))
+    .filter(([key, value]) => !isDeepStrictEqual(server[key], value));
+  if (!changes.length) return config;
+  return { ...config, mcp_servers: { ...config.mcp_servers, [name]: { ...server, ...Object.fromEntries(changes) } } };
+}
+
+function currentServers(harness, home) {
+  if (harness === 'claude') return readClaudeServers(home);
+  if (harness === 'codex') return readCodexConfig(home).mcp_servers ?? {};
+  return readOpenCodeConfig(home).value.mcp?.servers ?? {};
+}
+
+function runChecked(run, argv, label) {
+  const result = run(argv);
+  if (result.status !== 0) {
+    const reason = (result.stderr || result.stdout || '').trim() || `exit ${result.status}`;
+    throw new Error(`${label} failed: ${reason}`);
+  }
+}
+
+function removeOpenCodeServer(home, name) {
+  const { file, text } = readOpenCodeConfig(home);
+  const next = editOpenCodeConfig(text, ['mcp', 'servers', name], undefined);
+  if (next !== text) atomicWrite(file, next);
+}
+
+function applyCodexExtras(home, desired, names) {
+  const config = readCodexConfig(home);
+  const next = names.reduce((value, name) => withCodexServerExtras(value, name, desired[name]), config);
+  if (next === config) return false;
+  writeCodexConfig(home, next);
+  return true;
+}
+
+// Reconciles one harness; managed.mcp[harness] follows each action that succeeded.
+function reconcile(harness, { home, workspace, markers, managed, run, log, warnings }) {
+  const desired = desiredServers(markers, harness, { workspace, home });
+  const before = managed.mcp[harness] ?? {};
+  const plan = planMcp({ harness, desired, current: currentServers(harness, home), managed: before });
+  warnings.push(...plan.warnings);
+  const progress = { ...before };
+  managed.mcp[harness] = progress;
+  for (const action of plan.actions) {
+    log(`${harness}: ${action.kind} MCP server ${action.name}`);
+    for (const argv of mcpCommands(harness, action)) runChecked(run, argv, `${harness} mcp ${argv[2]} ${action.name}`);
+    if (harness === 'opencode' && action.kind === 'remove') removeOpenCodeServer(home, action.name);
+    if (action.kind === 'remove') delete progress[action.name];
+    else progress[action.name] = plan.managed[action.name];
+  }
+  const extras = harness === 'codex' && applyCodexExtras(home, desired, Object.keys(plan.managed));
+  if (Object.keys(plan.managed).length) managed.mcp[harness] = plan.managed;
+  else delete managed.mcp[harness];
+  return plan.actions.length > 0 || extras;
+}
+
+function loadManaged(file) {
+  if (!existsSync(file)) return { version: 1, mcp: {}, plugins: {} };
+  let value;
+  try { value = JSON.parse(readFileSync(file, 'utf8')); }
+  catch (error) { throw new Error(`${file} is not valid JSON (${error.message}); nothing was registered`); }
+  if (!isObject(value)) throw new Error(`${file} must hold an object; nothing was registered`);
+  return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
+}
+
+export function configure({
+  home, state = STATE_DIR, workspace, markersDir = MARKERS_DIR, run, commandExists, log = () => {},
+}) {
+  const warnings = [];
+  const failed = [];
+  const managedFile = path.join(state, 'managed.json');
+  let stored;
+  try { stored = loadManaged(managedFile); }
+  catch (error) { return { changed: false, warnings, failed: [error.message] }; }
+  const managed = structuredClone(stored);
+  const markers = readMarkers(markersDir, warning => warnings.push(warning));
+  let changed = false;
+  for (const harness of HARNESSES) {
+    if (!commandExists(harness)) continue;
+    try {
+      if (reconcile(harness, { home, workspace, markers, managed, run, log, warnings })) changed = true;
+    } catch (error) {
+      failed.push(`${harness}: ${error.message}`);
+      if (isEmpty(managed.mcp[harness])) delete managed.mcp[harness];
+    }
+  }
+  if (!isDeepStrictEqual(managed, stored)) {
+    try {
+      atomicWrite(managedFile, `${JSON.stringify(deepSort(managed), null, 2)}\n`);
+      changed = true;
+    } catch (error) {
+      failed.push(`${managedFile}: ${error.message}`);
+    }
+  }
+  return { changed, warnings, failed };
+}

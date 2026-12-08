@@ -713,6 +713,15 @@ test('featureHash changes when install.sh changes', t => {
   assert.notEqual(featureHash(dir), before);
 });
 
+test('featureHash ignores a local node_modules (unit-test dependencies)', t => {
+  const root = fixtureFeatures(t, { toolstack: { version: '1.0.0' } });
+  const dir = path.join(root, 'src/toolstack');
+  const before = featureHash(dir);
+  mkdirSync(path.join(dir, 'node_modules', 'smol-toml'), { recursive: true });
+  writeFileSync(path.join(dir, 'node_modules', 'smol-toml', 'index.js'), 'module.exports = {};\n');
+  assert.equal(featureHash(dir), before);
+});
+
 test('bumpPatch', () => {
   assert.equal(bumpPatch('1.2.3'), '1.2.4');
   assert.equal(bumpPatch('1.0.9'), '1.0.10');
