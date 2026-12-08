@@ -53,7 +53,8 @@ function hostTrace(nodeModules) {
 
 const MAX_TRACE_WARNINGS = 3;
 
-export function findHostArtifacts({ root, mounts = [], artifactsPath = '' }) {
+// workspace: the project's path in the container, for the mask target of the recipe.
+export function findHostArtifacts({ root, workspace = '/workspace', mounts = [], artifactsPath = '' }) {
   const warnings = [];
   const traced = [];
   const output = [];
@@ -94,7 +95,7 @@ export function findHostArtifacts({ root, mounts = [], artifactsPath = '' }) {
       '  Add to your .adw/compose.yml, under services.ai-dev-workflow.volumes:',
       '      - type: volume',
       `        source: ${volume}`,
-      `        target: "/workspace/${slashes(relative)}"`,
+      `        target: "${path.posix.join(slashes(workspace), slashes(relative))}"`,
       `  and declare the volume at the bottom of the file: ${volume}:`,
     ].join('\n'));
   }
@@ -116,9 +117,11 @@ export function findHostArtifacts({ root, mounts = [], artifactsPath = '' }) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
+    const workspace = process.env.ADW_WORKSPACE || '/workspace';
     const warnings = findHostArtifacts({
-      root: '/workspace',
-      mounts: workspaceMounts(),
+      root: workspace,
+      workspace,
+      mounts: workspaceMounts(workspace),
       artifactsPath: process.env.ArtifactsPath ?? '',
     });
     for (const warning of warnings) console.warn(warning);

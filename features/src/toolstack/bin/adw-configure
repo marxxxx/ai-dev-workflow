@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// The toolstack Feature's postStartCommand (runs as the remote user): registers the MCP servers of
-// the installed Features with every installed harness. Exits 0 even when a harness fails, so a
-// broken user config never blocks the container start; the failure names the file.
+// The toolstack Feature's postStartCommand (runs as the remote user): registers the MCP servers and
+// plugins of the installed Features with every installed harness and does the runtime setup.
+// Exits 0 even when a harness fails, so a broken user config never blocks the container start;
+// the failure names the file.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { MARKERS_DIR, STATE_DIR, configure } from '../lib/configure.mjs';
+import { resolveWorkspace } from '../lib/runtime.mjs';
 
 function commandExists(name) {
   return (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).some(dir => {
@@ -30,7 +32,7 @@ try {
   const result = configure({
     home: homedir(),
     state: process.env.ADW_STATE || STATE_DIR,
-    workspace: process.env.ADW_WORKSPACE || process.cwd(),
+    workspace: resolveWorkspace({ env: process.env, run, cwd: process.cwd() }),
     markersDir: MARKERS_DIR,
     run,
     commandExists,

@@ -4,6 +4,6 @@
   "base": null,
   "devcontainerCli": "0.92.0",
   "features": {
-    "toolstack": "1.0.2"
+    "toolstack": "1.0.3"
   }
 }

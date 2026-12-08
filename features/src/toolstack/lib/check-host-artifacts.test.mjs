@@ -221,3 +221,10 @@ test('quotes the target path when it contains YAML-breaking characters', t => {
   const [warning] = findHostArtifacts({ root });
   assert.match(warning, /target: "\/workspace\/apps\/My App #2\/node_modules"/);
 });
+
+test('names the mask target below the given workspace', t => {
+  const root = fixture(t);
+  tree(root, { 'apps/web/node_modules/@esbuild/win32-x64/pkg.json': '' });
+  const [warning] = findHostArtifacts({ root, workspace: '/workspaces/project' });
+  assert.match(warning, /target: "\/workspaces\/project\/apps\/web\/node_modules"/);
+});

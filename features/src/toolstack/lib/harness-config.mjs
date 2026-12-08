@@ -96,9 +96,10 @@ export function readOpenCodeConfig(home) {
   return { file, value, text };
 }
 
-// A targeted edit that keeps comments and formatting; value undefined removes the entry.
-export function editOpenCodeConfig(text, jsonPath, value) {
+// A targeted edit that keeps comments and formatting; value undefined removes the entry, and
+// { isArrayInsertion: true } with index -1 appends to an array.
+export function editOpenCodeConfig(text, jsonPath, value, options = {}) {
   const source = text.trim() ? text : '{}\n';
-  const edits = modify(source, jsonPath, value, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } });
+  const edits = modify(source, jsonPath, value, { ...options, formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } });
   return applyEdits(source, edits);
 }

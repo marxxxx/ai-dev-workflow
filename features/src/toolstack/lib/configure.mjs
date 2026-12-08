@@ -1,16 +1,25 @@
-// adw-configure: registers the MCP servers of the installed MCP Features with each installed
-// harness through the harness's own CLI. The Features drop markers into features.d; managed.json
-// in the state volume records what adw registered, so only those entries are ever replaced or
-// removed, and nothing is written when nothing differs.
+// adw-configure: registers the MCP servers and plugins of the installed Features with each
+// installed harness through the harness's own CLI. The Features drop markers into features.d;
+// managed.json in the state volume records what adw registered, so only those entries are ever
+// replaced or removed, and nothing is written when nothing differs. It also does the rest of the
+// runtime setup (runtime.mjs): legacy-home import, Codex base config, startup hooks, advisories.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { findHostArtifacts } from './check-host-artifacts.mjs';
 import {
-  atomicWrite, deepSort, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig, writeCodexConfig,
+  HarnessConfigError, atomicWrite, deepSort, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig,
+  writeCodexConfig,
 } from './harness-config.mjs';
+import {
+  CODEX_MARKETPLACE_NAME, installedPlugins, planPlugins, pluginCommands, pluginProblem, withOpenCodePlugin,
+} from './plugins.mjs';
+import { LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks } from './runtime.mjs';
+import { workspaceMounts } from './workspace-mounts.mjs';
 
 export const MARKERS_DIR = '/usr/local/share/adw/features.d';
+export const STARTUP_DIR = '/usr/local/share/adw/startup.d';
 export const STATE_DIR = '/var/lib/adw/state';
 export const HARNESSES = ['claude', 'codex', 'opencode'];
 // Codex starts stdio MCP servers with only a few base variables (HOME, PATH, ...), while Claude
@@ -30,6 +39,10 @@ const isEmpty = value => value === undefined
 
 function markerProblem(marker) {
   if (!isObject(marker) || typeof marker.id !== 'string' || !marker.id) return 'needs an id';
+  if (marker.plugin !== undefined) {
+    const problem = pluginProblem(marker.plugin);
+    if (problem) return problem;
+  }
   const { mcp } = marker;
   if (mcp === undefined) return null;
   if (!isObject(mcp)) return 'mcp must be an object';
@@ -224,27 +237,94 @@ function loadManaged(file) {
   return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
 }
 
-export function configure({
-  home, state = STATE_DIR, workspace, markersDir = MARKERS_DIR, run, commandExists, log = () => {},
-}) {
-  const warnings = [];
-  const failed = [];
+// Reconciles the plugins of one harness; managed.plugins[harness] follows each action that succeeded.
+function reconcilePlugins(harness, { home, markers, managed, run, log }) {
+  const before = managed.plugins[harness] ?? {};
+  if (!markers.some(marker => marker.plugin) && isEmpty(before)) return false;
+  const plan = planPlugins({ harness, markers, managed: before, installed: installedPlugins(harness, run, home) });
+  const progress = { ...before };
+  managed.plugins[harness] = progress;
+  for (const action of plan.actions) {
+    const { name } = action.plugin;
+    log(`${harness}: ${action.kind} plugin ${name}`);
+    if (harness === 'opencode') {
+      const { file, text } = readOpenCodeConfig(home);
+      const next = withOpenCodePlugin(text, action.plugin.path, action.kind !== 'uninstall', `~/.config/opencode/${path.basename(file)}`);
+      if (next !== text) atomicWrite(file, next);
+    } else {
+      const codexMarketplaceSource = harness === 'codex'
+        ? readCodexConfig(home).marketplaces?.[CODEX_MARKETPLACE_NAME]?.source : undefined;
+      for (const argv of pluginCommands(harness, action, { codexMarketplaceSource })) {
+        runChecked(run, argv, argv.join(' '));
+      }
+    }
+    if (action.kind === 'uninstall') delete progress[name];
+    else progress[name] = action.plugin;
+  }
+  if (Object.keys(plan.managed).length) managed.plugins[harness] = plan.managed;
+  else delete managed.plugins[harness];
+  return plan.actions.length > 0;
+}
+
+function applyCodexBaseConfig(home, workspace) {
+  const config = readCodexConfig(home);
+  const next = codexBaseConfig(config, { workspace });
+  if (next === config) return false;
+  writeCodexConfig(home, next);
+  return true;
+}
+
+// Never fatal: the results are warnings.
+function advisories({ workspace, run, commandExists, warnings }) {
+  try {
+    const found = findHostArtifacts({ root: workspace, workspace, mounts: workspaceMounts(workspace), artifactsPath: process.env.ArtifactsPath ?? '' });
+    warnings.push(...found.map(warning => warning.replace(/^agent runtime: warning: /, '')));
+  } catch (error) {
+    warnings.push(`could not inspect the project for host build artifacts (${error.message})`);
+  }
+  try {
+    const outside = gitDirOutside(workspace);
+    if (outside) warnings.push(outside);
+  } catch (error) {
+    warnings.push(`could not inspect the Git directory of ${workspace} (${error.message})`);
+  }
+  if (!commandExists('git')) return;
+  // Written only on a difference, so an unchanged start only reads ~/.gitconfig.
+  try {
+    const current = run(['git', 'config', '--global', '--get-all', 'safe.directory']);
+    if (current.status === 0 && current.stdout.trim() === workspace) return;
+    runChecked(run, ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace], 'git config safe.directory');
+  } catch (error) {
+    warnings.push(error.message);
+  }
+}
+
+// Legacy import, Codex base config, MCP servers, plugins; managed.json follows what succeeded.
+function register({ home, state, workspace, markersDir, legacy, run, commandExists, log, warnings, failed }) {
   const managedFile = path.join(state, 'managed.json');
-  let stored;
-  try { stored = loadManaged(managedFile); }
-  catch (error) { return { changed: false, warnings, failed: [error.message] }; }
+  const stored = loadManaged(managedFile);
   const managed = structuredClone(stored);
-  const markers = readMarkers(markersDir, warning => warnings.push(warning));
   let changed = false;
-  for (const harness of HARNESSES) {
-    if (!commandExists(harness)) continue;
+  for (const entry of importLegacyHome({ legacy, stateHome: path.join(state, 'home'), managed, warn: warning => warnings.push(warning) })) {
+    log(`imported ${entry} from the old home`);
+  }
+  const markers = readMarkers(markersDir, warning => warnings.push(warning));
+  const harnesses = HARNESSES.filter(harness => commandExists(harness));
+  // A harness whose config cannot be read fails once; its later steps are skipped.
+  const broken = new Set();
+  const step = (harness, kind, action) => {
+    if (broken.has(harness)) return;
     try {
-      if (reconcile(harness, { home, workspace, markers, managed, run, log, warnings })) changed = true;
+      if (action()) changed = true;
     } catch (error) {
       failed.push(`${harness}: ${error.message}`);
-      if (isEmpty(managed.mcp[harness])) delete managed.mcp[harness];
+      if (error instanceof HarnessConfigError) broken.add(harness);
+      if (isEmpty(managed[kind][harness])) delete managed[kind][harness];
     }
-  }
+  };
+  if (harnesses.includes('codex')) step('codex', 'mcp', () => applyCodexBaseConfig(home, workspace));
+  for (const harness of harnesses) step(harness, 'mcp', () => reconcile(harness, { home, workspace, markers, managed, run, log, warnings }));
+  for (const harness of harnesses) step(harness, 'plugins', () => reconcilePlugins(harness, { home, markers, managed, run, log }));
   if (!isDeepStrictEqual(managed, stored)) {
     try {
       atomicWrite(managedFile, `${JSON.stringify(deepSort(managed), null, 2)}\n`);
@@ -253,5 +333,20 @@ export function configure({
       failed.push(`${managedFile}: ${error.message}`);
     }
   }
+  return changed;
+}
+
+export function configure({
+  home, state = STATE_DIR, workspace, markersDir = MARKERS_DIR, legacy = LEGACY_HOME, startupDir = STARTUP_DIR,
+  run, commandExists, log = () => {},
+}) {
+  const warnings = [];
+  const failed = [];
+  let changed = false;
+  // An unreadable managed.json stops the registration only; hooks and advisories still run.
+  try { changed = register({ home, state, workspace, markersDir, legacy, run, commandExists, log, warnings, failed }); }
+  catch (error) { failed.push(error.message); }
+  runStartupHooks(startupDir, run, message => warnings.push(message));
+  advisories({ workspace, run, commandExists, warnings });
   return { changed, warnings, failed };
 }

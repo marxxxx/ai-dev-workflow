@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync,
+import fs, {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -30,6 +31,13 @@ const serena = {
     codex: { tool_timeout_sec: 300 },
   },
 };
+const superpowers = {
+  id: 'superpowers',
+  plugin: {
+    name: 'superpowers', path: '/opt/superpowers', revision: 'aaa',
+    claudeMarketplace: 'superpowers-dev', codexMarketplace: '/usr/local/share/adw/codex-marketplace',
+  },
+};
 const def = desiredServers([playwright], 'claude', ctx).playwright;
 
 function temp(t, prefix) {
@@ -50,9 +58,12 @@ function writeMarkers(dir, markers) {
 function fakeHarnesses(home) {
   const calls = [];
   const claudeFile = path.join(home, '.claude.json');
+  const claudePlugins = { marketplaces: new Map(), installed: new Set() };
   const run = argv => {
     calls.push(argv);
     const [bin, group, sub, ...rest] = argv;
+    if (bin === 'git') return fakeGit(home, argv);
+    if (group === 'plugin') return bin === 'claude' ? fakeClaudePlugin(claudePlugins, argv) : fakeCodexPlugin(home, argv);
     assert.equal(group, 'mcp');
     if (bin === 'claude') {
       const data = existsSync(claudeFile) ? JSON.parse(readFileSync(claudeFile, 'utf8')) : {};
@@ -99,21 +110,87 @@ function fakeHarnesses(home) {
   return { calls, run };
 }
 
+const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+const fail = stderr => ({ status: 1, stdout: '', stderr });
+
+// claude plugin, as probed with Claude Code 2.1.339: marketplace add is idempotent, install of an
+// installed plugin is a no-op, uninstall of a missing one fails.
+function fakeClaudePlugin(state, argv) {
+  const [, , sub, ...rest] = argv;
+  if (sub === 'list') return ok(JSON.stringify([...state.installed].map(id => ({ id, scope: 'user' }))));
+  if (sub === 'marketplace') {
+    const [action, value] = rest;
+    if (action === 'add') { state.marketplaces.set('superpowers-dev', value); return ok(); }
+    if (!state.marketplaces.has(value)) return fail(`Marketplace '${value}' not found`);
+    if (action === 'remove') state.marketplaces.delete(value);
+    return ok();
+  }
+  const [id, scope, user] = rest;
+  assert.deepEqual([scope, user], ['--scope', 'user']);
+  if (sub === 'install') {
+    if (!state.marketplaces.has(id.split('@')[1])) return fail(`Plugin "${id}" not found in any marketplace`);
+    state.installed.add(id);
+    return ok();
+  }
+  if (sub === 'uninstall') return state.installed.delete(id) ? ok() : fail(`Plugin "${id}" is not installed`);
+  return fail(`unknown claude plugin ${sub}`);
+}
+
+// codex plugin, as probed with Codex 0.174.0: the installed plugins and marketplaces live in
+// config.toml; a marketplace name that exists with another source must be removed first.
+function fakeCodexPlugin(home, argv) {
+  const [, , sub, ...rest] = argv;
+  assert.equal(rest.at(-1), '--json');
+  const config = readCodexConfig(home);
+  config.plugins ??= {};
+  config.marketplaces ??= {};
+  if (sub === 'list') {
+    return ok(JSON.stringify({ installed: Object.keys(config.plugins).map(pluginId => ({ pluginId })), available: [] }));
+  }
+  if (sub === 'marketplace') {
+    const [action, value] = rest;
+    if (action === 'add') {
+      const existing = config.marketplaces['agent-runtime'];
+      if (existing && existing.source !== value) return fail("Error: marketplace 'agent-runtime' is already added from a different source; remove it before adding this source");
+      config.marketplaces['agent-runtime'] = { source_type: 'local', source: value };
+    } else if (action === 'remove') {
+      delete config.marketplaces[value];
+    }
+  } else if (sub === 'add') {
+    if (!config.marketplaces[rest[0].split('@')[1]]) return fail(`marketplace not found for ${rest[0]}`);
+    config.plugins[rest[0]] = { enabled: true };
+  } else if (sub === 'remove') {
+    delete config.plugins[rest[0]];
+  }
+  writeCodexConfig(home, config);
+  return ok();
+}
+
+function fakeGit(home, argv) {
+  const file = path.join(home, '.gitconfig-safe');
+  const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (argv.includes('--get-all')) return current ? ok(current) : { status: 1, stdout: '', stderr: '' };
+  writeFileSync(file, `${argv.at(-1)}\n`);
+  return ok();
+}
+
 function setup(t, { harnesses = ['claude', 'codex', 'opencode'], markers = [playwright, context7, serena] } = {}) {
   const root = temp(t, 'adw-configure-');
   const home = path.join(root, 'home');
   const state = path.join(root, 'state');
   const markersDir = path.join(root, 'features.d');
+  const legacy = path.join(root, 'legacy-home');
+  const startupDir = path.join(root, 'startup.d');
   mkdirSync(home);
   mkdirSync(state);
   writeMarkers(markersDir, markers);
   const fake = fakeHarnesses(home);
   const logs = [];
   const options = {
-    home, state, workspace: '/work', markersDir, run: fake.run,
+    home, state, workspace: '/work', markersDir, legacy, startupDir, run: fake.run,
     commandExists: name => harnesses.includes(name), log: message => logs.push(message),
   };
-  return { root, home, state, markersDir, fake, logs, options };
+  return { root, home, state, markersDir, legacy, startupDir, fake, logs, options };
 }
 
 const backdate = file => utimesSync(file, new Date(2000, 0, 1), new Date(2000, 0, 1));
@@ -124,14 +201,16 @@ test('readMarkers sorts by id and skips an invalid marker with a warning', t => 
   writeFileSync(path.join(dir, 'a.json'), JSON.stringify(playwright));
   writeFileSync(path.join(dir, 'broken.json'), '{ nope');
   writeFileSync(path.join(dir, 'bad-name.json'), JSON.stringify({ id: 'bad', mcp: { name: 'a b', command: '/x' } }));
-  writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ id: 'superpowers', plugin: { name: 'superpowers' } }));
+  writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(superpowers));
+  writeFileSync(path.join(dir, 'bad-plugin.json'), JSON.stringify({ id: 'other', plugin: { name: 'superpowers' } }));
   writeFileSync(path.join(dir, 'notes.txt'), 'ignored');
   const warnings = [];
   const markers = readMarkers(dir, warning => warnings.push(warning));
   assert.deepEqual(markers.map(marker => marker.id), ['playwright', 'serena', 'superpowers']);
-  assert.equal(warnings.length, 2);
+  assert.equal(warnings.length, 3);
   assert.match(warnings.join('\n'), /broken\.json/);
   assert.match(warnings.join('\n'), /bad-name\.json/);
+  assert.match(warnings.join('\n'), /bad-plugin\.json: plugin\.path/);
   assert.deepEqual(readMarkers(path.join(dir, 'missing')), []);
 });
 
@@ -351,11 +430,207 @@ test('configure: harnesses that are not installed are skipped', t => {
   assert.deepEqual([...new Set(codexOnly.fake.calls.map(argv => argv[0]))], ['codex']);
 });
 
-test('configure: an invalid managed.json changes nothing and names the file', t => {
-  const { state, fake, options } = setup(t);
+test('configure: an invalid managed.json changes nothing and names the file, the startup hooks still run', t => {
+  const { state, startupDir, fake, options } = setup(t);
   writeFileSync(path.join(state, 'managed.json'), '{ broken');
-  const r = configure(options);
+  mkdirSync(startupDir);
+  writeFileSync(path.join(startupDir, '10-hook'), '#!/bin/sh\nexit 0\n');
+  chmodSync(path.join(startupDir, '10-hook'), 0o755);
+  const hooks = [];
+  const r = configure({ ...options, run: argv => (argv[0].startsWith('/') ? (hooks.push(argv[0]), ok()) : fake.run(argv)) });
   assert.deepEqual(fake.calls, []);
+  assert.deepEqual(hooks, [path.join(startupDir, '10-hook')]);
   assert.match(r.failed.join('\n'), /managed\.json/);
   assert.equal(readFileSync(path.join(state, 'managed.json'), 'utf8'), '{ broken');
+});
+
+const writeCalls = calls => calls.filter(argv => argv[0] !== 'git' && !argv.includes('list'));
+
+test('configure: superpowers is installed in claude and codex, and an unchanged start only lists', t => {
+  const { home, state, fake, options } = setup(t, { markers: [superpowers] });
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), [
+    ['claude', 'plugin', 'marketplace', 'add', '/opt/superpowers'],
+    ['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['codex', 'plugin', 'marketplace', 'add', '/usr/local/share/adw/codex-marketplace', '--json'],
+    ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
+  ]);
+  assert.deepEqual(readOpenCodeConfig(home).value.plugins, ['/opt/superpowers']);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  for (const harness of ['claude', 'codex', 'opencode']) assert.deepEqual(managed.plugins[harness], { superpowers: superpowers.plugin });
+  fake.calls.length = 0;
+  assert.deepEqual(configure(options), { changed: false, warnings: [], failed: [] });
+  assert.deepEqual(writeCalls(fake.calls), []);
+});
+
+test('configure: a new superpowers revision reinstalls, a dropped Feature uninstalls', t => {
+  const { home, state, markersDir, fake, options } = setup(t, { markers: [superpowers] });
+  configure(options);
+  fake.calls.length = 0;
+  writeMarkers(markersDir, [{ ...superpowers, plugin: { ...superpowers.plugin, revision: 'bbb' } }]);
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), [
+    ['claude', 'plugin', 'uninstall', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['claude', 'plugin', 'marketplace', 'update', 'superpowers-dev'],
+    ['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'add', '/usr/local/share/adw/codex-marketplace', '--json'],
+    ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
+  ]);
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.claude.superpowers.revision, 'bbb');
+
+  fake.calls.length = 0;
+  writeMarkers(markersDir, [playwright]);
+  configure(options);
+  assert.deepEqual(writeCalls(fake.calls).filter(argv => argv[1] === 'plugin'), [
+    ['claude', 'plugin', 'uninstall', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['claude', 'plugin', 'marketplace', 'remove', 'superpowers-dev'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
+  ]);
+  assert.deepEqual(readOpenCodeConfig(home).value.plugins, []);
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.claude, undefined);
+});
+
+test('opencode superpowers is a config entry, comments kept, written once', t => {
+  const { home, fake, options } = setup(t, { harnesses: ['opencode'], markers: [superpowers] });
+  const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '{\n  // mine\n  "plugins": ["my-plugin"]\n}\n');
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(fake.calls, []);
+  const text = readFileSync(file, 'utf8');
+  assert.match(text, /\/\/ mine/);
+  assert.deepEqual(readOpenCodeConfig(home).value.plugins, ['my-plugin', '/opt/superpowers']);
+  backdate(file);
+  const mtime = statSync(file).mtimeMs;
+  assert.equal(configure(options).changed, false);
+  assert.equal(statSync(file).mtimeMs, mtime);
+});
+
+test('configure: the Codex marketplace of the old home is swapped for the static one', t => {
+  const { home, fake, options } = setup(t, { harnesses: ['codex'], markers: [superpowers] });
+  writeCodexConfig(home, {
+    marketplaces: { 'agent-runtime': { source_type: 'local', source: '/home/dev/.cache/ai-dev-workflow/codex-marketplace' } },
+    plugins: { 'superpowers@agent-runtime': { enabled: true } },
+  });
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), [
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'add', '/usr/local/share/adw/codex-marketplace', '--json'],
+    ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
+  ]);
+  assert.equal(readCodexConfig(home).marketplaces['agent-runtime'].source, '/usr/local/share/adw/codex-marketplace');
+});
+
+test('configure: a failing plugin command fails that harness only', t => {
+  const { state, fake, options } = setup(t, { harnesses: ['claude', 'codex'], markers: [superpowers] });
+  const run = argv => (argv[0] === 'claude' && argv[2] === 'install' ? fail('network down') : fake.run(argv));
+  const r = configure({ ...options, run });
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^claude: .*network down/);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.equal(managed.plugins.claude, undefined);
+  assert.ok(managed.plugins.codex.superpowers);
+});
+
+test('configure: the Codex base config trusts the workspace and is written only on a difference', t => {
+  const { home, options } = setup(t, { harnesses: ['codex'], markers: [] });
+  configure(options);
+  const config = readCodexConfig(home);
+  assert.equal(config.cli_auth_credentials_store, 'file');
+  assert.equal(config.check_for_update_on_startup, false);
+  assert.equal(config.projects['/work'].trust_level, 'trusted');
+  const file = path.join(home, '.codex', 'config.toml');
+  backdate(file);
+  const mtime = statSync(file).mtimeMs;
+  assert.equal(configure(options).changed, false);
+  assert.equal(statSync(file).mtimeMs, mtime);
+  const unset = setup(t, { harnesses: [], markers: [] });
+  configure(unset.options);
+  assert.ok(!existsSync(path.join(unset.home, '.codex', 'config.toml')));
+});
+
+test('configure: an invalid ~/.codex/config.toml fails codex once, the others go on', t => {
+  const { home, fake, options } = setup(t, { markers: [playwright, superpowers] });
+  mkdirSync(path.join(home, '.codex'));
+  writeFileSync(path.join(home, '.codex', 'config.toml'), 'nope = [');
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^codex: .*~\/\.codex\/config\.toml/);
+  assert.ok(!fake.calls.some(argv => argv[0] === 'codex'));
+  assert.ok(fake.calls.some(argv => argv[0] === 'claude' && argv[1] === 'plugin'));
+});
+
+test('configure imports the legacy home once, before the Codex base config', t => {
+  const { root, home, state, legacy, logs, options } = setup(t, { harnesses: ['codex'], markers: [] });
+  const stateHome = path.join(state, 'home');
+  mkdirSync(path.join(stateHome, '.codex'), { recursive: true });
+  rmSync(home, { recursive: true });
+  mkdirSync(home);
+  symlinkSync(path.join(stateHome, '.codex'), path.join(home, '.codex'));
+  mkdirSync(path.join(legacy, '.codex'), { recursive: true });
+  writeFileSync(path.join(legacy, '.codex', 'config.toml'), 'model = "old"\n');
+  writeFileSync(path.join(legacy, '.codex', 'auth.json'), '{"token":"old"}');
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.match(logs.join('\n'), /\.codex/);
+  const config = readCodexConfig(home);
+  assert.equal(config.model, 'old');
+  assert.equal(config.projects['/work'].trust_level, 'trusted');
+  assert.equal(readFileSync(path.join(stateHome, '.codex', 'auth.json'), 'utf8'), '{"token":"old"}');
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).legacyHomeImported, true);
+  assert.ok(root);
+});
+
+test('configure runs the startup hooks after the registration, then the advisories', t => {
+  const { root, startupDir, fake, options } = setup(t, { harnesses: ['claude', 'git'], markers: [playwright, superpowers] });
+  const workspace = path.join(root, 'project');
+  mkdirSync(path.join(workspace, 'node_modules', '@esbuild', 'win32-x64'), { recursive: true });
+  writeFileSync(path.join(workspace, '.git'), `gitdir: ${path.join(root, 'elsewhere', '.git')}\n`);
+  mkdirSync(startupDir);
+  writeFileSync(path.join(startupDir, '10-hook'), '#!/bin/sh\nexit 0\n');
+  chmodSync(path.join(startupDir, '10-hook'), 0o755);
+  const order = [];
+  const run = argv => {
+    order.push(argv[0] === path.join(startupDir, '10-hook') ? 'hook' : argv.slice(0, 3).join(' '));
+    return argv[0].startsWith('/') ? ok() : fake.run(argv);
+  };
+  const r = configure({ ...options, workspace, run });
+  assert.deepEqual(r.failed, []);
+  const first = name => order.indexOf(name);
+  assert.ok(first('claude mcp add-json') < first('claude plugin list'));
+  assert.ok(first('claude plugin install') < first('hook'));
+  assert.ok(first('hook') < first('git config --global'));
+  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git').at(-1), ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace]);
+  const warnings = r.warnings.join('\n');
+  assert.match(warnings, /node_modules holds host-platform files/);
+  assert.match(warnings, new RegExp(`target: "${workspace}/node_modules"`));
+  assert.doesNotMatch(warnings, /agent runtime:/);
+  assert.match(warnings, /Git directory/);
+  // safe.directory is set once: the next start only reads it.
+  fake.calls.length = 0;
+  configure({ ...options, workspace, run });
+  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git'), [['git', 'config', '--global', '--get-all', 'safe.directory']]);
+});
+
+test('configure works without .adw/project.json and never reads it', t => {
+  const { root, options } = setup(t, { markers: [playwright, superpowers] });
+  const workspace = path.join(root, 'project');
+  mkdirSync(path.join(workspace, '.adw'), { recursive: true });
+  writeFileSync(path.join(workspace, '.adw', 'project.json'), '{ not json');
+  const reads = t.mock.method(fs, 'readFileSync');
+  syncBuiltinESMExports();
+  let r;
+  try { r = configure({ ...options, workspace }); }
+  finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(r.failed, []);
+  assert.ok(reads.mock.calls.length > 0);
+  const read = reads.mock.calls.map(call => String(call.arguments[0]));
+  assert.ok(!read.some(file => file.includes(path.join('.adw', 'project.json'))), read.join('\n'));
 });
