@@ -17,7 +17,7 @@ const ok = m.id === "serena" && x.name === "serena" && x.command === "/opt/uv/bi
   && same(x.args, ["start-mcp-server", "--project", "${workspace}", "--enable-web-dashboard", "false"])
   && same(x.harnessArgs, { claude: ["--context", "claude-code"], codex: ["--context", "codex"], opencode: ["--context", "ide-assistant"] })
   && same(x.env, { SERENA_HOME: "${home}/.cache/ai-dev-workflow/serena" })
-  && same(x.envVars, []) && same(x.codex, { tool_timeout_sec: 300 });
+  && same(x.envVars, require("child_process").spawnSync("sh", ["-c", "command -v dotnet"]).status === 0 ? ["ArtifactsPath", "NUGET_PACKAGES", "DOTNET_ROOT", "DOTNET_CLI_TELEMETRY_OPTOUT"] : []) && same(x.codex, { tool_timeout_sec: 300 });
 process.exit(ok ? 0 : 1)'
 check "startup hook prepares SERENA_HOME" bash -c 'export HOME=$(mktemp -d) && /usr/local/share/adw/startup.d/20-serena-home \
   && grep -q "agent_interface: tools" "$HOME/.cache/ai-dev-workflow/serena/serena_config.yml" \
