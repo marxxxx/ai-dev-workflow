@@ -20,7 +20,7 @@ const skillsConfig = '../agent-src/config/skills.json';
 const e2ePackage = '../e2e/local/image/package.json';
 const e2eLockfile = '../e2e/local/image/package-lock.json';
 const harnessFiles = ['claude', 'codex', 'opencode'].flatMap(short => [`tools/harness/${short}/package.json`, `tools/harness/${short}/package-lock.json`]);
-const pinnedFiles = ['Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
+const pinnedFiles = ['Dockerfile', 'base/Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
   'tools/inventory.json', 'tools/package.json', 'tools/package-lock.json', 'tools/image-inventory.json', ...harnessFiles];
 
 function fixture(t) {
@@ -197,7 +197,7 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
 test('rendering fails closed when a pinned ARG is missing', t => {
   const root = fixture(t);
   const inventory = JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
-  const current = Object.fromEntries(['Dockerfile', 'tools/package.json', e2ePackage, ...harnessFiles.filter(file => file.endsWith('package.json'))]
+  const current = Object.fromEntries(['Dockerfile', 'base/Dockerfile', 'tools/package.json', e2ePackage, ...harnessFiles.filter(file => file.endsWith('package.json'))]
     .map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
   current.Dockerfile = current.Dockerfile.replace(/^ARG UV_VERSION=.*\n/m, '');
   assert.throws(() => renderDerivedFiles(inventory, current), /UV_VERSION/);
@@ -527,4 +527,14 @@ test('rejects update --only without a value', () => {
   assert.throws(() => parseUpdateArgs(['--only']), /usage/);
   assert.throws(() => parseUpdateArgs(['--only', '']), /usage/);
   assert.throws(() => parseUpdateArgs(['--only', ',']), /usage/);
+});
+
+test('renderDerivedFiles pins the base Dockerfile FROM and CORE_REFRESH', t => {
+  const root = fixture(t);
+  const inventory = JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
+  const current = Object.fromEntries(pinnedFiles.map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
+  const out = renderDerivedFiles(inventory, current);
+  const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(out['base/Dockerfile'], new RegExp(`^FROM ${escape(inventory.baseImage.reference)}$`, 'm'));
+  assert.match(out['base/Dockerfile'], new RegExp(`^ARG CORE_REFRESH=${inventory.coreRefresh.date}$`, 'm'));
 });

@@ -3,6 +3,7 @@
 // tags each as <tag> and latest, and publishes the variants that changed into one registry repository
 // with the variant as tag prefix.
 //   node docker/build.mjs [--tag 2026.09.11] [--no-cache] [--cache-from marxx/ai-dev-workflow]
+//   node docker/build.mjs base [--tag t] [--no-cache]; push-base --repository ghcr.io/<owner>/<repo>/base [--tag t] [--digests-file f]
 //   node docker/build.mjs push --repository marxx/ai-dev-workflow [--tag 2026.09.11] [--digests-file pushed.json]
 // --digests-file records what was pushed, [{ variant, repository, tag, digest }], for CI to attest.
 // The core refresh date (ARG CORE_REFRESH) rebuilds the apt layers; --no-cache is an optional full rebuild.
@@ -18,6 +19,8 @@ export const VARIANTS = [
   { image: 'ai-dev-workflow-node', stack: 'node', tagPrefix: 'node-' },
   { image: 'ai-dev-workflow-dotnet', stack: 'dotnet', tagPrefix: 'dotnet-' },
 ];
+// The base image of the Dev Container Features: one Dockerfile of its own, no stack variants.
+export const BASE = { image: 'ai-dev-workflow-base', dockerfile: 'base/Dockerfile' };
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const COMPONENT = '[a-z0-9]+(?:[._-][a-z0-9]+)*';
 // <namespace>/<name> on Docker Hub, or <host>:<port>/<path> on another registry.
@@ -76,6 +79,29 @@ export function publishPlan({ tag, revision, repository, variant }) {
     output: '--push',
     tags: [`${repository}:${variant.tagPrefix}${tag}`, `${repository}:${variant.tagPrefix}latest`],
   });
+}
+
+function baseArgs({ tag, revision, output, tags, noCache = false }) {
+  return [
+    'buildx', 'build', '-f', path.join(DOCKER_DIR, BASE.dockerfile),
+    ...tags.flatMap(name => ['-t', name]),
+    '--label', `org.opencontainers.image.version=${tag}`,
+    '--label', `org.opencontainers.image.revision=${revision}`,
+    output, '--provenance=false', '--sbom=false',
+    ...(noCache ? ['--no-cache'] : []),
+    path.join(DOCKER_DIR, 'base'),
+  ];
+}
+
+export function basePlan({ tag, revision, noCache = false }) {
+  assertTag(tag);
+  return baseArgs({ tag, revision, noCache, output: '--load', tags: [`${BASE.image}:${tag}`, `${BASE.image}:latest`] });
+}
+
+export function basePublishPlan({ tag, revision, repository }) {
+  assertTag(tag);
+  assertRepository(repository);
+  return baseArgs({ tag, revision, output: '--push', tags: [`${repository}:${tag}`, `${repository}:latest`] });
 }
 
 const VOLATILE_LABELS = ['org.opencontainers.image.version', 'org.opencontainers.image.revision'];
@@ -199,9 +225,46 @@ function push({ tag, repository, digestsFile }) {
   return 0;
 }
 
+function pushBase({ tag, repository, digestsFile }) {
+  const args = basePublishPlan({ tag, revision: gitRevision(), repository });
+  const pushedImages = [];
+  const remoteRef = `${repository}:latest`;
+  const found = remoteLookup(capture(['buildx', 'imagetools', 'inspect', remoteRef, '--format', '{{json .Image}}']));
+  const local = localImage(`${BASE.image}:${tag}`);
+  if (sameImage(local, found.config ?? null)) {
+    console.log(`${remoteRef} unchanged; not pushed`);
+  } else {
+    const status = docker([args]);
+    if (status !== 0) return status;
+    const pushedRef = `${repository}:${tag}`;
+    const pushed = remoteLookup(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Image}}']));
+    assertPublished(local, pushed.config ?? null, pushedRef);
+    const digest = pushedDigest(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Manifest}}']), pushedRef);
+    pushedImages.push({ variant: 'base', repository, tag, digest });
+    console.log(`Pushed ${repository}:{${tag},latest} (${digest}).`);
+  }
+  if (digestsFile) writeFileSync(digestsFile, `${JSON.stringify(pushedImages)}\n`);
+  return 0;
+}
+
+function buildBase({ tag, noCache }) {
+  const plan = basePlan({ tag, revision: gitRevision(), noCache });
+  const drift = findDrift();
+  if (drift.length) {
+    for (const line of drift) console.error(`drift: ${line}`);
+    console.error('Tool pins drifted from tools/inventory.json; run node docker/tools/inventory.mjs sync first.');
+    return 1;
+  }
+  const status = docker([plan]);
+  if (status === 0) console.log(`\nBuilt ${BASE.image}:${tag} (also tagged latest).`);
+  return status;
+}
+
 function main(args) {
   const tag = option(args, '--tag') ?? defaultTag();
   if (args[0] === 'push') return push({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
+  if (args[0] === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
+  if (args[0] === 'base') return buildBase({ tag, noCache: args.includes('--no-cache') });
   const plan = buildPlan({ tag, revision: gitRevision(), noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
   const drift = findDrift();
   if (drift.length) {

@@ -51,7 +51,8 @@ const NPM_GROUPS = [
   { id: 'e2e', packages: inventory => inventory.e2eNpmPackages, manifest: E2E_PACKAGE_JSON, lockfile: E2E_LOCKFILE },
   ...Object.keys(HARNESSES).map(harnessGroup),
 ];
-const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), IMAGE_INVENTORY, 'Dockerfile', DIND_OVERLAY, SKILLS_CONFIG];
+const BASE_DOCKERFILE = 'base/Dockerfile';
+const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), IMAGE_INVENTORY, 'Dockerfile', BASE_DOCKERFILE, DIND_OVERLAY, SKILLS_CONFIG];
 
 export const EXIT_REFRESH_DUE = 3;
 
@@ -69,6 +70,9 @@ const DOCKERFILE_ARGS = {
     TEA_VERSION: inventory => inventory.systemTools.tea,
     DOTNET_SDK_VERSION: inventory => inventory.derivedImages.dotnetSdk,
     DOTNET_EF_VERSION: inventory => inventory.derivedImages.dotnetEf,
+  },
+  [BASE_DOCKERFILE]: {
+    CORE_REFRESH: inventory => inventory.coreRefresh.date,
   },
 };
 
@@ -116,6 +120,8 @@ export function renderDerivedFiles(inventory, current) {
     let text = current[file];
     if (file === 'Dockerfile') {
       text = replaceLine(text, /^FROM [^\r\n]* AS core$/m, `FROM ${inventory.baseImage.reference} AS core`, file);
+    } else if (file === BASE_DOCKERFILE) {
+      text = replaceLine(text, /^FROM \S+$/m, `FROM ${inventory.baseImage.reference}`, file);
     }
     for (const [name, value] of Object.entries(args)) {
       text = replaceLine(text, new RegExp(`^ARG ${name}=[^\\r\\n]*`, 'm'), `ARG ${name}=${value(inventory)}`, file);

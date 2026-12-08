@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertPublished, buildPlan, defaultTag, publishPlan, pushedDigest, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
+import { assertPublished, assertRepository, basePlan, basePublishPlan, buildPlan, defaultTag, publishPlan, pushedDigest, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 
@@ -193,4 +193,25 @@ test('assertPublished fails when the pushed layers differ from the tested image'
 test('the Dockerfile uses no instruction the OCI config comparison in sameImage cannot see', () => {
   const dockerfile = readFileSync(path.join(dockerDir, 'Dockerfile'), 'utf8');
   assert.doesNotMatch(dockerfile, /^\s*(HEALTHCHECK|SHELL|ONBUILD)\b/im);
+});
+
+test('basePlan builds docker/base/Dockerfile with the date tag and latest', () => {
+  const args = basePlan({ tag: '2026.12.08', revision: 'abc' });
+  assert.deepEqual(args.slice(0, 4), ['buildx', 'build', '-f', path.join(dockerDir, 'base', 'Dockerfile')]);
+  assert.ok(args.includes('ai-dev-workflow-base:2026.12.08') && args.includes('ai-dev-workflow-base:latest'));
+  assert.ok(args.includes('--load'));
+});
+
+test('basePublishPlan pushes to the GHCR repository', () => {
+  const args = basePublishPlan({ tag: '2026.12.08', revision: 'abc', repository: 'ghcr.io/marxxxx/ai-dev-workflow/base' });
+  assert.ok(args.includes('--push') && args.includes('ghcr.io/marxxxx/ai-dev-workflow/base:2026.12.08'));
+});
+
+test('assertRepository accepts a GHCR path with three components', () => {
+  assert.doesNotThrow(() => assertRepository('ghcr.io/marxxxx/ai-dev-workflow/base'));
+});
+
+test('the base Dockerfile uses no instruction the OCI config comparison in sameImage cannot see', () => {
+  const text = readFileSync(path.join(dockerDir, 'base', 'Dockerfile'), 'utf8');
+  assert.doesNotMatch(text, /^\s*(HEALTHCHECK|SHELL|ONBUILD|ENTRYPOINT|CMD)\b/im);
 });
