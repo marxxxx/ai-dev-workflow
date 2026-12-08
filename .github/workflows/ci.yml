@@ -6,9 +6,9 @@ name: CI
 # Every action is pinned to a commit SHA; Dependabot (.github/dependabot.yml) proposes new pins.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/143-devcontainer-features]
   push:
-    branches: [main]
+    branches: [main, feat/143-devcontainer-features]
   workflow_dispatch:
     inputs:
       no_cache:
