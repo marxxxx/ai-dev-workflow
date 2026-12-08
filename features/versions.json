@@ -1,27 +1,27 @@
 {
   "azure-cli": {
     "version": "1.0.0",
-    "hash": "sha256:a5bc35bdc2a11dd3acab5a03985ee32d68ed0ffe778edd87a3899fdf1a32e13e"
+    "hash": "sha256:5458f9a4286b4f2de4c03cbcbfe42797f71b2adfe99045cdc23ecb1928960bc3"
   },
   "claude-code": {
     "version": "1.0.0",
-    "hash": "sha256:3df7d9de0478b5fb28165165254d5597d14322b1a454975be593b19ff6e573d8"
+    "hash": "sha256:0959581ec40be1d5fc5f54f5226fb10abe1d1c336c46f890aebb4e128add8bdc"
   },
   "codex": {
     "version": "1.0.0",
-    "hash": "sha256:1eed7b5af75137ecc3fa4b20dec73650154b607691e40df01511c410c9c0654d"
+    "hash": "sha256:f884c45266498544be56bf2fe67166ebdb8f904ad865ef641b5f3a5a12e4e8b9"
   },
   "context7": {
     "version": "1.0.0",
-    "hash": "sha256:a5d7785acc71c6825bec704ca08d3cc15b91635dcb8931d1dd2c73a9172db58c"
+    "hash": "sha256:78193f33ca5feda84476f9b7f59ed40e019e8059e54459b619930477e8984103"
   },
   "docker-in-docker": {
     "version": "1.0.0",
-    "hash": "sha256:9360369eef3299a41c21533cee7e375799d6cdeff6e96b493f1e5bceb5d68b94"
+    "hash": "sha256:55bba98ced7303c6d875ffb1667fd1d6f7cafe2affb6641d898b2a7bce390598"
   },
   "dotnet-stack": {
     "version": "1.0.0",
-    "hash": "sha256:f910853d094d4310f4dbc1d6f2176b8d5d9bbc1ac595ad39209ed421aba43075"
+    "hash": "sha256:d111c5346fc8389bc9dff41914d98735400692455e87dabda7eec9291f97a338"
   },
   "github-cli": {
     "version": "1.0.0",
@@ -29,15 +29,15 @@
   },
   "node-stack": {
     "version": "1.0.0",
-    "hash": "sha256:57de4f34c5c21b332d5d3278cdf6c6e92d7f4be3e04c52f5190b99a7f95c9e59"
+    "hash": "sha256:14ce4e012ec8126f4121e8b3ec9481e17e177006c37779047fd4e51723cf6939"
   },
   "opencode": {
     "version": "1.0.0",
-    "hash": "sha256:f533b157390022396b50ebfcd8452b845960edc988607980defea14d786b8f39"
+    "hash": "sha256:c08784b26c65c08d070abcb7ee1245c00105c108e047c7e1683af2f0d1395af2"
   },
   "playwright": {
     "version": "1.0.0",
-    "hash": "sha256:eefef06a63df0174c6c7c305c5069491fb64eb5e3de2a53a322fab44e65be15b"
+    "hash": "sha256:7ebc56b415d5e18673c9d70943f3212ee5fc99ee100bc96c36efcf1b301120ac"
   },
   "serena": {
     "version": "1.0.0",
@@ -53,6 +53,6 @@
   },
   "toolstack": {
     "version": "1.0.0",
-    "hash": "sha256:823dab642f67c04ef099a850c8f6ba59ad79e0ae89b00603e15ecb85ada6519b"
+    "hash": "sha256:21639301cbe0f8a381b19cd9569ab95ff3a25d89e8173389d4a4e9296b9230c3"
   }
 }
