@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -646,4 +646,29 @@ test('outdated audits every non-harness Feature lockfile', async () => {
   await runOutdated({ inventory: sampleInventory(), sources, today, json: true });
   assert.deepEqual(audited.sort(), ['../features/src/azure-cli', '../features/src/context7', '../features/src/node-stack', '../features/src/playwright',
     '../features/src/serena', '../features/src/toolstack', 'tools'].sort());
+});
+
+// A lockfile removed before regeneration is a from-scratch refresh (transitive dependencies move); the fixture's lockfiles all exist.
+async function refreshedDirs(t, args) {
+  const root = fixture(t);
+  const stub = stubLockfile();
+  const fresh = [];
+  const generateLockfile = (inventory, dir) => {
+    if (!existsSync(path.join(dir, 'package-lock.json'))) fresh.push(path.relative(root, dir));
+    stub(inventory, dir);
+  };
+  await runUpdate({ dir: root, args, sources: updateSources(), today, generateLockfile });
+  return fresh.sort();
+}
+
+test('update --core refreshes the lockfiles of core, build and the non-harness Features from scratch', async t => {
+  assert.deepEqual(await refreshedDirs(t, ['--core']), [
+    '../features/src/azure-cli', '../features/src/context7', '../features/src/node-stack', '../features/src/playwright',
+    '../features/src/serena', '../features/src/toolstack', 'tools', 'tools/build']);
+});
+
+test('update --harnesses refreshes the lockfiles of the harnesses, the harness Features and e2e from scratch', async t => {
+  assert.deepEqual(await refreshedDirs(t, ['--harnesses']), [
+    '../e2e/local/image', '../features/src/claude-code', '../features/src/codex', '../features/src/opencode',
+    'tools/harness/claude', 'tools/harness/codex', 'tools/harness/opencode']);
 });
