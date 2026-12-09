@@ -17,7 +17,7 @@
   },
   "docker-in-docker": {
     "version": "1.0.0",
-    "hash": "sha256:55bba98ced7303c6d875ffb1667fd1d6f7cafe2affb6641d898b2a7bce390598"
+    "hash": "sha256:85862052f2316f3f8c5c6c723a17d040fa59fc38b6ad739455e9e6fab8cc52aa"
   },
   "dotnet-stack": {
     "version": "1.0.0",
@@ -41,7 +41,7 @@
   },
   "serena": {
     "version": "1.0.0",
-    "hash": "sha256:adbd627bdad447cdccbe99167d751c37a21bf4ac5feeff82749f8bce436cfe07"
+    "hash": "sha256:563ee4e3a74295a329ffc0b5093b2f07c557be793dc4880a3607a65772a27b6b"
   },
   "superpowers": {
     "version": "1.0.0",
@@ -53,6 +53,6 @@
   },
   "toolstack": {
     "version": "1.0.0",
-    "hash": "sha256:21639301cbe0f8a381b19cd9569ab95ff3a25d89e8173389d4a4e9296b9230c3"
+    "hash": "sha256:68b73516e4f32c83948d4250c38c697e229e6f44542d91f539bb5439a3a5ec32"
   }
 }

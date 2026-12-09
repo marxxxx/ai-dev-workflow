@@ -25,11 +25,12 @@ function masked(directory, mounts) {
   return mounts.some(mount => target === slashes(mount) || target.startsWith(`${slashes(mount)}/`));
 }
 
-// apps/web/node_modules -> deps-apps-web; a root node_modules -> deps-root.
+// apps/web/node_modules -> adw-nm-${devcontainerId}-apps-web; a root node_modules -> ...-root. The
+// devcontainer CLI fills in ${devcontainerId}, so every project gets its own volume.
 function volumeName(relative) {
   const parent = path.posix.dirname(slashes(relative));
   const slug = parent === '.' ? 'root' : parent.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `deps-${slug || 'root'}`;
+  return `adw-nm-\${devcontainerId}-${slug || 'root'}`;
 }
 
 // pnpm materialises packages as symlinks into its store, so a directory check alone misses
@@ -88,15 +89,13 @@ export function findHostArtifacts({ root, workspace = '/workspace', mounts = [],
     }
   }
   for (const { relative, trace } of traced.slice(0, MAX_TRACE_WARNINGS)) {
-    const volume = volumeName(relative);
+    const source = JSON.stringify(volumeName(relative));
+    const target = JSON.stringify(path.posix.join(slashes(workspace), slashes(relative)));
     warnings.push([
       `agent runtime: warning: ${slashes(relative)} holds host-platform files (${slashes(trace)})`,
       '  and no container volume masks it, so host and container installs overwrite each other.',
-      '  Add to your .adw/compose.yml, under services.ai-dev-workflow.volumes:',
-      '      - type: volume',
-      `        source: ${volume}`,
-      `        target: "${path.posix.join(slashes(workspace), slashes(relative))}"`,
-      `  and declare the volume at the bottom of the file: ${volume}:`,
+      '  Add this volume to "mounts" in .devcontainer/devcontainer.json, then rebuild the container:',
+      `      { "source": ${source}, "target": ${target}, "type": "volume" }`,
     ].join('\n'));
   }
   if (traced.length > MAX_TRACE_WARNINGS) {
@@ -108,8 +107,8 @@ export function findHostArtifacts({ root, workspace = '/workspace', mounts = [],
     warnings.push([
       `agent runtime: warning: in-tree .NET build output (${listed}${output.length > 3 ? ', …' : ''}) is shared with the host`,
       '  and ArtifactsPath is not set, so host and container builds overwrite each other, including',
-      '  obj/project.assets.json and its package paths. Use the .NET image, or set ArtifactsPath in',
-      '  the service environment of your .adw/compose.yml.',
+      '  obj/project.assets.json and its package paths. Add the dotnet-stack Feature, or set ArtifactsPath',
+      '  in "containerEnv" of .devcontainer/devcontainer.json.',
     ].join('\n'));
   }
   return warnings;

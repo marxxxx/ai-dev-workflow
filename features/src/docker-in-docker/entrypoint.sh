@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Root entrypoint of the docker-in-docker Feature. Starts dockerd in the background and waits up to
 # 30 s for it, then runs the given command. Never fatal and never blocks the container start longer
-# than that: a failed start is logged and the container continues without Docker.
+# than that: a failed start is logged and the container continues without Docker. A dockerd that exits
+# (a container without privileges, for example) ends the wait at once.
 set -u
 
 LOG=/var/log/dockerd.log
@@ -23,10 +24,12 @@ start_dockerd() {
   while (( (left = deadline - SECONDS) > 0 )); do
     timeout "$(( left < 5 ? left : 5 ))" docker info >/dev/null 2>&1 && return 0
     sleep 1
+    pgrep -x dockerd >/dev/null 2>&1 || { log "dockerd exited"; return 1; }
   done
+  log 'dockerd is not ready after 30 s'
   return 1
 }
 
-start_dockerd || log "dockerd is not ready after 30 s; continuing without it (see $LOG)"
+start_dockerd || log "continuing without Docker (see $LOG)"
 
 if [[ $# -gt 0 ]]; then exec "$@"; fi

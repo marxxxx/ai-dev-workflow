@@ -54,6 +54,8 @@ if command -v dotnet >/dev/null 2>&1; then
   # installed Serena expects, read-only; the startup hook links it into SERENA_HOME on every start.
   DOTNET=true
   node "$FEATURE_DIR/lib/serena-roslyn.mjs" "$SERENA_SITE/solidlsp/language_servers/csharp_language_server.py" "$RUNTIME/ls"
+else
+  echo 'adw serena: no dotnet on PATH; C# support is not provisioned (install dotnet-stack before serena for it)' >&2
 fi
 chmod -R a+rX,go-w "$RUNTIME" /opt/uv "$PREFIX"
 

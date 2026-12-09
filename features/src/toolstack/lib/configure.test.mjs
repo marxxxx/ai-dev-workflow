@@ -673,7 +673,7 @@ test('configure runs the startup hooks after the registration, then the advisori
   assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git').at(-1), ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace]);
   const warnings = r.warnings.join('\n');
   assert.match(warnings, /node_modules holds host-platform files/);
-  assert.match(warnings, new RegExp(`target: "${workspace}/node_modules"`));
+  assert.match(warnings, new RegExp(`"target": "${workspace}/node_modules"`));
   assert.doesNotMatch(warnings, /agent runtime:/);
   assert.match(warnings, /Git directory/);
   // safe.directory is set once: the next start only reads it.

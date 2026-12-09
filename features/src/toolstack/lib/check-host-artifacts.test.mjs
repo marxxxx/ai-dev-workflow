@@ -30,8 +30,9 @@ test('warns about an unmasked node_modules holding host packages', t => {
   assert.deepEqual(rest, []);
   assert.match(warning, /apps\/web\/node_modules/);
   assert.match(warning, /@rollup\/rollup-win32-x64-msvc/);
-  assert.match(warning, /target: "\/workspace\/apps\/web\/node_modules"/);
-  assert.match(warning, /source: deps-apps-web/);
+  assert.match(warning, /"mounts" in \.devcontainer\/devcontainer\.json/);
+  assert.match(warning, /\{ "source": "adw-nm-\$\{devcontainerId\}-apps-web", "target": "\/workspace\/apps\/web\/node_modules", "type": "volume" \}/);
+  assert.doesNotMatch(warning, /compose\.yml/);
 });
 
 test('stays silent once the node_modules is masked by a mount', t => {
@@ -77,7 +78,7 @@ test('treats Windows command shims as host traces and Linux trees as clean', t =
   const shims = fixture(t);
   tree(shims, { 'node_modules/.bin/tsc.cmd': '', 'node_modules/typescript/index.js': '' });
   assert.match(findHostArtifacts({ root: shims })[0], /\.bin[\\/]tsc\.cmd/);
-  assert.match(findHostArtifacts({ root: shims })[0], /source: deps-root/);
+  assert.match(findHostArtifacts({ root: shims })[0], /"source": "adw-nm-\$\{devcontainerId\}-root"/);
 
   const linux = fixture(t);
   tree(linux, {
@@ -98,6 +99,9 @@ test('warns about in-tree .NET output only without a redirect', t => {
   const [warning] = findHostArtifacts({ root });
   assert.match(warning, /src[\\/]App[\\/]obj/);
   assert.match(warning, /ArtifactsPath/);
+  assert.match(warning, /dotnet-stack Feature/);
+  assert.match(warning, /"containerEnv" of \.devcontainer\/devcontainer\.json/);
+  assert.doesNotMatch(warning, /compose\.yml|\.NET image/);
   assert.deepEqual(findHostArtifacts({ root, artifactsPath: '/home/dev/artifacts' }), []);
 });
 
@@ -213,18 +217,21 @@ test('detects a symlinked node_modules without descending into it', t => {
   assert.match(warning, /@esbuild\/win32-x64/);
 });
 
-test('quotes the target path when it contains YAML-breaking characters', t => {
+test('writes the mount as JSON, with spaces and # kept in the target and the slug', t => {
   const root = fixture(t);
-  // ": " isn't a legal Windows path segment, so use another sequence an unquoted YAML plain
-  // scalar chokes on just the same: a space followed by "#" opens a comment mid-line.
   tree(root, { 'apps/My App #2/node_modules/@esbuild/win32-x64/pkg.json': '' });
   const [warning] = findHostArtifacts({ root });
-  assert.match(warning, /target: "\/workspace\/apps\/My App #2\/node_modules"/);
+  const line = warning.split('\n').find(text => text.trim().startsWith('{'));
+  assert.deepEqual(JSON.parse(line), {
+    source: 'adw-nm-${devcontainerId}-apps-my-app-2',
+    target: '/workspace/apps/My App #2/node_modules',
+    type: 'volume',
+  });
 });
 
 test('names the mask target below the given workspace', t => {
   const root = fixture(t);
   tree(root, { 'apps/web/node_modules/@esbuild/win32-x64/pkg.json': '' });
   const [warning] = findHostArtifacts({ root, workspace: '/workspaces/project' });
-  assert.match(warning, /target: "\/workspaces\/project\/apps\/web\/node_modules"/);
+  assert.match(warning, /"target": "\/workspaces\/project\/apps\/web\/node_modules"/);
 });
