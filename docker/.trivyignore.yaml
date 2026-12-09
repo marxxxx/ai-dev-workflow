@@ -320,7 +320,7 @@ vulnerabilities:
     statement: ".NET dependencies of the Roslyn language server that Serena's pinned revision downloads (.NET image only)."
     expired_at: 2027-01-04
   - id: CVE-2026-109461
-    purls:
-      - "pkg:npm/%40azure/msal-node@5.6.0"
+    paths:
+      - "azure-cli/package-lock.json"
     statement: "The azure-cli Feature installs @azure-devops/mcp 2.11.1 (latest), which depends on msal-node ^5.5.0; the fix is in msal-node 7.1.0, outside that range. The flaw needs an authorization-code login against an attacker-controlled authority; the MCP server signs in against Microsoft Entra only (not verified in its code, so this is a time-boxed acceptance). Re-check when a newer @azure-devops/mcp allows msal-node 7.x."
     expired_at: 2027-03-01
