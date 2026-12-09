@@ -35,6 +35,10 @@ const pinnedFiles = ['Dockerfile', featuresConfig, '../features/versions.json', 
 function fixture(t) {
   const base = mkdtempSync(path.join(tmpdir(), 'agent-inventory-'));
   const root = path.join(base, 'docker');
+  // Whole Features, so versions.json matches them (an entry without its Feature is drift).
+  cpSync(path.join(dockerDir, '../features/src'), path.join(base, 'features/src'), {
+    recursive: true, filter: source => !source.split(path.sep).includes('node_modules'),
+  });
   for (const file of pinnedFiles) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     cpSync(path.join(dockerDir, file), path.join(root, file));
@@ -200,6 +204,7 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
   assert.match(dockerfile, /^ARG DOCKER_CLI_VERSION=5:99\.0\.0-1~debian\.12~bookworm$/m);
   const dind = readFileSync(path.join(root, dindOverlay), 'utf8');
   assert.match(dind, /^ {4}image: docker:99-dind@sha256:def$/m);
+  syncFeaturesConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
   assert.deepEqual(findDrift(root), []);
 });
 
@@ -639,6 +644,7 @@ test('sync creates the Feature files of a Feature that has none yet', t => {
   rmSync(path.join(root, '../features/src/tea'), { recursive: true });
   syncDerivedFiles(root, { regenerateLockfile: false });
   assert.match(readFileSync(path.join(root, '../features/src/tea/pins.env'), 'utf8'), /^TEA_VERSION=/m);
+  syncFeaturesConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
   assert.deepEqual(findDrift(root), []);
 });
 
@@ -772,6 +778,18 @@ test('featureVersionDrift reports a changed hash and a version mismatch', t => {
   assert.deepEqual(featureVersionDrift(root), []);
   setFeatureVersion(path.join(root, 'src/tea'), '1.0.5');
   assert.match(featureVersionDrift(root).join('\n'), /tea.*1\.0\.5.*versions\.json/);
+});
+
+// A removed or renamed Feature would otherwise stay in features.json, which the generator renders into projects.
+test('an entry in versions.json without its Feature dir is drift, and sync removes it', t => {
+  const root = fixtureFeatures(t, { tea: { version: '0.0.0' } });
+  syncFeatureVersions(root);
+  const versions = readVersions(root);
+  writeFileSync(path.join(root, 'versions.json'), JSON.stringify({ ...versions, gone: { version: '1.0.2', hash: 'sha256:x' } }));
+  assert.deepEqual(featureVersionDrift(root), ['features/versions.json: gone has no Feature in features/src; run sync']);
+  assert.deepEqual(syncFeatureVersions(root), ['gone']);
+  assert.deepEqual(Object.keys(readVersions(root)), ['tea']);
+  assert.deepEqual(featureVersionDrift(root), []);
 });
 
 test('renderFeaturesConfig: base null until publishedBase.digest is pinned', () => {

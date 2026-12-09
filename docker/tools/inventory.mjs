@@ -266,8 +266,10 @@ function declaredVersion(featuresDir, id) {
 
 export function syncFeatureVersions(featuresDir) {
   const versions = readVersions(featuresDir);
-  const changed = [];
-  for (const id of featureIds(featuresDir)) {
+  const ids = featureIds(featuresDir);
+  const changed = Object.keys(versions).filter(id => !ids.includes(id));
+  for (const id of changed) delete versions[id];
+  for (const id of ids) {
     const hash = featureHash(path.join(featuresDir, 'src', id));
     const entry = versions[id];
     if (!entry) versions[id] = { version: '1.0.0', hash };
@@ -282,8 +284,10 @@ export function syncFeatureVersions(featuresDir) {
 
 export function featureVersionDrift(featuresDir) {
   const versions = readVersions(featuresDir);
-  const drift = [];
-  for (const id of featureIds(featuresDir)) {
+  const ids = featureIds(featuresDir);
+  const drift = Object.keys(versions).filter(id => !ids.includes(id))
+    .map(id => `features/versions.json: ${id} has no Feature in features/src; run sync`);
+  for (const id of ids) {
     const entry = versions[id];
     if (entry?.hash !== featureHash(path.join(featuresDir, 'src', id))) drift.push(`features/versions.json: ${id} content changed; run sync`);
     if (entry && declaredVersion(featuresDir, id) !== entry.version) {
