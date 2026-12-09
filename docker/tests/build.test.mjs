@@ -207,6 +207,26 @@ test('basePublishPlan pushes to the GHCR repository', () => {
   assert.ok(args.includes('--push') && args.includes('ghcr.io/marxxxx/ai-dev-workflow/base:2026.12.08'));
 });
 
+// Without the published layers as cache, every CI build of the base gives new layers (apt-get upgrade, useradd),
+// sameImage never matches and each push to main republishes the base under a new digest.
+test('the base builds take the published base as cache, as the variants do', () => {
+  const repository = 'ghcr.io/marxxxx/ai-dev-workflow/base';
+  const cacheFlags = args => [args[args.indexOf('--cache-from') + 1], args[args.indexOf('--cache-to') + 1]];
+  assert.deepEqual(cacheFlags(basePlan({ tag: 't', revision: 'r', cacheFrom: repository })), [`type=registry,ref=${repository}:latest`, 'type=inline']);
+  assert.deepEqual(cacheFlags(basePublishPlan({ tag: 't', revision: 'r', repository })), [`type=registry,ref=${repository}:latest`, 'type=inline']);
+  assert.ok(!basePlan({ tag: 't', revision: 'r' }).includes('--cache-from'));
+  assert.throws(() => basePlan({ tag: 't', revision: 'r', cacheFrom: 'Bad/Repo' }), /repository/);
+});
+
+// GHCR answers denied/unauthorized for a package that does not exist yet, as for one the token may not read.
+test('remoteLookup can treat a denied lookup as missing, for the first push of a GHCR package', () => {
+  for (const stderr of ['ERROR: denied: denied', 'unauthorized: authentication required']) {
+    assert.deepEqual(remoteLookup({ status: 1, stdout: '', stderr }, { deniedIsMissing: true }), { missing: true });
+    assert.throws(() => remoteLookup({ status: 1, stdout: '', stderr }), /could not inspect/);
+  }
+  assert.throws(() => remoteLookup({ status: 1, stdout: '', stderr: 'dial tcp: i/o timeout' }, { deniedIsMissing: true }), /i\/o timeout/);
+});
+
 test('assertRepository accepts a GHCR path with three components', () => {
   assert.doesNotThrow(() => assertRepository('ghcr.io/marxxxx/ai-dev-workflow/base'));
 });

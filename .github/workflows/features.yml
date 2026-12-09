@@ -127,7 +127,7 @@ jobs:
       packages: write
       attestations: read # which published digests are attested already
     concurrency:
-      group: features-publish-${{ github.ref }}
+      group: features-publish # one GHCR namespace for every branch that publishes
     outputs:
       attestations: ${{ steps.published.outputs.attestations }}
     steps:
@@ -161,8 +161,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The registry cache (as in ci.yml) keeps an unchanged base byte-identical, so push-base skips it.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the base image
-        run: node docker/build.mjs base --tag "$IMAGE_TAG"
+        run: node docker/build.mjs base --tag "$IMAGE_TAG" --cache-from "$GHCR_NAMESPACE/base"
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
@@ -187,6 +190,11 @@ jobs:
           publish-features: true
           base-path-to-features: ./features/src
           generate-docs: false
+          # Explicit, so a fork or a repository rename cannot publish under another namespace.
+          oci-registry: ghcr.io
+          features-namespace: marxxxx/ai-dev-workflow
+          # The job has contents: read; the action would only warn 14 times that it cannot tag the repository.
+          disable-repo-tagging: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # What to attest: every pinned Feature version, base:latest and the pinned base digest that GitHub holds no
