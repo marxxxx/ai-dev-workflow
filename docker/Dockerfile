@@ -25,13 +25,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # listed explicitly: the entrypoint uses it to convert mounted DER company root certificates. The
 # Docker CLI (with buildx and compose) has no daemon here; the opt-in dind overlay provides one.
 # Vendor/apt repository contents remain mutable; inventory.json does not claim byte-identical builds.
-ARG AZURE_CLI_VERSION=2.94.0-1~bookworm
+ARG AZURE_CLI_VERSION=2.94.1-1~bookworm
 ARG DOCKER_CLI_VERSION=5:29.10.1-1~debian.12~bookworm
 ARG DOCKER_BUILDX_VERSION=0.39.1-1~debian.12~bookworm
 ARG DOCKER_COMPOSE_VERSION=5.8.1-1~debian.12~bookworm
 # Bumped by `inventory.mjs update --core`: a new value invalidates this layer and everything after it.
 # The upgrade applies the Debian security fixes released since the pinned base image was built.
-ARG CORE_REFRESH=2026-12-07
+ARG CORE_REFRESH=2026-12-09
 RUN set -eux; \
     echo "core refresh ${CORE_REFRESH}"; \
     apt-get update; \
@@ -166,8 +166,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # libnss3-tools (certutil) and openssl let dotnet dev-certs trust its certificate on Linux.
 # dotnet-ef goes to /opt/dotnet-tools, not the /home/dev volume; its restore uses a throwaway cache.
-ARG DOTNET_SDK_VERSION=10.0.404
-ARG DOTNET_EF_VERSION=10.0.15
+ARG DOTNET_SDK_VERSION=10.0.405
+ARG DOTNET_EF_VERSION=10.0.16
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends libicu72 libnss3-tools libssl3 openssl; \

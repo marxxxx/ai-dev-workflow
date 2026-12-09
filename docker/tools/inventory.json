@@ -6,11 +6,11 @@
   "npmPackages": {
     "@azure-devops/mcp": "2.11.1",
     "@playwright/mcp": "0.0.86",
-    "@upstash/context7-mcp": "4.9.6",
+    "@upstash/context7-mcp": "4.9.8",
     "ccusage": "20.1.2",
     "jsonc-parser": "3.3.1",
     "playwright": "1.66.0-alpha-2026-11-18",
-    "pnpm": "12.26.0",
+    "pnpm": "12.28.0",
     "smol-toml": "1.9.1",
     "typescript": "7.0.2",
     "typescript-language-server": "6.1.0",
@@ -28,7 +28,7 @@
     "acpx": "0.23.0"
   },
   "systemTools": {
-    "azureCliDebianPackage": "2.94.0-1~bookworm",
+    "azureCliDebianPackage": "2.94.1-1~bookworm",
     "azureDevOpsCliExtension": "1.0.12",
     "dockerBuildxDebianPackage": "0.39.1-1~debian.12~bookworm",
     "dockerCliDebianPackage": "5:29.10.1-1~debian.12~bookworm",
@@ -41,11 +41,11 @@
     "superpowers": "22f0b463e7a5e579904dd6211a520321035526f7"
   },
   "derivedImages": {
-    "dotnetSdk": "10.0.404",
-    "dotnetEf": "10.0.15"
+    "dotnetSdk": "10.0.405",
+    "dotnetEf": "10.0.16"
   },
   "dindImage": {
-    "reference": "docker:29-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679",
+    "reference": "docker:29-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f",
     "docker": "29.10.1"
   },
   "agentSkills": {
@@ -72,7 +72,7 @@
     "auditMinSeverity": "high"
   },
   "coreRefresh": {
-    "date": "2026-12-07",
+    "date": "2026-12-09",
     "openAdvisories": [
       "GHSA-xcx6-jx8p-x3h5"
     ]
