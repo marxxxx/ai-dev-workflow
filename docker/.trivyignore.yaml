@@ -13,6 +13,16 @@
 # their own builds. Each entry is scoped to the file Trivy reports, so a new vendor build (new path)
 # drops out of the entry, and all of them expire together for a re-check.
 vulnerabilities:
+  - id: CVE-2026-140118
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: "npm 11.21.3 from the Node 24.24.0 base image bundles node-tar 7.5.22; the fix is in tar 8.0.0, and even the latest npm (12.2.3) still requires tar ^7.5.22. Agents reach it whenever they run npm. pnpm's bundled tar is not affected."
+    expired_at: 2027-01-04
+  - id: CVE-2026-140119
+    paths:
+      - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"
+    statement: "npm 11.21.3 from the Node 24.24.0 base image bundles node-tar 7.5.22; the fix is in tar 8.0.0, and even the latest npm (12.2.3) still requires tar ^7.5.22. Agents reach it whenever they run npm. pnpm's bundled tar is not affected."
+    expired_at: 2027-01-04
   - id: CVE-2026-140229
     paths:
       - "usr/local/lib/node_modules/npm/node_modules/tar/package.json"

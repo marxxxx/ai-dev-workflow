@@ -1,14 +1,14 @@
 {
   "$comment": "Derived from docker/tools/inventory.json: edit that, then run node docker/tools/inventory.mjs sync.",
   "baseImage": {
-    "reference": "node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f",
-    "node": "24.23.0"
+    "reference": "node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
+    "node": "24.24.0"
   },
   "npmPackages": {
     "@azure-devops/mcp": "2.11.1",
     "@playwright/mcp": "0.0.86",
-    "@upstash/context7-mcp": "4.9.8",
-    "ccusage": "20.1.2",
+    "@upstash/context7-mcp": "4.9.9",
+    "ccusage": "20.1.3",
     "jsonc-parser": "3.3.1",
     "playwright": "1.66.0-alpha-2026-11-18",
     "pnpm": "12.28.0",
@@ -30,10 +30,10 @@
     "dockerCliDebianPackage": "5:29.10.1-1~debian.12~bookworm",
     "dockerComposeDebianPackage": "5.8.1-1~debian.12~bookworm",
     "tea": "0.16.0",
-    "uv": "0.13.13"
+    "uv": "0.13.14"
   },
   "sourceRevisions": {
-    "serena": "ea2578fd3a9e4c6e4ecd6ecabca5b303a5621950",
+    "serena": "09b14b9bdb688bb911d7084b729283fe38de913c",
     "superpowers": "22f0b463e7a5e579904dd6211a520321035526f7"
   },
   "derivedImages": {
