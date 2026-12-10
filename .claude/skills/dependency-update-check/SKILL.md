@@ -66,15 +66,15 @@ a renamed skill, a moved `SKILL.md`, or a dropped `disable-model-invocation` bre
 For a serena / superpowers revision, read the whole range: take the commit count from
 `gh api repos/<owner>/<repo>/compare/<old>...<new>` (`total_commits`) and diff the `CHANGELOG.md`
 between both revisions. Also diff the config templates the image builds on (serena's
-`serena_config.template.yml`, read by `docker/tools/prepare-serena-config.mjs`): a changed default
+`serena_config.template.yml`, read by `features/src/serena/lib/prepare-serena-config.mjs`): a changed default
 there changes the image even when no changelog entry calls it breaking.
 
 ### 2. Classify each update
 
 | Class | Definition |
 |-------|------------|
-| **Non-breaking** | Patch/minor (or a major explicitly allowed by `updatePolicy` — `npmMajorHolds` not hit) with no documented breaking API/CLI/config change for the surfaces this repo touches: Dockerfile build args, `docker/tools/*.mjs`, `docker/*.sh`, MCP server configs, the Features in `features/src/` (`install.sh`, `adw-configure`). |
-| **Adjustable** | Breaking, but the fix is mechanical and low-risk — a renamed CLI flag, moved config path, changed npm export, Dockerfile `ARG` rename — locatable precisely in the changelog and patchable here with a scoped, verifiable change. |
+| **Non-breaking** | Patch/minor (or a major explicitly allowed by `updatePolicy` — `npmMajorHolds` not hit) with no documented breaking API/CLI/config change for the surfaces this repo touches: the `docker/base/Dockerfile` build args, the Features in `features/src/` (`install.sh`, `lib/*.mjs`, `adw-configure`), `docker/tools/*.mjs`, `docker/*.sh`, MCP server configs. |
+| **Adjustable** | Breaking, but the fix is mechanical and low-risk — a renamed CLI flag, moved config path, changed npm export, base `Dockerfile` `ARG` rename — locatable precisely in the changelog and patchable here with a scoped, verifiable change. |
 | **Needs a decision** | Safe adaptation is unclear; affects security posture, authentication flows, or removes a relied-on feature; or `updatePolicy.npmMajorHolds` currently blocks the package at an old major and upstream has moved further ahead. |
 
 ### 3. Act per class
@@ -87,10 +87,11 @@ there changes the image even when no changelog entry calls it breaking.
    otherwise run the group update, revert the held pin in `inventory.json`, run `node docker/tools/inventory.mjs sync`, and open the
    decision issue (only `--core` or plain `update` records the refresh date, so a due refresh must still run).
 2. `node docker/tools/inventory.mjs check` must pass (no drift).
-3. `node docker/build.mjs` — confirm all three images still build.
-4. Run `npm ci --prefix docker/tools --ignore-scripts`, then `bash docker/verify-runtime.sh`, the
-   same verification CI's container job runs (unit tests, in-image tool and MCP probes, runtime and
-   dind smoke, Serena C#), **if a container runtime is available**; note in the PR if it could not run.
+3. `npm ci --prefix docker/tools/build --ignore-scripts` (once; installs the devcontainer CLI), then
+   `node docker/build.mjs` — confirm the base and every test image still build.
+4. Run `bash docker/verify-runtime.sh`, the same verification CI's container job runs (unit tests,
+   Feature unit tests, in-image tool and MCP probes, devcontainer smoke, Serena C#), **if a container
+   runtime is available**; note in the PR if it could not run.
 5. Open a PR titled `chore(docker): update <deps> (non-breaking)` summarizing each bump with a link
    to its changelog / release notes, naming which group moved (harness, core, outside the image) and why
    (7-day interval, advisory id, or request), and stating what was verified (check, build, tests).
@@ -98,13 +99,13 @@ there changes the image even when no changelog entry calls it breaking.
 **Adjustable breaking → PR with fixes**
 
 1. Apply the same `update` / `sync` steps for this subset.
-2. Make the **minimal** corresponding changes in `docker/Dockerfile`, `docker/*.sh`,
-   `docker/tools/*.mjs`, or MCP/config wiring so the stack keeps working — do not over-refactor
+2. Make the **minimal** corresponding changes in the Features (`features/src/<id>/`), `docker/base/Dockerfile`,
+   `docker/*.sh`, `docker/tools/*.mjs`, or MCP/config wiring so the stack keeps working — do not over-refactor
    beyond what the breaking change requires.
 3. Verify with `inventory.mjs check`, `node docker/build.mjs`, and `docker/verify-runtime.sh` (step 4 above).
 4. Open a PR titled `fix(docker): adapt to <dep> breaking change` that: quotes the specific
    breaking change from the changelog, explains the adjustment, and lists verification steps. Flag
-   anything you could not verify locally (e.g. requires the published Docker Hub image or a live
+   anything you could not verify locally (e.g. requires the published Features on GHCR or a live
    Azure DevOps org).
 
 **Needs a decision → issue, no code change**
@@ -133,7 +134,7 @@ there changes the image even when no changelog entry calls it breaking.
 
 ## Common Mistakes
 
-- Editing `docker/Dockerfile` `FROM`/`ARG` or `package-lock.json` by hand instead of via `inventory.json`.
+- Editing the `docker/base/Dockerfile` `FROM`/`ARG` lines, a Feature's `pins.env` or a `package-lock.json` by hand instead of via `inventory.json`.
 - Bundling a mechanical breaking-change fix into the non-breaking PR "since it's small."
 - Bumping a pin that `npmMajorHolds` is deliberately holding without opening a decision issue.
 - Claiming build/tests passed without a container runtime — say so instead of implying full

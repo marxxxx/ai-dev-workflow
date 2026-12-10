@@ -21,7 +21,9 @@ The script first checks every pin against `tools/inventory.json`. It builds the 
 `ai-dev-workflow-base:<tag>` from `docker/base/Dockerfile`, then the three test images
 `ai-dev-workflow`, `ai-dev-workflow-node` and `ai-dev-workflow-dotnet` on top of it with
 `devcontainer build`, installing the Features from `features/src/` (the toolstack, the harness CLIs,
-the MCP servers and the stack tools). `--no-cache` rebuilds only the base; the Feature layers rebuild
+the MCP servers and the stack tools), and `ai-dev-workflow-dind` (the generic set plus
+`docker-in-docker`), which is only scanned: it needs a privileged container, and the Feature's own
+test covers its runtime. `--no-cache` rebuilds only the base; the Feature layers rebuild
 on it. `published` builds the widest composition from the base digest and Feature versions pinned in
 `agent-src/config/features.json`, which is what a consumer gets from GHCR.
 
@@ -40,7 +42,7 @@ longer published to.
 The base image and the Features run on developers' machines, so nothing is published without a scan.
 Maintainers: duties, handling findings and incidents are in [the supply-chain runbook](../docs/supply-chain-security.md).
 
-- **Gate.** After `verify-runtime.sh`, CI scans the base and the three test images with Trivy
+- **Gate.** After `verify-runtime.sh`, CI scans the base, the three test images and the dind scan image with Trivy
   (`docker/scan.mjs`). It fails on CRITICAL and HIGH vulnerabilities that already have a fixed version,
   in Debian packages, npm, Python, Go binaries and .NET alike. `features.yml` scans the base image and
   `features/src` again before it publishes. Results, unfixed ones included, show up under
@@ -62,8 +64,8 @@ Maintainers: duties, handling findings and incidents are in [the supply-chain ru
   the zizmor *Workflow lint* job). Dependabot proposes new pins after a 7-day cooldown, for Actions
   only. Everything else stays with `tools/inventory.json`.
 
-The base image and every Feature get a signed SLSA build provenance and a CycloneDX SBOM attestation,
-made with GitHub artifact attestations (Sigstore) by `features.yml`. To verify one before you use it:
+Every Feature gets a signed SLSA build provenance attestation, the base image also a CycloneDX SBOM
+attestation, made with GitHub artifact attestations (Sigstore) by `features.yml`. To verify one before you use it:
 
 ```text
 gh attestation verify oci://ghcr.io/marxxxx/ai-dev-workflow/base:<tag> -R marxxxx/ai-dev-workflow
@@ -585,7 +587,7 @@ node docker/tools/inventory.mjs check        # drift gate (CI and build.mjs)
   Serena's language server needs `lib/tsserver.js`, which native TypeScript 7 no
   longer ships. It must also be the version Serena pins tsserver to for untrusted
   projects (`DEFAULT_TYPESCRIPT_VERSION` in Serena's source):
-  `tools/serena-typescript.mjs` links it into Serena's home and fails the build on a
+  `features/src/serena/lib/serena-typescript.mjs` links it into Serena's home and fails the build on a
   mismatch.
 - `npmFollowDependency`: `playwright` always equals the exact version `@playwright/mcp`
   depends on, so the installed Chromium matches the MCP.
@@ -617,12 +619,10 @@ Update workflow:
 3. `npm test`, `bash docker/verify-runtime.sh`, `node docker/scan.mjs` (needs Trivy; CI runs it anyway), then the live acceptance below.
 4. Commit `tools/inventory.json` together with the derived files.
 
-Consuming projects pick up `:latest` on their next `docker compose run`; logins
-survive in the `agent-home` volume. To stay on a known build, or to roll back, set
-`AGENT_IMAGE` to a dated tag such as `ai-dev-workflow-node:2026.09.11` (published:
-`marxx/ai-dev-workflow:node-2026.09.11`). Old tags remain
-until removed with `docker image rm`. Do not add these dependencies to the
-zero-dependency generator or run the generator in the image.
+The local images are test images for this repository only; a consuming project's container cannot
+run them and keeps the published Docker Hub images (`marxx/ai-dev-workflow:<variant>-<date>`, chosen
+with `AGENT_IMAGE`). Do not add these dependencies to the zero-dependency generator or run the
+generator in the image.
 
 Linux CI builds the test images and performs credential-free checks (`verify-runtime.sh`): the
 docker unit tests, the Feature tests (`npm run test:features`), `verify-tools.sh` in each test image

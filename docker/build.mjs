@@ -273,7 +273,6 @@ export function main(args, { findDrift: drifted = findDrift, spawn = spawnSync, 
     rmSync(tmp, { recursive: true, force: true });
   }
   console.log(`\nBuilt ${VARIANTS.map(variant => `${variant.image}:${tag}`).join(', ')} (also tagged latest).`);
-  console.log(`Pin a project to this build with AGENT_IMAGE=<image>:${tag}.`);
   return 0;
 }
 

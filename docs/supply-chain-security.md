@@ -20,7 +20,7 @@ To be walked through any of it, ask your agent: the project skill `supply-chain-
 | **Nightly rescan** (`image-scan.yml`) | A CVE disclosed after an image was published going unnoticed | — |
 | **Pinned workflows** (every `uses:` on a commit SHA, enforced by zizmor) | A hijacked action tag running in CI (as with trivy-action in March 2026) | A malicious commit you pin on purpose |
 | **Dependabot cooldown** (7 days, Actions only) | Adopting a hijacked action release in its first week | — |
-| **Attestations** (signed provenance + SBOM per published digest, by `features.yml`) | Developers running an image or Feature this CI didn't build | An artifact this CI built from bad inputs |
+| **Attestations** (signed provenance per published digest, plus an SBOM for the base image, by `features.yml`) | Developers running an image or Feature this CI didn't build | An artifact this CI built from bad inputs |
 | **Feature collection** (`features.yml`): Trivy scan of the base image and of `features/src` (`docker/scan.mjs --image`, `--fs`) before every publish | Publishing the base image or a Feature with a fixable CRITICAL or HIGH finding | Unfixed CVEs; malicious code without a CVE |
 
 ## What runs on its own

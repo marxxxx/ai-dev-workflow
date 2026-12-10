@@ -135,7 +135,8 @@ hand-edit them (`node docker/tools/inventory.mjs update | sync | check`). See `d
 
 `node docker/build.mjs` builds the base image from `docker/base/Dockerfile`, then the test images
 (`ai-dev-workflow[-node|-dotnet]`) from the Features with `devcontainer build`; `verify-runtime.sh` and
-`docker/scan.mjs` check them, `build.mjs published` builds what GHCR serves. Nothing is published to
+`docker/scan.mjs` check them (`ai-dev-workflow-dind`, generic plus docker-in-docker, is only scanned),
+`build.mjs published` builds what GHCR serves. Nothing is published to
 Docker Hub any more.
 
 The Dev Container Features live in `features/` (`src/<id>/`, tests in `test/`, run through
