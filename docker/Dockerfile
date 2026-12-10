@@ -5,7 +5,7 @@
 #   docker build -f docker/Dockerfile --build-arg STACK=node -t ai-dev-workflow-node docker
 ARG STACK=generic
 
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS core
+FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS core
 
 ENV DEBIAN_FRONTEND=noninteractive \
     APP_USER=dev \
@@ -25,13 +25,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # listed explicitly: the entrypoint uses it to convert mounted DER company root certificates. The
 # Docker CLI (with buildx and compose) has no daemon here; the opt-in dind overlay provides one.
 # Vendor/apt repository contents remain mutable; inventory.json does not claim byte-identical builds.
-ARG AZURE_CLI_VERSION=2.94.0-1~bookworm
+ARG AZURE_CLI_VERSION=2.94.1-1~bookworm
 ARG DOCKER_CLI_VERSION=5:29.10.1-1~debian.12~bookworm
 ARG DOCKER_BUILDX_VERSION=0.39.1-1~debian.12~bookworm
 ARG DOCKER_COMPOSE_VERSION=5.8.1-1~debian.12~bookworm
 # Bumped by `inventory.mjs update --core`: a new value invalidates this layer and everything after it.
 # The upgrade applies the Debian security fixes released since the pinned base image was built.
-ARG CORE_REFRESH=2026-12-07
+ARG CORE_REFRESH=2026-12-10
 RUN set -eux; \
     echo "core refresh ${CORE_REFRESH}"; \
     apt-get update; \
@@ -101,8 +101,8 @@ RUN set -eux; \
 
 # Pin uv and install Serena as a real offline-usable tool, including its Python runtime.
 COPY tools/prepare-serena-config.mjs tools/serena-typescript.mjs /tmp/
-ARG UV_VERSION=0.13.13
-ARG SERENA_REVISION=ea2578fd3a9e4c6e4ecd6ecabca5b303a5621950
+ARG UV_VERSION=0.13.14
+ARG SERENA_REVISION=09b14b9bdb688bb911d7084b729283fe38de913c
 RUN set -eux; \
     curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/install-uv.sh; \
     sh /tmp/install-uv.sh; \
@@ -166,8 +166,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # libnss3-tools (certutil) and openssl let dotnet dev-certs trust its certificate on Linux.
 # dotnet-ef goes to /opt/dotnet-tools, not the /home/dev volume; its restore uses a throwaway cache.
-ARG DOTNET_SDK_VERSION=10.0.404
-ARG DOTNET_EF_VERSION=10.0.15
+ARG DOTNET_SDK_VERSION=10.0.405
+ARG DOTNET_EF_VERSION=10.0.16
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends libicu72 libnss3-tools libssl3 openssl; \
