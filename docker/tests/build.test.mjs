@@ -11,7 +11,8 @@ test('testImagePlan tags the date tag and latest, without --no-cache', () => {
   const [cli, args] = testImagePlan({ tag: '2026.12.08', stack: 'node', workspace: '/w', cli: 'devcontainer' });
   assert.equal(cli, 'devcontainer');
   assert.deepEqual(args, ['build', '--workspace-folder', '/w', '--image-name', 'ai-dev-workflow-node:2026.12.08', '--image-name', 'ai-dev-workflow-node:latest']);
-  assert.deepEqual(VARIANTS.map(v => v.stack), ['generic', 'node', 'dotnet']);
+  assert.deepEqual(VARIANTS.map(v => v.stack), ['generic', 'node', 'dotnet', 'dind']);
+  assert.equal(testImagePlan({ tag: 't', stack: 'dind', workspace: '/w' })[1][4], 'ai-dev-workflow-dind:t');
 });
 
 test('testImagePlan rejects bad tags and unknown stacks', () => {
@@ -26,15 +27,15 @@ test('main refuses to build when findDrift reports drift', () => {
   assert.deepEqual(calls, []);
 });
 
-test('main builds the base, then the three test images on it, and --no-cache only reaches the base', () => {
+test('main builds the base, then the test images and the dind scan image on it, and --no-cache only reaches the base', () => {
   const calls = [];
   const spawn = (command, args) => { calls.push([command, args]); return { status: 0 }; };
   assert.equal(main(['--tag', 't', '--no-cache'], { findDrift: () => [], spawn }), 0);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
   assert.equal(calls[0][0], 'docker');
   assert.ok(calls[0][1].includes('--no-cache') && calls[0][1].includes('ai-dev-workflow-base:t'));
   assert.deepEqual(calls.slice(1).map(([, args]) => args[args.indexOf('--image-name') + 1]),
-    ['ai-dev-workflow:t', 'ai-dev-workflow-node:t', 'ai-dev-workflow-dotnet:t']);
+    ['ai-dev-workflow:t', 'ai-dev-workflow-node:t', 'ai-dev-workflow-dotnet:t', 'ai-dev-workflow-dind:t']);
   for (const [, args] of calls.slice(1)) assert.ok(!args.includes('--no-cache'));
 });
 

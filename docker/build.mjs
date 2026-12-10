@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the base image (docker/base/Dockerfile), then the three test images ai-dev-workflow[-node|-dotnet]
-// with `devcontainer build` from the Dev Container Features in features/src, each tagged <tag> and latest.
+// and the scan-only image ai-dev-workflow-dind with `devcontainer build` from the Dev Container Features in
+// features/src, each tagged <tag> and latest.
 //   node docker/build.mjs [--tag 2026.09.11] [--no-cache]   # --no-cache rebuilds only the base; the Feature layers rebuild on it
 //   node docker/build.mjs base [--tag t] [--no-cache] [--cache-from ghcr.io/<owner>/<repo>/base]
 //   node docker/build.mjs published                          # the widest published composition on the pinned base digest, as ai-dev-workflow-published:latest
@@ -22,6 +23,8 @@ export const VARIANTS = [
   { image: 'ai-dev-workflow', stack: 'generic' },
   { image: 'ai-dev-workflow-node', stack: 'node' },
   { image: 'ai-dev-workflow-dotnet', stack: 'dotnet' },
+  // Scanned, never run by verify-runtime.sh (docker-in-docker needs a privileged container).
+  { image: 'ai-dev-workflow-dind', stack: 'dind' },
 ];
 // The base image of the Dev Container Features: one Dockerfile of its own, no stack variants.
 export const BASE = { image: 'ai-dev-workflow-base', dockerfile: 'base/Dockerfile' };

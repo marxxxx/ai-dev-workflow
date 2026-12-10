@@ -6,15 +6,20 @@ import path from 'node:path';
 import { copyFeatures } from '../features/run-tests.mjs';
 
 const COMMON = ['toolstack', 'claude-code', 'codex', 'opencode', 'superpowers', 'serena', 'playwright', 'context7', 'github-cli', 'tea', 'azure-cli'];
-// No docker-in-docker: its smoke is the Feature test.
+// The images verify-runtime.sh runs. No docker-in-docker: its smoke is the Feature test.
 export const TEST_COMPOSITIONS = {
   generic: COMMON,
   node: [...COMMON, 'node-stack'],
   dotnet: [...COMMON, 'dotnet-stack'],
 };
+// Built and image-scanned only: docker-in-docker needs a privileged container, its runtime is the Feature test.
+export const SCAN_COMPOSITIONS = {
+  dind: [...COMMON, 'docker-in-docker'],
+};
+const COMPOSITIONS = { ...TEST_COMPOSITIONS, ...SCAN_COMPOSITIONS };
 
 // ids overrides the stack's composition (the published fixture).
-export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, ids = TEST_COMPOSITIONS[stack] }) {
+export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, ids = COMPOSITIONS[stack] }) {
   if (!ids) throw new Error(`unknown stack "${stack}"`);
   return {
     image: baseImage,
@@ -35,8 +40,8 @@ export function prepareFixture({ stack, baseImage, featuresDir, tmp }) {
   return workspace;
 }
 
-// The composition of the widest published set: the dotnet stack plus node-stack.
-export const PUBLISHED_COMPOSITION = [...TEST_COMPOSITIONS.dotnet, 'node-stack'];
+// The widest published set, every Feature: the dotnet stack plus node-stack and docker-in-docker.
+export const PUBLISHED_COMPOSITION = [...TEST_COMPOSITIONS.dotnet, 'node-stack', 'docker-in-docker'];
 
 // A workspace that builds from what is published: the pinned base digest and ${registry}/${id}:${version}
 // for every Feature, no local copies. Refuses a features.json that has no base digest yet.

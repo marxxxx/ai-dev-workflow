@@ -8,9 +8,10 @@ import { FINDINGS, IGNOREFILE, fsScanArgs, scanImages, scanOutcome, scanPlan, wi
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 const valueOf = (args, flag) => args[args.indexOf(flag) + 1];
 
-test('scanImages local: base plus the three test images', () => {
-  assert.deepEqual(scanImages({ tag: 't' }).map(i => i.ref), ['ai-dev-workflow-base:t', 'ai-dev-workflow:t', 'ai-dev-workflow-node:t', 'ai-dev-workflow-dotnet:t']);
-  assert.deepEqual(scanImages({ tag: 't' }).map(i => i.name), ['base', 'generic', 'node', 'dotnet']);
+test('scanImages local: base, the three test images and the dind scan image', () => {
+  assert.deepEqual(scanImages({ tag: 't' }).map(i => i.ref),
+    ['ai-dev-workflow-base:t', 'ai-dev-workflow:t', 'ai-dev-workflow-node:t', 'ai-dev-workflow-dotnet:t', 'ai-dev-workflow-dind:t']);
+  assert.deepEqual(scanImages({ tag: 't' }).map(i => i.name), ['base', 'generic', 'node', 'dotnet', 'dind']);
   assert.throws(() => scanImages({ tag: 'bad tag' }), /tag/);
 });
 

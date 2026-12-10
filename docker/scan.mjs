@@ -2,7 +2,7 @@
 // Scans the agent images with Trivy: the gate CI applies before it publishes, and the nightly rescan of
 // the published images. It fails on CRITICAL and HIGH vulnerabilities that have a fixed version and are
 // not accepted in docker/.trivyignore.yaml.
-//   node docker/scan.mjs [--tag latest]                          the locally built base and test images (docker/build.mjs)
+//   node docker/scan.mjs [--tag latest]                          the locally built base, test and dind scan images (docker/build.mjs)
 //   node docker/scan.mjs --published                             the pinned base digest and the published composition (node docker/build.mjs published)
 //   node docker/scan.mjs --image <ref>                           exactly that one image (the base image)
 //   node docker/scan.mjs --fs <path>                             a source tree (the Features): vulnerabilities and secrets

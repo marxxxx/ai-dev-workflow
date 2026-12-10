@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtureConfig, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
+import { fixtureConfig, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, SCAN_COMPOSITIONS, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
 
 const featuresDir = fileURLToPath(new URL('../../features', import.meta.url));
 
@@ -21,6 +21,17 @@ test('the generic composition has no stack Feature and no docker-in-docker', () 
   const ids = TEST_COMPOSITIONS.generic;
   assert.ok(!ids.includes('docker-in-docker') && !ids.some(id => id.endsWith('-stack')));
   assert.equal(ids[0], 'toolstack');
+});
+
+test('the dind scan composition is the generic one plus docker-in-docker', () => {
+  assert.deepEqual(SCAN_COMPOSITIONS.dind, [...TEST_COMPOSITIONS.generic, 'docker-in-docker']);
+  assert.equal(Object.keys(fixtureConfig({ stack: 'dind', baseImage: 'b' }).features).at(-1), './docker-in-docker');
+  assert.throws(() => fixtureConfig({ stack: 'go', baseImage: 'b' }), /stack/);
+});
+
+// Nothing is published unscanned: the image `build.mjs published` builds and scan.mjs --published scans carries them all.
+test('the published composition is every Feature in features/src', () => {
+  assert.deepEqual([...PUBLISHED_COMPOSITION].sort(), readdirSync(path.join(featuresDir, 'src')).sort());
 });
 
 test('prepareFixture copies the current features/src into a fresh directory each time', () => {
