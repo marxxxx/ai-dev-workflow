@@ -3,28 +3,30 @@
 // with `devcontainer build` from the Dev Container Features in features/src, each tagged <tag> and latest.
 //   node docker/build.mjs [--tag 2026.09.11] [--no-cache]   # --no-cache rebuilds only the base; the Feature layers rebuild on it
 //   node docker/build.mjs base [--tag t] [--no-cache] [--cache-from ghcr.io/<owner>/<repo>/base]
+//   node docker/build.mjs published                          # the widest published composition on the pinned base digest, as ai-dev-workflow-published:latest
 //   node docker/build.mjs push-base --repository ghcr.io/<owner>/<repo>/base [--tag t] [--digests-file f]
 // --digests-file records what was pushed, [{ variant, repository, tag, digest }], for CI to attest.
 // The core refresh date (ARG CORE_REFRESH) rebuilds the apt layers; --no-cache is an optional full rebuild.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { prepareFixture } from './devcontainer-fixture.mjs';
+import { prepareFixture, publishedFixture } from './devcontainer-fixture.mjs';
 import { findDrift } from './tools/inventory.mjs';
 
 const DOCKER_DIR = fileURLToPath(new URL('.', import.meta.url));
 const FEATURES_DIR = path.join(DOCKER_DIR, '..', 'features');
 export const DEVCONTAINER_CLI = path.join(DOCKER_DIR, 'tools/build/node_modules/.bin/devcontainer');
-// tagPrefix: only docker/scan.mjs still reads it, to name the Docker Hub refs it scans.
 export const VARIANTS = [
-  { image: 'ai-dev-workflow', stack: 'generic', tagPrefix: '' },
-  { image: 'ai-dev-workflow-node', stack: 'node', tagPrefix: 'node-' },
-  { image: 'ai-dev-workflow-dotnet', stack: 'dotnet', tagPrefix: 'dotnet-' },
+  { image: 'ai-dev-workflow', stack: 'generic' },
+  { image: 'ai-dev-workflow-node', stack: 'node' },
+  { image: 'ai-dev-workflow-dotnet', stack: 'dotnet' },
 ];
 // The base image of the Dev Container Features: one Dockerfile of its own, no stack variants.
 export const BASE = { image: 'ai-dev-workflow-base', dockerfile: 'base/Dockerfile' };
+// The test image `node docker/build.mjs published` builds from the published base digest and Features.
+export const PUBLISHED_IMAGE = 'ai-dev-workflow-published';
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const COMPONENT = '[a-z0-9]+(?:[._-][a-z0-9]+)*';
 // <namespace>/<name> on Docker Hub, or <host>:<port>/<path> on another registry.
@@ -216,9 +218,23 @@ function buildBase({ tag, noCache, cacheFrom }) {
   return status;
 }
 
+function buildPublished({ spawn }) {
+  const featuresConfig = JSON.parse(readFileSync(path.join(DOCKER_DIR, '../agent-src/config/features.json'), 'utf8'));
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-build-'));
+  try {
+    const workspace = publishedFixture({ featuresConfig, tmp });
+    const status = run([[DEVCONTAINER_CLI, ['build', '--workspace-folder', workspace, '--image-name', `${PUBLISHED_IMAGE}:latest`]]], spawn);
+    if (status === 0) console.log(`\nBuilt ${PUBLISHED_IMAGE}:latest from the published base and Features.`);
+    return status;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 export function main(args, { findDrift: drifted = findDrift, spawn = spawnSync } = {}) {
   const tag = option(args, '--tag') ?? defaultTag();
   if (args[0] === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
+  if (args[0] === 'published') return buildPublished({ spawn });
   if (args[0] === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
   const drift = drifted();
   if (drift.length) {

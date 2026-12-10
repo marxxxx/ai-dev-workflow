@@ -13,8 +13,8 @@ export const TEST_COMPOSITIONS = {
   dotnet: [...COMMON, 'dotnet-stack'],
 };
 
-export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}` }) {
-  const ids = TEST_COMPOSITIONS[stack];
+// ids overrides the stack's composition (the published fixture).
+export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, ids = TEST_COMPOSITIONS[stack] }) {
   if (!ids) throw new Error(`unknown stack "${stack}"`);
   return {
     image: baseImage,
@@ -32,5 +32,25 @@ export function prepareFixture({ stack, baseImage, featuresDir, tmp }) {
   mkdirSync(dir);
   copyFeatures(path.join(featuresDir, 'src'), dir);
   writeFileSync(path.join(dir, 'devcontainer.json'), `${JSON.stringify(fixtureConfig({ stack, baseImage }), null, 2)}\n`);
+  return workspace;
+}
+
+// The composition of the widest published set: the dotnet stack plus node-stack.
+export const PUBLISHED_COMPOSITION = [...TEST_COMPOSITIONS.dotnet, 'node-stack'];
+
+// A workspace that builds from what is published: the pinned base digest and ${registry}/${id}:${version}
+// for every Feature, no local copies. Refuses a features.json that has no base digest yet.
+export function publishedFixture({ featuresConfig, tmp }) {
+  const { registry, base, features } = featuresConfig;
+  if (typeof base !== 'string' || !/@sha256:[0-9a-f]{64}$/.test(base)) {
+    throw new Error('features.json has no pinned base digest (base): publish the base image and pin it first');
+  }
+  const missing = PUBLISHED_COMPOSITION.filter(id => !features?.[id]);
+  if (missing.length) throw new Error(`features.json has no version for: ${missing.join(', ')}`);
+  const workspace = mkdtempSync(path.join(tmp, 'adw-published-'));
+  const dir = path.join(workspace, '.devcontainer');
+  mkdirSync(dir);
+  const config = fixtureConfig({ baseImage: base, ids: PUBLISHED_COMPOSITION, featureRef: id => `${registry}/${id}:${features[id]}` });
+  writeFileSync(path.join(dir, 'devcontainer.json'), `${JSON.stringify(config, null, 2)}\n`);
   return workspace;
 }

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtureConfig, prepareFixture, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
+import { fixtureConfig, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
 
 const featuresDir = fileURLToPath(new URL('../../features', import.meta.url));
 
@@ -31,6 +31,43 @@ test('prepareFixture copies the current features/src into a fresh directory each
     assert.notEqual(a, b);
     assert.ok(existsSync(path.join(b, '.devcontainer/toolstack/install.sh')));
     assert.ok(existsSync(path.join(b, '.devcontainer/devcontainer.json')));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+const digest = `ghcr.io/x/base@sha256:${'a'.repeat(64)}`;
+const versions = Object.fromEntries(PUBLISHED_COMPOSITION.map(id => [id, '1.0.0']));
+
+test('publishedFixture uses the features.json refs and the pinned base digest', () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-fixture-test-'));
+  try {
+    const ws = publishedFixture({ featuresConfig: { registry: 'ghcr.io/x', base: digest, features: { ...versions, toolstack: '1.0.2' } }, tmp });
+    const config = JSON.parse(readFileSync(path.join(ws, '.devcontainer/devcontainer.json'), 'utf8'));
+    assert.equal(config.image, digest);
+    assert.ok(config.features['ghcr.io/x/toolstack:1.0.2']);
+    assert.ok(config.features['ghcr.io/x/dotnet-stack:1.0.0'] && config.features['ghcr.io/x/node-stack:1.0.0']);
+    assert.ok(!existsSync(path.join(ws, '.devcontainer/toolstack')));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('publishedFixture refuses a features.json without a base digest', () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-fixture-test-'));
+  try {
+    for (const base of [null, 'ghcr.io/x/base:latest', 'ghcr.io/x/base@sha256:abc']) {
+      assert.throws(() => publishedFixture({ featuresConfig: { registry: 'ghcr.io/x', base, features: versions }, tmp }), /base/);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('publishedFixture refuses a Feature without a published version', () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-fixture-test-'));
+  try {
+    assert.throws(() => publishedFixture({ featuresConfig: { registry: 'ghcr.io/x', base: digest, features: { toolstack: '1.0.0' } }, tmp }), /node-stack/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

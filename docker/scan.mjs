@@ -2,17 +2,17 @@
 // Scans the agent images with Trivy: the gate CI applies before it publishes, and the nightly rescan of
 // the published images. It fails on CRITICAL and HIGH vulnerabilities that have a fixed version and are
 // not accepted in docker/.trivyignore.yaml.
-//   node docker/scan.mjs [--tag latest]                          the locally built images (docker/build.mjs)
-//   node docker/scan.mjs --repository marxx/ai-dev-workflow      the published <prefix>latest images
+//   node docker/scan.mjs [--tag latest]                          the locally built base and test images (docker/build.mjs)
+//   node docker/scan.mjs --published                             the pinned base digest and the published composition (node docker/build.mjs published)
 //   node docker/scan.mjs --image <ref>                           exactly that one image (the base image)
 //   node docker/scan.mjs --fs <path>                             a source tree (the Features): vulnerabilities and secrets
-//   [--sarif-dir <dir>]  also writes <stack>.sarif per variant (CRITICAL/HIGH, unfixed included) for code scanning
+//   [--sarif-dir <dir>]  also writes <name>.sarif per image (CRITICAL/HIGH, unfixed included) for code scanning
 // Exit code: 0 clean, 3 vulnerable, 1 the scan itself failed. Trivy comes from PATH, or from $TRIVY.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertRepository, assertTag, VARIANTS } from './build.mjs';
+import { assertTag, BASE, PUBLISHED_IMAGE, VARIANTS } from './build.mjs';
 
 const DOCKER_DIR = fileURLToPath(new URL('.', import.meta.url));
 export const IGNOREFILE = path.join(DOCKER_DIR, '.trivyignore.yaml');
@@ -20,15 +20,22 @@ export const IGNOREFILE = path.join(DOCKER_DIR, '.trivyignore.yaml');
 export const FINDINGS = 4;
 const GATE_SEVERITY = 'CRITICAL,HIGH';
 
-export function scanImages({ tag = 'latest', repository, image } = {}) {
+function loadFeaturesConfig() {
+  return JSON.parse(readFileSync(path.join(DOCKER_DIR, '../agent-src/config/features.json'), 'utf8'));
+}
+
+export function scanImages({ tag = 'latest', published = false, image, featuresConfig } = {}) {
   if (image !== undefined) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(image)) throw new Error(`invalid image reference: ${image}`);
-    return [{ stack: 'base', ref: image }];
+    return [{ name: 'base', ref: image }];
+  }
+  if (published) {
+    const { base } = featuresConfig ?? loadFeaturesConfig();
+    if (typeof base !== 'string') throw new Error('features.json has no pinned base digest (base): nothing published to scan');
+    return [{ name: 'base', ref: base }, { name: 'published', ref: `${PUBLISHED_IMAGE}:latest` }];
   }
   assertTag(tag);
-  if (repository === undefined) return VARIANTS.map(variant => ({ stack: variant.stack, ref: `${variant.image}:${tag}` }));
-  assertRepository(repository);
-  return VARIANTS.map(variant => ({ stack: variant.stack, ref: `${repository}:${variant.tagPrefix}${tag}` }));
+  return [{ name: 'base', ref: `${BASE.image}:${tag}` }, ...VARIANTS.map(variant => ({ name: variant.stack, ref: `${variant.image}:${tag}` }))];
 }
 
 // --config '' keeps a trivy.yaml in the working directory from changing what passes the gate.
@@ -42,22 +49,22 @@ export function fsScanArgs(dir) {
 }
 
 export function scanPlan({ images, sarifDir }) {
-  return images.map(({ stack, ref }) => {
+  return images.map(({ name, ref }) => {
     const step = {
-      stack,
+      name,
       gate: ['image', ...common, '--severity', GATE_SEVERITY, '--ignore-unfixed', '--exit-code', String(FINDINGS), ref],
     };
     if (sarifDir !== undefined) {
-      const file = path.join(sarifDir, `${stack}.sarif`);
+      const file = path.join(sarifDir, `${name}.sarif`);
       step.sarif = { file, args: ['image', ...common, '--severity', GATE_SEVERITY, '--format', 'sarif', '--output', file, ref] };
     }
     return step;
   });
 }
 
-// Code scanning keys an analysis by its category; one per variant lets a later scan close fixed alerts.
-export function withCategory(sarif, stack) {
-  return { ...sarif, runs: sarif.runs.map(run => ({ ...run, automationDetails: { id: `container-image/${stack}/` } })) };
+// Code scanning keys an analysis by its category; one per image lets a later scan close fixed alerts.
+export function withCategory(sarif, name) {
+  return { ...sarif, runs: sarif.runs.map(run => ({ ...run, automationDetails: { id: `container-image/${name}/` } })) };
 }
 
 export function scanOutcome(statuses) {
@@ -86,7 +93,7 @@ function main(args) {
     return outcome;
   }
   const sarifDir = option(args, '--sarif-dir');
-  const images = scanImages({ tag: option(args, '--tag'), repository: option(args, '--repository'), image: option(args, '--image') });
+  const images = scanImages({ tag: option(args, '--tag'), published: args.includes('--published'), image: option(args, '--image') });
   if (sarifDir !== undefined) mkdirSync(sarifDir, { recursive: true });
   const statuses = [];
   for (const step of scanPlan({ images, sarifDir })) {
@@ -94,7 +101,7 @@ function main(args) {
     if (!step.sarif) continue;
     const status = trivy(step.sarif.args);
     statuses.push(status);
-    if (status === 0) writeFileSync(step.sarif.file, JSON.stringify(withCategory(JSON.parse(readFileSync(step.sarif.file, 'utf8')), step.stack)));
+    if (status === 0) writeFileSync(step.sarif.file, JSON.stringify(withCategory(JSON.parse(readFileSync(step.sarif.file, 'utf8')), step.name)));
   }
   const outcome = scanOutcome(statuses);
   if (outcome === 0) console.log('\nNo fixable CRITICAL or HIGH vulnerabilities.');

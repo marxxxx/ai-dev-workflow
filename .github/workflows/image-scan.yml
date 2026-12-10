@@ -1,6 +1,7 @@
 name: Image scan
 
-# Nightly rescan of the published images: catches vulnerabilities disclosed after an image passed the
+# Nightly rescan of the published base image and of the published Features composed on it
+# (`docker/build.mjs published`): catches vulnerabilities disclosed after an image passed the
 # CI gate. Results go to code scanning (Security tab). On a fixable CRITICAL/HIGH finding, or a new
 # npm/Node advisory from `inventory.mjs outdated`, it opens one pull request with a core refresh
 # (`inventory.mjs update --core`), which runs through the same CI gate before anything is published.
@@ -24,7 +25,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'marxx/ai-dev-workflow' }}
   REMEDIATION_BRANCH: security/core-refresh
 
 jobs:
@@ -50,7 +50,7 @@ jobs:
         with:
           node-version: 24.x
       - name: Install container tool dependencies
-        run: npm ci --prefix docker/tools --ignore-scripts
+        run: npm ci --prefix docker/tools/build --ignore-scripts
       - name: Select the cache day
         run: echo "TODAY=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
       - name: Install Trivy
@@ -64,11 +64,13 @@ jobs:
           path: ~/.cache/trivy
           key: trivy-db-${{ env.TODAY }}
           restore-keys: trivy-db-
+      - name: Build the published Feature composition
+        run: node docker/build.mjs published
       - name: Scan the published images
         id: scan
         run: |
           status=0
-          node docker/scan.mjs --repository "$DOCKERHUB_REPOSITORY" --sarif-dir "$RUNNER_TEMP/sarif" || status=$?
+          node docker/scan.mjs --published --sarif-dir "$RUNNER_TEMP/sarif" || status=$?
           case "$status" in
             0) echo "vulnerable=false" >> "$GITHUB_OUTPUT" ;;
             3) echo "vulnerable=true" >> "$GITHUB_OUTPUT"
@@ -136,7 +138,6 @@ jobs:
       - name: Refresh the core pins
         if: steps.open-pr.outputs.number == ''
         run: |
-          npm ci --prefix docker/tools --ignore-scripts
           node docker/tools/inventory.mjs update --core
           node docker/tools/inventory.mjs check
       - name: Open the pull request, or report that the refresh changed nothing
