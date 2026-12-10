@@ -34,7 +34,16 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
   Still open: until the pin exists, the nightly `image-scan.yml` and `node docker/build.mjs published` fail.
   The publish also pushes the collection metadata `ghcr.io/marxxxx/ai-dev-workflow:latest`; consumers do not need
   it, so it can stay private.
-- [ ] Start Plan 2 and Plan 3 (they are independent), each on its own branch from the integration branch.
+- [ ] Plan 2 is implemented on `feat/143-2-internal` (not pushed). Before its PR merges:
+  - Decide CVE-2026-128145 (fixable HIGH, Microsoft.Bcl.Cryptography 10.0.2 in the .NET SDK 10.0.405's
+    `dotnet-user-jwts`; dotnet image only; the old image has it too; no newer SDK yet). Until it is accepted in
+    `docker/.trivyignore.yaml` (statement + expiry) or a fixed SDK ships, CI's scan of the dotnet image fails.
+  - The node, dotnet and dind images were scanned locally only as a rootfs (disk space); CI runs the first
+    image-mode scan of them.
+  - Run the Harbor regression (`e2e-run` skill) on all three harnesses. Watch the seed hook: `adw-configure` runs
+    startup hooks with a 120 s timeout, and the seed waits for Gitea; if it times out, run the seed from
+    `adw-e2e-entrypoint.sh` directly.
+- [ ] Start Plan 3 on its own branch from the integration branch.
 
 ## Decisions taken during Plan 1
 
@@ -107,6 +116,11 @@ open an issue when one starts to matter. Verified against the code on 2026-12-09
 fixed ones are listed at the end.
 
 **Behaviour**
+- The serena Feature leaves a 144 MB `/root/.cache/uv` in every image. Its `filelock` copy is a hardlink of the accepted
+  `opt/uv` path, so the scan gate passes only because image mode reads a hardlink once. Clean the uv cache in
+  `features/src/serena/install.sh` (bumps the version).
+- `docker/.trivyignore.yaml`: the azure-cli Python entries CVE-2026-69247, -69249, -118669, -97687, -97689 match
+  nothing in the Feature-built images; they expire 2027-01-04, let them lapse.
 - PATH repeats `/opt/agent-tools/node_modules/.bin` about 7 times after the entrypoint chain (each Feature's
   `containerEnv` prepends it); cosmetic.
 - adw-configure rewrites Codex's `config.toml` through smol-toml and loses its comments. The old launcher
