@@ -21,8 +21,7 @@ upstream source, classify the available updates, and take the correct action for
 one adjustable-breaking PR, one (or a few) needs-a-decision issue(s). **Never mix unrelated change
 classes into one PR.**
 
-**The iron rule:** never hand-edit derived files (`docker/tools/package.json`,
-`package-lock.json`, `docker/tools/harness/*/package.json` and lockfiles, `docker/tools/image-inventory.json`, `e2e/local/image/package.json` and its lockfile, the `docker/Dockerfile` `ARG`/`FROM` lines, the `image:` line of
+**The iron rule:** never hand-edit derived files (`e2e/local/image/package.json` and its lockfile, the `docker/base/Dockerfile` `ARG`/`FROM` lines, the `image:` line of
 `agent-src/container/compose.dind.yml`, `agent-src/config/skills.json`, `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
 `agent-src/config/features.json`, `docker/tools/build/`). Always go through `inventory.json` +
 `node docker/tools/inventory.mjs sync` (or `update`; both generate lockfiles with the base image's npm, so they need Docker), per `docker/README.md` and `AGENTS.md`.
@@ -74,7 +73,7 @@ there changes the image even when no changelog entry calls it breaking.
 
 | Class | Definition |
 |-------|------------|
-| **Non-breaking** | Patch/minor (or a major explicitly allowed by `updatePolicy` — `npmMajorHolds` not hit) with no documented breaking API/CLI/config change for the surfaces this repo touches: Dockerfile build args, `docker/tools/*.mjs`, `docker/*.sh`, MCP server configs, agent CLIs invoked in `docker/entrypoint.sh` / `docker/agent-wrapper.sh`. |
+| **Non-breaking** | Patch/minor (or a major explicitly allowed by `updatePolicy` — `npmMajorHolds` not hit) with no documented breaking API/CLI/config change for the surfaces this repo touches: Dockerfile build args, `docker/tools/*.mjs`, `docker/*.sh`, MCP server configs, the Features in `features/src/` (`install.sh`, `adw-configure`). |
 | **Adjustable** | Breaking, but the fix is mechanical and low-risk — a renamed CLI flag, moved config path, changed npm export, Dockerfile `ARG` rename — locatable precisely in the changelog and patchable here with a scoped, verifiable change. |
 | **Needs a decision** | Safe adaptation is unclear; affects security posture, authentication flows, or removes a relied-on feature; or `updatePolicy.npmMajorHolds` currently blocks the package at an old major and upstream has moved further ahead. |
 
@@ -124,7 +123,7 @@ there changes the image even when no changelog entry calls it breaking.
 
 ## Constraints
 
-- **Never hand-edit** `docker/tools/package.json`, `package-lock.json`, the `docker/tools/harness/*` files, `docker/tools/image-inventory.json`, the `docker/Dockerfile`
+- **Never hand-edit** the Feature pins and manifests, `e2e/local/image/package.json`, the `docker/base/Dockerfile`
   `ARG`/`FROM` lines, the dind overlay's `image:` line or `agent-src/config/skills.json` — always route through `inventory.json` + `inventory.mjs sync`/`update`.
 - Keep the three outcome classes in **separate** PRs/issues; never combine a non-breaking bump and
   a breaking adjustment in one PR.
