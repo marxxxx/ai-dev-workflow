@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadConfig, configHash, harnessVersion } from './config.mjs';
@@ -32,9 +32,11 @@ test('harnessVersion reads the pin from the inventory', () => {
   }
 });
 
-test('mcpServers lists every server the image launcher always configures', () => {
+// Each Feature that brings an MCP server registers it in its features.d marker, written by its install.sh.
+test('mcpServers lists every MCP server a Feature registers', () => {
   const config = loadConfig();
-  const source = readFileSync(path.join(config.root, 'docker/launch-agent.mjs'), 'utf8');
-  const block = source.match(/function managedServers[\s\S]*?const servers = \{([\s\S]*?)\n  \};/)[1];
-  assert.deepEqual(config.mcpServers, [...block.matchAll(/^    (\w+): \{/gm)].map((m) => m[1]));
+  const src = path.join(config.root, 'features/src');
+  const registered = readdirSync(src).filter((id) => existsSync(path.join(src, id, 'install.sh')))
+    .flatMap((id) => [...readFileSync(path.join(src, id, 'install.sh'), 'utf8').matchAll(/mcp:\s*\{\s*name:\s*"([^"]+)"/g)].map((m) => m[1]));
+  assert.deepEqual([...config.mcpServers].sort(), registered.sort());
 });
