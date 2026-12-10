@@ -27,10 +27,15 @@
     "@agentclientprotocol/codex-acp": "2.13.0",
     "acpx": "0.23.0"
   },
+  "buildNpmPackages": {
+    "@devcontainers/cli": "0.92.0"
+  },
   "systemTools": {
     "azureCliDebianPackage": "2.94.1-1~bookworm",
     "azureDevOpsCliExtension": "1.0.12",
+    "containerdDebianPackage": "2.4.2-4~debian.12~bookworm",
     "dockerBuildxDebianPackage": "0.39.1-1~debian.12~bookworm",
+    "dockerCeDebianPackage": "5:29.10.1-1~debian.12~bookworm",
     "dockerCliDebianPackage": "5:29.10.1-1~debian.12~bookworm",
     "dockerComposeDebianPackage": "5.8.1-1~debian.12~bookworm",
     "tea": "0.16.0",
@@ -47,6 +52,10 @@
   "dindImage": {
     "reference": "docker:29-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f",
     "docker": "29.10.1"
+  },
+  "publishedBase": {
+    "repository": "ghcr.io/marxxxx/ai-dev-workflow/base",
+    "digest": null
   },
   "agentSkills": {
     "cli": "1.10.1",

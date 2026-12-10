@@ -1,0 +1,8 @@
+{
+  "id": "node-stack",
+  "version": "1.0.0",
+  "name": "ADW Node stack",
+  "description": "Build tools, a headless JRE, Python 3, pnpm, yarn, TypeScript and typescript-language-server for Node projects (IMAGE_VARIANT=node). Needs a Debian or Ubuntu base image with Node 24 or newer.",
+  "containerEnv": { "IMAGE_VARIANT": "node", "PATH": "/opt/agent-tools/node_modules/.bin:${PATH}" },
+  "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+}

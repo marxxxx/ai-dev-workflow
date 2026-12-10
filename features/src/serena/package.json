@@ -1,0 +1,10 @@
+{
+  "name": "adw-feature-serena",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "typescript-language-server": "6.1.0",
+    "typescript-serena": "npm:typescript@5.9.3"
+  }
+}

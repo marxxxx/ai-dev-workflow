@@ -4,6 +4,8 @@
 // not accepted in docker/.trivyignore.yaml.
 //   node docker/scan.mjs [--tag latest]                          the locally built images (docker/build.mjs)
 //   node docker/scan.mjs --repository marxx/ai-dev-workflow      the published <prefix>latest images
+//   node docker/scan.mjs --image <ref>                           exactly that one image (the base image)
+//   node docker/scan.mjs --fs <path>                             a source tree (the Features): vulnerabilities and secrets
 //   [--sarif-dir <dir>]  also writes <stack>.sarif per variant (CRITICAL/HIGH, unfixed included) for code scanning
 // Exit code: 0 clean, 3 vulnerable, 1 the scan itself failed. Trivy comes from PATH, or from $TRIVY.
 import { spawnSync } from 'node:child_process';
@@ -18,7 +20,11 @@ export const IGNOREFILE = path.join(DOCKER_DIR, '.trivyignore.yaml');
 export const FINDINGS = 4;
 const GATE_SEVERITY = 'CRITICAL,HIGH';
 
-export function scanImages({ tag = 'latest', repository } = {}) {
+export function scanImages({ tag = 'latest', repository, image } = {}) {
+  if (image !== undefined) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/.test(image)) throw new Error(`invalid image reference: ${image}`);
+    return [{ stack: 'base', ref: image }];
+  }
   assertTag(tag);
   if (repository === undefined) return VARIANTS.map(variant => ({ stack: variant.stack, ref: `${variant.image}:${tag}` }));
   assertRepository(repository);
@@ -27,6 +33,13 @@ export function scanImages({ tag = 'latest', repository } = {}) {
 
 // --config '' keeps a trivy.yaml in the working directory from changing what passes the gate.
 const common = ['--config', '', '--scanners', 'vuln', '--ignorefile', IGNOREFILE, '--no-progress'];
+
+// A source tree (the published Features: install scripts, package.json and lockfiles), same gate and accept list.
+export function fsScanArgs(dir) {
+  if (!/^[A-Za-z0-9._][A-Za-z0-9._/-]*$/.test(dir)) throw new Error(`invalid path: ${dir}`);
+  return ['fs', '--config', '', '--scanners', 'vuln,secret', '--ignorefile', IGNOREFILE, '--no-progress', '--skip-dirs', '**/node_modules',
+    '--severity', GATE_SEVERITY, '--ignore-unfixed', '--exit-code', String(FINDINGS), dir];
+}
 
 export function scanPlan({ images, sarifDir }) {
   return images.map(({ stack, ref }) => {
@@ -65,8 +78,15 @@ function trivy(args) {
 }
 
 function main(args) {
+  const fsPath = option(args, '--fs');
+  if (fsPath !== undefined) {
+    const status = trivy(fsScanArgs(fsPath));
+    const outcome = scanOutcome([status]);
+    console.log(outcome === 0 ? '\nNo fixable CRITICAL or HIGH vulnerabilities or secrets.' : outcome === 3 ? '\nFindings above: fix them, or accept them in docker/.trivyignore.yaml.' : '\nThe scan failed.');
+    return outcome;
+  }
   const sarifDir = option(args, '--sarif-dir');
-  const images = scanImages({ tag: option(args, '--tag'), repository: option(args, '--repository') });
+  const images = scanImages({ tag: option(args, '--tag'), repository: option(args, '--repository'), image: option(args, '--image') });
   if (sarifDir !== undefined) mkdirSync(sarifDir, { recursive: true });
   const statuses = [];
   for (const step of scanPlan({ images, sarifDir })) {

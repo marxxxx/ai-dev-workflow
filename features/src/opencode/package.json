@@ -1,0 +1,9 @@
+{
+  "name": "adw-feature-opencode",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@opencode/cli": "2.4.4"
+  }
+}

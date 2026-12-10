@@ -11,7 +11,11 @@ Maintain the `docker/tools/inventory.json` pinned dependency set (base image, np
 the ACP tooling in `e2eNpmPackages` that `adw e2e` layers on a project's dev image — an update there needs
 only `sync` and `npm test`, no dev image rebuild — system tools, the serena / superpowers source revisions, and `agentSkills`: the `skills` CLI and
 the commit of each third-party skill such as `show-me` that `adw init`/`upgrade` install into
-consuming projects). Check every pin against its
+consuming projects). The set also holds the pins of the Feature collection: `publishedBase` (the published base image digest;
+refresh it with `update --only publishedBase` after a base publish), `buildNpmPackages` (`@devcontainers/cli`, the build tooling in
+`docker/tools/build/`), `dockerCeDebianPackage` and `containerdDebianPackage` (Debian package versions of the `docker-in-docker` Feature).
+Feature version bumps follow automatically: `sync` bumps the patch version of every Feature whose content changed, so a PR that
+moves a Feature's pins carries the `features/versions.json` and `devcontainer-feature.json` changes. Check every pin against its
 upstream source, classify the available updates, and take the correct action for each class in a
 **single pass** — but split the result into **at most three PRs/issues**: one non-breaking PR,
 one adjustable-breaking PR, one (or a few) needs-a-decision issue(s). **Never mix unrelated change
@@ -19,7 +23,8 @@ classes into one PR.**
 
 **The iron rule:** never hand-edit derived files (`docker/tools/package.json`,
 `package-lock.json`, `docker/tools/harness/*/package.json` and lockfiles, `docker/tools/image-inventory.json`, `e2e/local/image/package.json` and its lockfile, the `docker/Dockerfile` `ARG`/`FROM` lines, the `image:` line of
-`agent-src/container/compose.dind.yml`, `agent-src/config/skills.json`). Always go through `inventory.json` +
+`agent-src/container/compose.dind.yml`, `agent-src/config/skills.json`, `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
+`agent-src/config/features.json`, `docker/tools/build/`). Always go through `inventory.json` +
 `node docker/tools/inventory.mjs sync` (or `update`; both generate lockfiles with the base image's npm, so they need Docker), per `docker/README.md` and `AGENTS.md`.
 
 ## Workflow

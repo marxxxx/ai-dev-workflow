@@ -8,3 +8,6 @@ spike/
 obj/
 bin/
 .adw/.env
+docker/tools/build/node_modules/
+!features/src/*/bin/
+features/src/*/node_modules/

@@ -26,7 +26,9 @@
   "systemTools": {
     "azureCliDebianPackage": "2.94.1-1~bookworm",
     "azureDevOpsCliExtension": "1.0.12",
+    "containerdDebianPackage": "2.4.2-4~debian.12~bookworm",
     "dockerBuildxDebianPackage": "0.39.1-1~debian.12~bookworm",
+    "dockerCeDebianPackage": "5:29.10.1-1~debian.12~bookworm",
     "dockerCliDebianPackage": "5:29.10.1-1~debian.12~bookworm",
     "dockerComposeDebianPackage": "5.8.1-1~debian.12~bookworm",
     "tea": "0.16.0",

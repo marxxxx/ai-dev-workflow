@@ -1,0 +1,369 @@
+// adw-configure: registers the MCP servers and plugins of the installed Features with each
+// installed harness through the harness's own CLI. The Features drop markers into features.d;
+// managed.json in the state volume records what adw registered, so only those entries are ever
+// replaced or removed, and nothing is written when nothing differs. It also does the rest of the
+// runtime setup (runtime.mjs): legacy-home import, Codex base config, startup hooks, advisories.
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { findHostArtifacts } from './check-host-artifacts.mjs';
+import {
+  HarnessConfigError, atomicWrite, deepSort, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig,
+  writeCodexConfig,
+} from './harness-config.mjs';
+import {
+  CODEX_MARKETPLACE_NAME, claudeMarketplaces, codexMarketplaceRemove, installedPlugins, planPlugins, pluginCommands,
+  pluginProblem, staleCodexMarketplace, withOpenCodePlugin,
+} from './plugins.mjs';
+import { LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks } from './runtime.mjs';
+import { workspaceMounts } from './workspace-mounts.mjs';
+
+export const MARKERS_DIR = '/usr/local/share/adw/features.d';
+export const STARTUP_DIR = '/usr/local/share/adw/startup.d';
+export const STATE_DIR = '/var/lib/adw/state';
+export const HARNESSES = ['claude', 'codex', 'opencode'];
+// Codex starts stdio MCP servers with only a few base variables (HOME, PATH, ...), while Claude
+// Code and OpenCode pass their whole environment on. Codex gets these by name (env_vars), so the
+// proxy and the CA bundle for a TLS-inspecting proxy reach every managed server.
+export const NETWORK_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+  'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE'];
+
+// Server names become CLI arguments and TOML keys; variable names become placeholders.
+const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isStrings = value => Array.isArray(value) && value.every(item => typeof item === 'string');
+const isEmpty = value => value === undefined
+  || (Array.isArray(value) ? value.length === 0 : isObject(value) && Object.keys(value).length === 0);
+
+function markerProblem(marker) {
+  if (!isObject(marker) || typeof marker.id !== 'string' || !marker.id) return 'needs an id';
+  if (marker.plugin !== undefined) {
+    const problem = pluginProblem(marker.plugin);
+    if (problem) return problem;
+  }
+  const { mcp } = marker;
+  if (mcp === undefined) return null;
+  if (!isObject(mcp)) return 'mcp must be an object';
+  if (typeof mcp.name !== 'string' || !SERVER_NAME.test(mcp.name)) return 'mcp.name must be letters, digits, - or _';
+  if (typeof mcp.command !== 'string' || !mcp.command) return 'mcp.command must be a path';
+  if (mcp.args !== undefined && !isStrings(mcp.args)) return 'mcp.args must be strings';
+  if (mcp.env !== undefined && !(isObject(mcp.env)
+    && Object.entries(mcp.env).every(([key, value]) => ENV_NAME.test(key) && typeof value === 'string'))) {
+    return 'mcp.env must map variable names to strings';
+  }
+  if (mcp.envVars !== undefined && !(isStrings(mcp.envVars) && mcp.envVars.every(name => ENV_NAME.test(name)))) {
+    return 'mcp.envVars must be variable names';
+  }
+  if (mcp.harnessArgs !== undefined && !(isObject(mcp.harnessArgs) && Object.values(mcp.harnessArgs).every(isStrings))) {
+    return 'mcp.harnessArgs must map harnesses to strings';
+  }
+  if (mcp.codex !== undefined && !isObject(mcp.codex)) return 'mcp.codex must be an object';
+  return null;
+}
+
+export function readMarkers(dir, warn = () => {}) {
+  if (!existsSync(dir)) return [];
+  const markers = [];
+  for (const file of readdirSync(dir).filter(name => name.endsWith('.json')).sort()) {
+    let marker;
+    try { marker = JSON.parse(readFileSync(path.join(dir, file), 'utf8')); }
+    catch (error) { warn(`marker ${file} is not valid JSON (${error.message}); skipped`); continue; }
+    const problem = markerProblem(marker);
+    if (problem) { warn(`marker ${file}: ${problem}; skipped`); continue; }
+    markers.push(marker);
+  }
+  markers.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const names = new Set();
+  return markers.filter(({ id, mcp }) => {
+    if (!mcp) return true;
+    if (names.has(mcp.name)) { warn(`marker ${id}: MCP server ${mcp.name} is already defined by another marker; skipped`); return false; }
+    names.add(mcp.name);
+    return true;
+  });
+}
+
+// The harness-native definition. Environment variables the server needs are referenced by name,
+// so no value (secret or not) ever lands in a config file.
+export function desiredServers(markers, harness, { workspace, home }) {
+  const substitute = value => value.replaceAll('${workspace}', workspace).replaceAll('${home}', home);
+  const servers = {};
+  for (const { mcp } of markers) {
+    if (!mcp) continue;
+    const { command } = mcp;
+    const args = [...(mcp.args ?? []), ...(mcp.harnessArgs?.[harness] ?? [])].map(substitute);
+    const env = Object.fromEntries(Object.entries(mcp.env ?? {}).map(([key, value]) => [key, substitute(value)]));
+    const envVars = mcp.envVars ?? [];
+    if (harness === 'claude') {
+      servers[mcp.name] = {
+        type: 'stdio', command, args,
+        env: { ...env, ...Object.fromEntries(envVars.map(key => [key, `\${${key}:-}`])) },
+      };
+    } else if (harness === 'codex') {
+      servers[mcp.name] = { command, args, env, env_vars: [...new Set([...envVars, ...NETWORK_ENV])], ...(mcp.codex ?? {}) };
+    } else if (harness === 'opencode') {
+      servers[mcp.name] = {
+        type: 'local', command: [command, ...args],
+        environment: { ...env, ...Object.fromEntries(envVars.map(key => [key, `{env:${key}}`])) },
+      };
+    } else {
+      throw new Error(`unknown harness ${harness}`);
+    }
+  }
+  return servers;
+}
+
+export function defHash(def) {
+  return `sha256:${createHash('sha256').update(JSON.stringify(deepSort(def))).digest('hex')}`;
+}
+
+// Keys a harness adds on its own, and empty values it leaves out, are no difference.
+function entryMatches(current, def) {
+  if (!isObject(current)) return false;
+  return Object.entries(def).every(([key, value]) => (isEmpty(value) ? isEmpty(current[key]) : isDeepStrictEqual(current[key], value)));
+}
+
+export function planMcp({ harness, desired, current = {}, managed = {} }) {
+  const actions = [];
+  const next = {};
+  const warnings = [];
+  for (const [name, def] of Object.entries(desired)) {
+    const hash = defHash(def);
+    if (!Object.hasOwn(current, name)) {
+      actions.push({ kind: 'add', name, def });
+    } else if (!Object.hasOwn(managed, name)) {
+      warnings.push(`${harness}: MCP server ${name} exists and is not managed by adw; left as is`);
+      continue;
+    } else if (managed[name] !== hash || !entryMatches(current[name], def)) {
+      actions.push({ kind: 'replace', name, def });
+    }
+    next[name] = hash;
+  }
+  for (const name of Object.keys(managed)) {
+    if (!Object.hasOwn(desired, name) && Object.hasOwn(current, name)) actions.push({ kind: 'remove', name });
+  }
+  return { actions, managed: next, warnings };
+}
+
+export function mcpCommands(harness, action) {
+  const { kind, name, def } = action;
+  if (harness === 'claude') {
+    const remove = ['claude', 'mcp', 'remove', '-s', 'user', name];
+    const add = ['claude', 'mcp', 'add-json', '--scope', 'user', name, JSON.stringify(def)];
+    return kind === 'remove' ? [remove] : kind === 'replace' ? [remove, add] : [add];
+  }
+  if (harness === 'codex') {
+    // `codex mcp add` is an upsert; env, env_vars and extras follow as a config edit.
+    return kind === 'remove' ? [['codex', 'mcp', 'remove', name]] : [['codex', 'mcp', 'add', name, '--', def.command, ...def.args]];
+  }
+  if (harness === 'opencode') {
+    // `opencode mcp add --global` is an upsert. OpenCode 2.4.4 has no `mcp remove`: configure
+    // removes the entry from the global config instead.
+    if (kind === 'remove') return [];
+    const env = Object.entries(def.environment ?? {}).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
+    return [['opencode', 'mcp', 'add', name, '--global', ...env, '--', ...def.command]];
+  }
+  throw new Error(`unknown harness ${harness}`);
+}
+
+// Sets what `codex mcp add` cannot: env, env_vars and the Codex-only keys. Pure; the same object
+// comes back when nothing changes (or the server is not registered).
+export function withCodexServerExtras(config, name, def) {
+  const server = config.mcp_servers?.[name];
+  if (!isObject(server)) return config;
+  const changes = Object.entries(def)
+    .filter(([key, value]) => key !== 'command' && key !== 'args' && !(key === 'env' && isEmpty(value)))
+    .filter(([key, value]) => !isDeepStrictEqual(server[key], value));
+  if (!changes.length) return config;
+  return { ...config, mcp_servers: { ...config.mcp_servers, [name]: { ...server, ...Object.fromEntries(changes) } } };
+}
+
+function currentServers(harness, home) {
+  if (harness === 'claude') return readClaudeServers(home);
+  if (harness === 'codex') return readCodexConfig(home).mcp_servers ?? {};
+  return readOpenCodeConfig(home).value.mcp?.servers ?? {};
+}
+
+function runChecked(run, argv, label) {
+  const result = run(argv);
+  if (result.status !== 0) {
+    const reason = (result.stderr || result.stdout || '').trim() || `exit ${result.status}`;
+    throw new Error(`${label} failed: ${reason}`);
+  }
+}
+
+function removeOpenCodeServer(home, name) {
+  const { file, text } = readOpenCodeConfig(home);
+  const next = editOpenCodeConfig(text, ['mcp', 'servers', name], undefined);
+  if (next !== text) atomicWrite(file, next);
+}
+
+function applyCodexExtras(home, desired, names) {
+  const config = readCodexConfig(home);
+  const next = names.reduce((value, name) => withCodexServerExtras(value, name, desired[name]), config);
+  if (next === config) return false;
+  writeCodexConfig(home, next);
+  return true;
+}
+
+// Reconciles one harness; managed.mcp[harness] follows each action that succeeded.
+function reconcile(harness, { home, workspace, markers, managed, run, log, warnings }) {
+  const desired = desiredServers(markers, harness, { workspace, home });
+  const before = managed.mcp[harness] ?? {};
+  const plan = planMcp({ harness, desired, current: currentServers(harness, home), managed: before });
+  warnings.push(...plan.warnings);
+  const progress = { ...before };
+  managed.mcp[harness] = progress;
+  for (const action of plan.actions) {
+    log(`${harness}: ${action.kind} MCP server ${action.name}`);
+    for (const argv of mcpCommands(harness, action)) runChecked(run, argv, `${harness} mcp ${argv[2]} ${action.name}`);
+    if (harness === 'opencode' && action.kind === 'remove') removeOpenCodeServer(home, action.name);
+    if (action.kind === 'remove') delete progress[action.name];
+    else progress[action.name] = plan.managed[action.name];
+  }
+  const extras = harness === 'codex' && applyCodexExtras(home, desired, Object.keys(plan.managed));
+  if (Object.keys(plan.managed).length) managed.mcp[harness] = plan.managed;
+  else delete managed.mcp[harness];
+  return plan.actions.length > 0 || extras;
+}
+
+// Deleting managed.json makes adw forget what it registered: planMcp then leaves those servers as the user's.
+const MANAGED_RECOVERY = 'fix it or delete it. Without it adw takes the MCP servers it registered before for yours and '
+  + 'no longer updates or removes them; remove them from the harness to have adw register them again';
+
+function loadManaged(file) {
+  if (!existsSync(file)) return { version: 1, mcp: {}, plugins: {} };
+  let value;
+  try { value = JSON.parse(readFileSync(file, 'utf8')); }
+  catch (error) { throw new Error(`${file} is not valid JSON (${error.message}); nothing was registered: ${MANAGED_RECOVERY}`); }
+  if (!isObject(value)) throw new Error(`${file} must hold an object; nothing was registered: ${MANAGED_RECOVERY}`);
+  return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
+}
+
+// The configured marketplace sources the plan needs; a stale Codex marketplace is removed first.
+function pluginMarketplaces(harness, { home, markers, run, log }) {
+  if (harness === 'claude') return { marketplaces: claudeMarketplaces(run), changed: false };
+  if (harness !== 'codex') return { marketplaces: {}, changed: false };
+  const source = readCodexConfig(home).marketplaces?.[CODEX_MARKETPLACE_NAME]?.source;
+  if (!staleCodexMarketplace(source, markers, existsSync)) {
+    return { marketplaces: source === undefined ? {} : { [CODEX_MARKETPLACE_NAME]: source }, changed: false };
+  }
+  log(`codex: remove plugin marketplace ${CODEX_MARKETPLACE_NAME} (${source})`);
+  const argv = codexMarketplaceRemove();
+  runChecked(run, argv, argv.join(' '));
+  return { marketplaces: {}, changed: true };
+}
+
+// Reconciles the plugins of one harness; managed.plugins[harness] follows each action that succeeded.
+function reconcilePlugins(harness, { home, markers, managed, run, log, warnings }) {
+  const before = managed.plugins[harness] ?? {};
+  if (!markers.some(marker => marker.plugin) && isEmpty(before)) return false;
+  const { marketplaces, changed } = pluginMarketplaces(harness, { home, markers, run, log });
+  const plan = planPlugins({ harness, markers, managed: before, installed: installedPlugins(harness, run, home), marketplaces });
+  warnings.push(...plan.warnings);
+  const progress = { ...before };
+  managed.plugins[harness] = progress;
+  for (const action of plan.actions) {
+    const { name } = action.plugin;
+    log(`${harness}: ${action.kind} plugin ${name}`);
+    if (harness === 'opencode') {
+      const { file, text } = readOpenCodeConfig(home);
+      const next = withOpenCodePlugin(text, action.plugin.path, action.kind !== 'uninstall', `~/.config/opencode/${path.basename(file)}`);
+      if (next !== text) atomicWrite(file, next);
+    } else {
+      for (const argv of pluginCommands(harness, action, { marketplaces })) runChecked(run, argv, argv.join(' '));
+    }
+    if (action.kind === 'uninstall') delete progress[name];
+    else progress[name] = action.plugin;
+  }
+  if (Object.keys(plan.managed).length) managed.plugins[harness] = plan.managed;
+  else delete managed.plugins[harness];
+  return changed || plan.actions.length > 0;
+}
+
+function applyCodexBaseConfig(home, workspace) {
+  const config = readCodexConfig(home);
+  const next = codexBaseConfig(config, { workspace });
+  if (next === config) return false;
+  writeCodexConfig(home, next);
+  return true;
+}
+
+// Never fatal: the results are warnings.
+function advisories({ workspace, run, commandExists, warnings }) {
+  try {
+    const found = findHostArtifacts({ root: workspace, workspace, mounts: workspaceMounts(workspace), artifactsPath: process.env.ArtifactsPath ?? '' });
+    warnings.push(...found.map(warning => warning.replace(/^agent runtime: warning: /, '')));
+  } catch (error) {
+    warnings.push(`could not inspect the project for host build artifacts (${error.message})`);
+  }
+  try {
+    const outside = gitDirOutside(workspace);
+    if (outside) warnings.push(outside);
+  } catch (error) {
+    warnings.push(`could not inspect the Git directory of ${workspace} (${error.message})`);
+  }
+  if (!commandExists('git')) return;
+  // Written only on a difference, so an unchanged start only reads ~/.gitconfig.
+  try {
+    const current = run(['git', 'config', '--global', '--get-all', 'safe.directory']);
+    if (current.status === 0 && current.stdout.trim() === workspace) return;
+    runChecked(run, ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace], 'git config safe.directory');
+  } catch (error) {
+    warnings.push(error.message);
+  }
+}
+
+// Legacy import, Codex base config, MCP servers, plugins; managed.json follows what succeeded.
+function register({ home, state, workspace, markersDir, legacy, run, commandExists, log, warnings, failed }) {
+  const managedFile = path.join(state, 'managed.json');
+  const stored = loadManaged(managedFile);
+  const managed = structuredClone(stored);
+  let changed = false;
+  for (const entry of importLegacyHome({ legacy, stateHome: path.join(state, 'home'), managed, warn: warning => warnings.push(warning) })) {
+    log(`imported ${entry} from the old home`);
+  }
+  const markers = readMarkers(markersDir, warning => warnings.push(warning));
+  const harnesses = HARNESSES.filter(harness => commandExists(harness));
+  // A harness whose config cannot be read fails once; its later steps are skipped.
+  const broken = new Set();
+  const step = (harness, kind, action) => {
+    if (broken.has(harness)) return;
+    try {
+      if (action()) changed = true;
+    } catch (error) {
+      failed.push(`${harness}: ${error.message}`);
+      if (error instanceof HarnessConfigError) broken.add(harness);
+      if (isEmpty(managed[kind][harness])) delete managed[kind][harness];
+    }
+  };
+  if (harnesses.includes('codex')) step('codex', 'mcp', () => applyCodexBaseConfig(home, workspace));
+  for (const harness of harnesses) step(harness, 'mcp', () => reconcile(harness, { home, workspace, markers, managed, run, log, warnings }));
+  for (const harness of harnesses) step(harness, 'plugins', () => reconcilePlugins(harness, { home, markers, managed, run, log, warnings }));
+  if (!isDeepStrictEqual(managed, stored)) {
+    try {
+      atomicWrite(managedFile, `${JSON.stringify(deepSort(managed), null, 2)}\n`);
+      changed = true;
+    } catch (error) {
+      failed.push(`${managedFile}: ${error.message}`);
+    }
+  }
+  return changed;
+}
+
+export function configure({
+  home, state = STATE_DIR, workspace, markersDir = MARKERS_DIR, legacy = LEGACY_HOME, startupDir = STARTUP_DIR,
+  run, commandExists, log = () => {},
+}) {
+  const warnings = [];
+  const failed = [];
+  let changed = false;
+  // An unreadable managed.json stops the registration only; hooks and advisories still run.
+  try { changed = register({ home, state, workspace, markersDir, legacy, run, commandExists, log, warnings, failed }); }
+  catch (error) { failed.push(error.message); }
+  runStartupHooks(startupDir, run, message => warnings.push(message));
+  advisories({ workspace, run, commandExists, warnings });
+  return { changed, warnings, failed };
+}

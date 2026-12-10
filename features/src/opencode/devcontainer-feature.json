@@ -1,0 +1,15 @@
+{
+  "id": "opencode",
+  "version": "1.0.0",
+  "name": "ADW OpenCode",
+  "description": "The OpenCode CLI at the version pinned by the ADW Feature collection, root-owned, with its updater switched off.",
+  "options": {
+    "version": {
+      "type": "string",
+      "default": "pinned",
+      "description": "pinned installs the version from the Feature's lockfile; any other value installs that npm version and bypasses the pin."
+    }
+  },
+  "containerEnv": { "OPENCODE_DISABLE_AUTOUPDATE": "1", "PATH": "/opt/agent-tools/node_modules/.bin:${PATH}" },
+  "installsAfter": ["ghcr.io/devcontainers/features/node", "ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+}

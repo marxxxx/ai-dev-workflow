@@ -103,6 +103,75 @@ gh attestation verify oci://docker.io/marxx/ai-dev-workflow:node-latest -R marxx
 The check passes only for an image this repository's CI built from a commit. To stay on an image
 you verified, pin its dated tag with `AGENT_IMAGE`.
 
+## Features and base image
+
+The tools are also packaged as Dev Container Features, built from this repository and published to
+GHCR next to a base image. Consuming projects and the existing images are unaffected; the Dockerfile
+and compose files described elsewhere on this page stay as they are.
+
+- `features/src/<id>/` holds the 14 Features (`toolstack`, `node-stack`, `dotnet-stack`,
+  `claude-code`, `codex`, `opencode`, `superpowers`, `serena`, `playwright`, `context7`,
+  `azure-cli`, `github-cli`, `tea`, `docker-in-docker`), published as
+  `ghcr.io/marxxxx/ai-dev-workflow/<id>`. The base image (`docker/base/Dockerfile`) is published as
+  `ghcr.io/marxxxx/ai-dev-workflow/base`.
+- `features/test/<id>/` has the scenarios of one Feature, `features/test/_global/` those that
+  compose several, `features/test/_negative/` the standalone failure checks.
+
+### Derived files
+
+Pins live only in `tools/inventory.json`. `node docker/tools/inventory.mjs sync` derives from it
+`features/src/*/{pins.env,package.json,package-lock.json}`, `docker/base/` pins,
+`docker/tools/build/` (the `@devcontainers/cli` install, from `buildNpmPackages`),
+`features/versions.json` and `agent-src/config/features.json`. Do not edit them by hand;
+`check` fails on drift.
+
+### Feature versions
+
+Each Feature has a content hash over its files below `features/src/<id>/` (the `version` field
+excluded). `sync` bumps the patch version of every Feature whose hash changed and writes it to
+`features/versions.json` and the Feature's `devcontainer-feature.json`. `check` fails when a hash
+changed without a bump. For a deliberate minor or major bump: run `sync`, edit the version of that
+Feature in `features/versions.json`, run `sync` again.
+
+### Test a Feature locally
+
+Build the base image once, then run the wrapper (needs Docker and the `docker/tools/build` install:
+`npm ci --prefix docker/tools/build --ignore-scripts`):
+
+```text
+node docker/build.mjs base --tag test        # ai-dev-workflow-base:test
+node features/run-tests.mjs -f toolstack -f claude-code -i ai-dev-workflow-base:test -u dev
+node features/run-tests.mjs --global-scenarios-only -i ai-dev-workflow-base:test -u dev
+bash features/test/_negative/no-node.sh      # standalone; proxy-env.sh takes about 25 minutes
+```
+
+Always go through `features/run-tests.mjs`: it tests a temporary copy in which `installsAfter` ids
+on GHCR point to the local Features, which are not published yet. Repeat `-f` for the Feature under
+test plus the Features its scenarios install (see the matrix in `.github/workflows/features.yml`).
+Never run a plain `devcontainer features test` without `-f` or `--global-scenarios-only`. Run Feature
+tests one at a time per Docker host; they share containers and state volumes.
+
+### Publishing
+
+`.github/workflows/features.yml` tests every pull request. On a push to `main` (for now also the
+integration branch `feat/143-devcontainer-features`) it scans the base image and `features/src`, then
+publishes the base image (only when it changed: it builds with the published base as cache) and every
+Feature version that is not on GHCR yet. It then attests each pinned
+Feature version and the base image that has no attestation yet, so a failed attest job is made up on the
+next push.
+
+GHCR creates new packages private. After the first publish make each package
+`ai-dev-workflow/<id>` and `ai-dev-workflow/base` public (GitHub, Packages, Package settings, Change
+visibility), then pin the published base:
+
+```text
+node docker/tools/inventory.mjs update --only publishedBase
+node docker/tools/inventory.mjs check
+```
+
+`release.yml` runs `node docker/tools/ghcr.mjs check-published` before it publishes to npm: the pinned
+base and every Feature version in `features/versions.json` must exist on GHCR.
+
 ## Set up a consuming project
 
 Run `init` in the project and answer **yes** to *Set up the dev container?*. It detects the

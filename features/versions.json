@@ -1,0 +1,58 @@
+{
+  "azure-cli": {
+    "version": "1.0.0",
+    "hash": "sha256:8d0f7ee4ef6f2a8aebaa7a7ea6b791a35e5b16aa61000e9d402feb5c6365f16b"
+  },
+  "claude-code": {
+    "version": "1.0.0",
+    "hash": "sha256:0959581ec40be1d5fc5f54f5226fb10abe1d1c336c46f890aebb4e128add8bdc"
+  },
+  "codex": {
+    "version": "1.0.0",
+    "hash": "sha256:f884c45266498544be56bf2fe67166ebdb8f904ad865ef641b5f3a5a12e4e8b9"
+  },
+  "context7": {
+    "version": "1.0.0",
+    "hash": "sha256:4c10352526a568821c5868bf94382ce615cd9a4fd944863eb0b22304358cf78f"
+  },
+  "docker-in-docker": {
+    "version": "1.0.0",
+    "hash": "sha256:85862052f2316f3f8c5c6c723a17d040fa59fc38b6ad739455e9e6fab8cc52aa"
+  },
+  "dotnet-stack": {
+    "version": "1.0.0",
+    "hash": "sha256:42a150a0311e4294925414e885b39fd042ef40f533526da7290fe10d8fde49e0"
+  },
+  "github-cli": {
+    "version": "1.0.0",
+    "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
+  },
+  "node-stack": {
+    "version": "1.0.0",
+    "hash": "sha256:06b9a624e03256a367577189dc3a3f66952c21f5725cb28d7f2650cacf5a488c"
+  },
+  "opencode": {
+    "version": "1.0.0",
+    "hash": "sha256:c08784b26c65c08d070abcb7ee1245c00105c108e047c7e1683af2f0d1395af2"
+  },
+  "playwright": {
+    "version": "1.0.0",
+    "hash": "sha256:7ebc56b415d5e18673c9d70943f3212ee5fc99ee100bc96c36efcf1b301120ac"
+  },
+  "serena": {
+    "version": "1.0.0",
+    "hash": "sha256:b994ba5ef2feda676d553edd53244a96ef3ba3cb781efbcf5d7bb041505d3d3c"
+  },
+  "superpowers": {
+    "version": "1.0.0",
+    "hash": "sha256:e873aea4e5be8c97534a8f835c5fe5e40960aac4fb349d80d5751c4f8bc53f9b"
+  },
+  "tea": {
+    "version": "1.0.0",
+    "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
+  },
+  "toolstack": {
+    "version": "1.0.0",
+    "hash": "sha256:a5cba54dd7e11b1188d02ef2d9fba341f5be1db91cba9d4a544f96d5835e7549"
+  }
+}

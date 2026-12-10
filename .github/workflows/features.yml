@@ -1,0 +1,264 @@
+name: Features
+
+# Tests the Dev Container Features under features/src and the base image they run on, and on a push to main or
+# the integration branch publishes both to GHCR (ghcr.io/marxxxx/ai-dev-workflow/<id>, .../base): scanned (Trivy)
+# and attested (provenance, plus a CycloneDX SBOM for the base image). Every action is pinned to a commit SHA;
+# Dependabot (.github/dependabot.yml) proposes new pins.
+on:
+  pull_request:
+    branches: [main, feat/143-devcontainer-features]
+  push:
+    branches: [main, feat/143-devcontainer-features]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GHCR_NAMESPACE: ghcr.io/marxxxx/ai-dev-workflow
+
+jobs:
+  test:
+    name: Test ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # `features` lists every -f the wrapper gets (features/run-tests.mjs): the Feature under test plus the
+        # local Features its scenarios install (read from features/test/<id>/scenarios.json). Features without
+        # scenarios need nothing else. Keep in step with FEATURE_IDS in docker/tools/inventory.mjs.
+        include:
+          - { name: toolstack, kind: feature, features: toolstack }
+          - { name: claude-code, kind: feature, features: toolstack claude-code }
+          - { name: codex, kind: feature, features: toolstack codex }
+          - { name: opencode, kind: feature, features: toolstack opencode }
+          - { name: superpowers, kind: feature, features: toolstack superpowers }
+          - { name: serena, kind: feature, features: toolstack dotnet-stack serena }
+          - { name: playwright, kind: feature, features: toolstack playwright }
+          - { name: context7, kind: feature, features: toolstack context7 }
+          - { name: azure-cli, kind: feature, features: toolstack azure-cli }
+          - { name: docker-in-docker, kind: feature, features: toolstack docker-in-docker }
+          - { name: node-stack, kind: feature, features: node-stack }
+          - { name: dotnet-stack, kind: feature, features: toolstack dotnet-stack playwright }
+          - { name: github-cli, kind: feature, features: github-cli }
+          - { name: tea, kind: feature, features: tea }
+          - { name: global, kind: global }
+          - { name: negative, kind: negative }
+    steps:
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+      - name: Install the devcontainer CLI (pinned)
+        run: npm ci --prefix docker/tools/build --ignore-scripts
+      # The scenarios and standalone scripts use this exact image name.
+      - name: Build the base image
+        run: node docker/build.mjs base --tag test
+      # One test run at a time per Docker host: the CLI removes every container of a test run when it ends.
+      - name: Test the Feature
+        if: matrix.kind == 'feature'
+        env:
+          FEATURES: ${{ matrix.features }}
+        run: |
+          args=()
+          for id in $FEATURES; do args+=(-f "$id"); done
+          node features/run-tests.mjs "${args[@]}" -i ai-dev-workflow-base:test -u dev
+      - name: Test the Feature combinations
+        if: matrix.kind == 'global'
+        run: node features/run-tests.mjs --global-scenarios-only -i ai-dev-workflow-base:test -u dev
+      - name: Test the failure cases
+        if: matrix.kind == 'negative'
+        run: |
+          bash features/test/_negative/no-node.sh
+          bash features/test/_negative/dropped-feature.sh
+          bash features/test/_negative/added-feature.sh
+          bash features/test/_negative/proxy-env.sh
+
+  # The Features are scanned before anything is merged or published (the publish job scans again before its push).
+  scan-features:
+    name: Scan the Features
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0 # Trivy; same version in ci.yml, features.yml and image-scan.yml
+          cache: true
+      - name: Cache the Trivy vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ github.run_id }}
+          restore-keys: trivy-db-
+      - name: Scan the Features for fixable CRITICAL/HIGH vulnerabilities and secrets
+        run: node docker/scan.mjs --fs features/src
+
+  publish:
+    name: Publish to GHCR
+    needs: [test, scan-features]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/143-devcontainer-features')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      attestations: read # which published digests are attested already
+    concurrency:
+      group: features-publish # one GHCR namespace for every branch that publishes
+    outputs:
+      attestations: ${{ steps.published.outputs.attestations }}
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+      - name: Install the devcontainer CLI (pinned)
+        run: |
+          npm ci --prefix docker/tools/build --ignore-scripts
+          # devcontainers/action uses the devcontainer CLI on PATH instead of installing the latest one.
+          echo "$PWD/docker/tools/build/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install container test dependencies
+        run: npm ci --prefix docker/tools --ignore-scripts
+      - name: Check tool pins against the inventory
+        run: node docker/tools/inventory.mjs check
+      - name: Select image tag
+        run: echo "IMAGE_TAG=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The registry cache (as in ci.yml) keeps an unchanged base byte-identical, so push-base skips it.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the base image
+        run: node docker/build.mjs base --tag "$IMAGE_TAG" --cache-from "$GHCR_NAMESPACE/base"
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0 # Trivy; same version in ci.yml, features.yml and image-scan.yml
+          cache: true
+      - name: Cache the Trivy vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ env.IMAGE_TAG }}
+          restore-keys: trivy-db-
+      # A fixable CRITICAL/HIGH finding fails the job before anything is pushed.
+      - name: Scan the base image for fixable CRITICAL/HIGH vulnerabilities
+        run: node docker/scan.mjs --image "ai-dev-workflow-base:$IMAGE_TAG"
+      - name: Scan the Features for fixable CRITICAL/HIGH vulnerabilities and secrets
+        run: node docker/scan.mjs --fs features/src
+      - name: Push the base image to GHCR
+        run: node docker/build.mjs push-base --repository "$GHCR_NAMESPACE/base" --tag "$IMAGE_TAG"
+      - name: Publish the Features
+        uses: devcontainers/action@bef2cf2d1a019b00b45e184f83035e01bd1972f3 # v1.4.4
+        with:
+          publish-features: true
+          base-path-to-features: ./features/src
+          generate-docs: false
+          # Explicit, so a fork or a repository rename cannot publish under another namespace.
+          oci-registry: ghcr.io
+          features-namespace: marxxxx/ai-dev-workflow
+          # The job has contents: read; the action would only warn 14 times that it cannot tag the repository.
+          disable-repo-tagging: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # What to attest: every pinned Feature version, base:latest and the pinned base digest that GitHub holds no
+      # attestation for yet, so a run whose attest job failed or that published nothing new still signs what is left.
+      # The lookups authenticate, because GHCR creates new packages private.
+      - name: Collect the digests to attest
+        id: published
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          plan="$(node docker/tools/ghcr.mjs attest-plan --base-repository "$GHCR_NAMESPACE/base")"
+          echo "$plan"
+          echo "attestations=$plan" >> "$GITHUB_OUTPUT"
+
+  # Signed SLSA provenance for every digest listed above, and a CycloneDX SBOM for the base image. Verify with
+  # gh attestation verify oci://ghcr.io/marxxxx/ai-dev-workflow/<id>:<version> -R <this repository>
+  attest:
+    name: Attest ${{ matrix.item.subject }}
+    needs: publish
+    if: needs.publish.outputs.attestations != '' && needs.publish.outputs.attestations != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(needs.publish.outputs.attestations) }}
+    env:
+      SUBJECT: ${{ matrix.item.subject }}
+      DIGEST: ${{ matrix.item.digest }}
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Trivy
+        if: matrix.item.sbom
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0 # Trivy; same version in ci.yml, features.yml and image-scan.yml
+          cache: true
+      - name: Generate the SBOM
+        if: matrix.item.sbom
+        run: trivy image --config '' --no-progress --format cyclonedx --output "$RUNNER_TEMP/sbom.cdx.json" "$SUBJECT@$DIGEST"
+      - name: Attest build provenance
+        if: matrix.item.provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.SUBJECT }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest the SBOM
+        if: matrix.item.sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.SUBJECT }}
+          subject-digest: ${{ env.DIGEST }}
+          sbom-path: ${{ runner.temp }}/sbom.cdx.json
+          push-to-registry: true
+          create-storage-record: false

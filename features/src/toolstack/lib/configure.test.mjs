@@ -1,0 +1,699 @@
+import assert from 'node:assert/strict';
+import fs, {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test, { after } from 'node:test';
+import {
+  NETWORK_ENV, configure, defHash, desiredServers, mcpCommands, planMcp, readMarkers, withCodexServerExtras,
+} from './configure.mjs';
+import { readCodexConfig, readOpenCodeConfig, writeCodexConfig } from './harness-config.mjs';
+
+const ctx = { workspace: '/work', home: '/home/dev' };
+const playwright = {
+  id: 'playwright',
+  mcp: {
+    name: 'playwright', command: '/opt/agent-tools/node_modules/.bin/playwright-mcp',
+    args: ['--headless', '--browser', 'chromium', '--isolated', '--output-dir', '/tmp'],
+    env: { PLAYWRIGHT_BROWSERS_PATH: '/opt/ms-playwright' }, envVars: [], harnessArgs: {}, codex: {},
+  },
+};
+const context7 = { id: 'context7', mcp: { name: 'context7', command: '/x/context7-mcp', args: [], envVars: ['CONTEXT7_API_KEY'] } };
+const serena = {
+  id: 'serena',
+  mcp: {
+    name: 'serena', command: '/opt/uv/bin/serena',
+    args: ['start-mcp-server', '--project', '${workspace}', '--enable-web-dashboard', 'false'],
+    harnessArgs: { claude: ['--context', 'claude-code'], codex: ['--context', 'codex'], opencode: ['--context', 'ide-assistant'] },
+    env: { SERENA_HOME: '${home}/.cache/ai-dev-workflow/serena' },
+    codex: { tool_timeout_sec: 300 },
+  },
+};
+// The static Codex marketplace must exist: Codex fails while a configured local source is missing.
+const codexMarketplace = mkdtempSync(path.join(tmpdir(), 'adw-codex-marketplace-'));
+after(() => rmSync(codexMarketplace, { recursive: true, force: true }));
+const superpowers = {
+  id: 'superpowers',
+  plugin: {
+    name: 'superpowers', path: '/opt/superpowers', revision: 'aaa',
+    claudeMarketplace: 'superpowers-dev', codexMarketplace,
+  },
+};
+const def = desiredServers([playwright], 'claude', ctx).playwright;
+
+function temp(t, prefix) {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeMarkers(dir, markers) {
+  mkdirSync(dir, { recursive: true });
+  for (const file of readdirSync(dir)) rmSync(path.join(dir, file));
+  for (const marker of markers) writeFileSync(path.join(dir, `${marker.id}.json`), JSON.stringify(marker));
+}
+
+// Behaves as the harness CLIs do (established against claude, codex and opencode 2.4.4): claude
+// add-json is no upsert, codex mcp add replaces the whole entry, opencode mcp add upserts into the
+// global config and has no remove.
+function fakeHarnesses(home) {
+  const calls = [];
+  const claudeFile = path.join(home, '.claude.json');
+  const claudePlugins = { marketplaces: new Map(), installed: new Set() };
+  const run = argv => {
+    calls.push(argv);
+    const [bin, group, sub, ...rest] = argv;
+    if (bin === 'git') return fakeGit(home, argv);
+    if (group === 'plugin') return bin === 'claude' ? fakeClaudePlugin(claudePlugins, argv) : fakeCodexPlugin(home, argv);
+    assert.equal(group, 'mcp');
+    if (bin === 'claude') {
+      const data = existsSync(claudeFile) ? JSON.parse(readFileSync(claudeFile, 'utf8')) : {};
+      data.mcpServers ??= {};
+      if (sub === 'add-json') {
+        const [, , name, json] = rest;
+        if (data.mcpServers[name]) return { status: 1, stdout: '', stderr: `MCP server ${name} already exists in user config` };
+        data.mcpServers[name] = JSON.parse(json);
+      } else if (sub === 'remove') {
+        delete data.mcpServers[rest[2]];
+      }
+      writeFileSync(claudeFile, JSON.stringify(data));
+    } else if (bin === 'codex') {
+      const config = readCodexConfig(home);
+      config.mcp_servers ??= {};
+      if (sub === 'add') {
+        const [name, separator, command, ...args] = rest;
+        assert.equal(separator, '--');
+        config.mcp_servers[name] = { command, args };
+      } else if (sub === 'remove') {
+        delete config.mcp_servers[rest[0]];
+      }
+      writeCodexConfig(home, config);
+    } else if (bin === 'opencode') {
+      if (sub !== 'add') return { status: 1, stdout: '', stderr: `Unknown subcommand "${sub}" for "opencode mcp"` };
+      const [name, global, ...tail] = rest;
+      assert.equal(global, '--global');
+      const environment = {};
+      let index = 0;
+      for (; tail[index] === '--env'; index += 2) {
+        const [key, ...value] = tail[index + 1].split('=');
+        environment[key] = value.join('=');
+      }
+      assert.equal(tail[index], '--');
+      const { file, value } = readOpenCodeConfig(home);
+      value.mcp ??= {};
+      value.mcp.servers ??= {};
+      value.mcp.servers[name] = { type: 'local', command: tail.slice(index + 1), ...(Object.keys(environment).length ? { environment } : {}) };
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(value, null, 2));
+    }
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  return { calls, run };
+}
+
+const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+const fail = stderr => ({ status: 1, stdout: '', stderr });
+
+// claude plugin, as probed with Claude Code 2.1.339: marketplace add is idempotent (and repoints a
+// name added from another directory), install of an installed plugin is a no-op, uninstall of a
+// missing one fails.
+function fakeClaudePlugin(state, argv) {
+  const [, , sub, ...rest] = argv;
+  if (sub === 'list') return ok(JSON.stringify([...state.installed].map(id => ({ id, scope: 'user' }))));
+  if (sub === 'marketplace') {
+    const [action, value] = rest;
+    if (action === 'list') {
+      return ok(JSON.stringify([...state.marketplaces].map(([name, dir]) => ({ name, source: 'directory', path: dir, installLocation: dir }))));
+    }
+    // An add of an existing name repoints it.
+    if (action === 'add') { state.marketplaces.set('superpowers-dev', value); return ok(); }
+    if (!state.marketplaces.has(value)) return fail(`Marketplace '${value}' not found`);
+    if (action === 'remove') state.marketplaces.delete(value);
+    return ok();
+  }
+  const [id, scope, user] = rest;
+  assert.deepEqual([scope, user], ['--scope', 'user']);
+  if (sub === 'install') {
+    if (!state.marketplaces.has(id.split('@')[1])) return fail(`Plugin "${id}" not found in any marketplace`);
+    state.installed.add(id);
+    return ok();
+  }
+  if (sub === 'uninstall') return state.installed.delete(id) ? ok() : fail(`Plugin "${id}" is not installed`);
+  return fail(`unknown claude plugin ${sub}`);
+}
+
+// codex plugin, as probed with Codex 0.174.0: the installed plugins and marketplaces live in
+// config.toml; a marketplace name that exists with another source must be removed first; while a
+// configured local source is missing, everything but the removes fails, and a plugin whose
+// marketplace was removed stays in config.toml but no longer shows in `plugin list`.
+function fakeCodexPlugin(home, argv) {
+  const [, , sub, ...rest] = argv;
+  assert.equal(rest.at(-1), '--json');
+  const config = readCodexConfig(home);
+  config.plugins ??= {};
+  config.marketplaces ??= {};
+  const missing = Object.entries(config.marketplaces).find(([, entry]) => !existsSync(entry.source));
+  const removing = sub === 'remove' || (sub === 'marketplace' && rest[0] === 'remove');
+  if (missing && !removing) {
+    return fail(`Error: failed to load configured marketplace snapshot(s):\n- \`${missing[0]}\` at ${missing[1].source}: marketplace root does not contain a supported manifest`);
+  }
+  if (sub === 'list') {
+    const listed = Object.keys(config.plugins).filter(pluginId => config.marketplaces[pluginId.split('@')[1]]);
+    return ok(JSON.stringify({ installed: listed.map(pluginId => ({ pluginId })), available: [] }));
+  }
+  if (sub === 'marketplace') {
+    const [action, value] = rest;
+    if (action === 'add') {
+      const existing = config.marketplaces['agent-runtime'];
+      if (existing && existing.source !== value) return fail("Error: marketplace 'agent-runtime' is already added from a different source; remove it before adding this source");
+      config.marketplaces['agent-runtime'] = { source_type: 'local', source: value };
+    } else if (action === 'remove') {
+      if (!config.marketplaces[value]) return fail(`Error: marketplace \`${value}\` is not configured or installed`);
+      delete config.marketplaces[value];
+    }
+  } else if (sub === 'add') {
+    if (!config.marketplaces[rest[0].split('@')[1]]) return fail(`marketplace not found for ${rest[0]}`);
+    config.plugins[rest[0]] = { enabled: true };
+  } else if (sub === 'remove') {
+    delete config.plugins[rest[0]];
+  }
+  writeCodexConfig(home, config);
+  return ok();
+}
+
+function fakeGit(home, argv) {
+  const file = path.join(home, '.gitconfig-safe');
+  const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (argv.includes('--get-all')) return current ? ok(current) : { status: 1, stdout: '', stderr: '' };
+  writeFileSync(file, `${argv.at(-1)}\n`);
+  return ok();
+}
+
+function setup(t, { harnesses = ['claude', 'codex', 'opencode'], markers = [playwright, context7, serena] } = {}) {
+  const root = temp(t, 'adw-configure-');
+  const home = path.join(root, 'home');
+  const state = path.join(root, 'state');
+  const markersDir = path.join(root, 'features.d');
+  const legacy = path.join(root, 'legacy-home');
+  const startupDir = path.join(root, 'startup.d');
+  mkdirSync(home);
+  mkdirSync(state);
+  writeMarkers(markersDir, markers);
+  const fake = fakeHarnesses(home);
+  const logs = [];
+  const options = {
+    home, state, workspace: '/work', markersDir, legacy, startupDir, run: fake.run,
+    commandExists: name => harnesses.includes(name), log: message => logs.push(message),
+  };
+  return { root, home, state, markersDir, legacy, startupDir, fake, logs, options };
+}
+
+const backdate = file => utimesSync(file, new Date(2000, 0, 1), new Date(2000, 0, 1));
+
+test('readMarkers sorts by id and skips an invalid marker with a warning', t => {
+  const dir = temp(t, 'adw-markers-');
+  writeFileSync(path.join(dir, 'b.json'), JSON.stringify({ id: 'serena', mcp: serena.mcp }));
+  writeFileSync(path.join(dir, 'a.json'), JSON.stringify(playwright));
+  writeFileSync(path.join(dir, 'broken.json'), '{ nope');
+  writeFileSync(path.join(dir, 'bad-name.json'), JSON.stringify({ id: 'bad', mcp: { name: 'a b', command: '/x' } }));
+  writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(superpowers));
+  writeFileSync(path.join(dir, 'bad-plugin.json'), JSON.stringify({ id: 'other', plugin: { name: 'superpowers' } }));
+  writeFileSync(path.join(dir, 'notes.txt'), 'ignored');
+  const warnings = [];
+  const markers = readMarkers(dir, warning => warnings.push(warning));
+  assert.deepEqual(markers.map(marker => marker.id), ['playwright', 'serena', 'superpowers']);
+  assert.equal(warnings.length, 3);
+  assert.match(warnings.join('\n'), /broken\.json/);
+  assert.match(warnings.join('\n'), /bad-name\.json/);
+  assert.match(warnings.join('\n'), /bad-plugin\.json: plugin\.path/);
+  assert.deepEqual(readMarkers(path.join(dir, 'missing')), []);
+});
+
+test('desiredServers: env var names become placeholders, never values', () => {
+  process.env.CONTEXT7_API_KEY = 'secret-value';
+  try {
+    for (const h of ['claude', 'codex', 'opencode']) {
+      assert.ok(!JSON.stringify(desiredServers([context7], h, ctx)).includes('secret-value'));
+    }
+    assert.equal(desiredServers([context7], 'claude', ctx).context7.env.CONTEXT7_API_KEY, '${CONTEXT7_API_KEY:-}');
+    assert.equal(desiredServers([context7], 'opencode', ctx).context7.environment.CONTEXT7_API_KEY, '{env:CONTEXT7_API_KEY}');
+    assert.deepEqual(desiredServers([context7], 'codex', ctx).context7.env_vars.slice(0, 1), ['CONTEXT7_API_KEY']);
+    assert.deepEqual(desiredServers([context7], 'codex', ctx).context7.env_vars.slice(1), NETWORK_ENV);
+  } finally {
+    delete process.env.CONTEXT7_API_KEY;
+  }
+});
+
+test('desiredServers substitutes ${workspace} and appends harnessArgs', () => {
+  const claude = desiredServers([serena], 'claude', ctx).serena;
+  assert.deepEqual(claude, {
+    type: 'stdio', command: '/opt/uv/bin/serena',
+    args: ['start-mcp-server', '--project', '/work', '--enable-web-dashboard', 'false', '--context', 'claude-code'],
+    env: { SERENA_HOME: '/home/dev/.cache/ai-dev-workflow/serena' },
+  });
+  const codex = desiredServers([serena], 'codex', ctx).serena;
+  assert.deepEqual(codex.args.slice(-2), ['--context', 'codex']);
+  assert.equal(codex.tool_timeout_sec, 300);
+  assert.deepEqual(desiredServers([serena], 'opencode', ctx).serena, {
+    type: 'local',
+    command: ['/opt/uv/bin/serena', 'start-mcp-server', '--project', '/work', '--enable-web-dashboard', 'false', '--context', 'ide-assistant'],
+    environment: { SERENA_HOME: '/home/dev/.cache/ai-dev-workflow/serena' },
+  });
+  assert.deepEqual(desiredServers([{ id: 'superpowers', plugin: {} }], 'claude', ctx), {});
+});
+
+test('defHash ignores key order', () => {
+  assert.equal(defHash({ a: 1, b: { c: 2, d: 3 } }), defHash({ b: { d: 3, c: 2 }, a: 1 }));
+  assert.notEqual(defHash({ a: 1 }), defHash({ a: 2 }));
+});
+
+test('planMcp: missing → add, unchanged → nothing', () => {
+  const first = planMcp({ harness: 'claude', desired: { playwright: def }, current: {}, managed: {} });
+  assert.deepEqual(first.actions, [{ kind: 'add', name: 'playwright', def }]);
+  assert.deepEqual(first.managed, { playwright: defHash(def) });
+  const second = planMcp({ harness: 'claude', desired: { playwright: def }, current: { playwright: structuredClone(def) }, managed: first.managed });
+  assert.deepEqual(second.actions, []);
+  assert.deepEqual(second.managed, first.managed);
+  assert.deepEqual(second.warnings, []);
+});
+
+test('planMcp: a changed definition → replace', () => {
+  const changed = { ...def, args: [...def.args, '--new'] };
+  const r = planMcp({ harness: 'claude', desired: { playwright: changed }, current: { playwright: def }, managed: { playwright: defHash(def) } });
+  assert.deepEqual(r.actions, [{ kind: 'replace', name: 'playwright', def: changed }]);
+  assert.deepEqual(r.managed, { playwright: defHash(changed) });
+});
+
+test('planMcp: a managed server whose marker is gone is removed', () => {
+  const r = planMcp({
+    harness: 'codex', desired: {},
+    current: { playwright: { command: '/x' }, mine: { command: '/y' } },
+    managed: { playwright: 'sha256:x', gone: 'sha256:y' },
+  });
+  assert.deepEqual(r.actions, [{ kind: 'remove', name: 'playwright' }]);
+  assert.deepEqual(r.managed, {});
+});
+
+test('planMcp: a same-named entry adw does not manage is left alone with a warning', () => {
+  const r = planMcp({ harness: 'claude', desired: { playwright: def }, current: { playwright: { command: 'mine' } }, managed: {} });
+  assert.deepEqual(r.actions, []);
+  assert.deepEqual(r.managed, {});
+  assert.match(r.warnings[0], /playwright exists and is not managed by adw/);
+  assert.match(r.warnings[0], /^claude: /);
+});
+
+test('planMcp: a managed entry edited by hand is replaced', () => {
+  const edited = { ...def, command: '/somewhere/else' };
+  const r = planMcp({ harness: 'claude', desired: { playwright: def }, current: { playwright: edited }, managed: { playwright: defHash(def) } });
+  assert.deepEqual(r.actions, [{ kind: 'replace', name: 'playwright', def }]);
+});
+
+test('planMcp: keys a harness adds itself, or empty values it leaves out, are no difference', () => {
+  const codex = desiredServers([playwright], 'codex', ctx).playwright;
+  const opencode = desiredServers([{ id: 'p', mcp: { name: 'p', command: '/x' } }], 'opencode', ctx).p;
+  assert.deepEqual(planMcp({ harness: 'codex', desired: { playwright: codex }, current: { playwright: { ...codex, enabled: true } }, managed: { playwright: defHash(codex) } }).actions, []);
+  assert.deepEqual(planMcp({ harness: 'opencode', desired: { p: opencode }, current: { p: { type: 'local', command: ['/x'] } }, managed: { p: defHash(opencode) } }).actions, []);
+});
+
+test('mcpCommands: claude replace removes then adds', () => {
+  assert.deepEqual(mcpCommands('claude', { kind: 'replace', name: 'p', def }).map(a => a.slice(0, 3)), [['claude', 'mcp', 'remove'], ['claude', 'mcp', 'add-json']]);
+  assert.deepEqual(mcpCommands('claude', { kind: 'add', name: 'p', def }), [['claude', 'mcp', 'add-json', '--scope', 'user', 'p', JSON.stringify(def)]]);
+  assert.deepEqual(mcpCommands('claude', { kind: 'remove', name: 'p' }), [['claude', 'mcp', 'remove', '-s', 'user', 'p']]);
+});
+
+test('mcpCommands: codex and opencode', () => {
+  const codex = desiredServers([playwright], 'codex', ctx).playwright;
+  assert.deepEqual(mcpCommands('codex', { kind: 'replace', name: 'playwright', def: codex }), [['codex', 'mcp', 'add', 'playwright', '--', codex.command, ...codex.args]]);
+  assert.deepEqual(mcpCommands('codex', { kind: 'remove', name: 'playwright' }), [['codex', 'mcp', 'remove', 'playwright']]);
+  const opencode = desiredServers([context7], 'opencode', ctx).context7;
+  assert.deepEqual(mcpCommands('opencode', { kind: 'add', name: 'context7', def: opencode }), [
+    ['opencode', 'mcp', 'add', 'context7', '--global', '--env', 'CONTEXT7_API_KEY={env:CONTEXT7_API_KEY}', '--', '/x/context7-mcp'],
+  ]);
+  // OpenCode 2.4.4 has no `mcp remove`: configure edits the global config instead.
+  assert.deepEqual(mcpCommands('opencode', { kind: 'remove', name: 'context7' }), []);
+});
+
+test('withCodexServerExtras writes env_vars and returns the same object when nothing changes', () => {
+  const codex = desiredServers([serena], 'codex', ctx).serena;
+  const config = { model: 'm', mcp_servers: { serena: { command: codex.command, args: codex.args }, mine: { command: '/y' } } };
+  const next = withCodexServerExtras(config, 'serena', codex);
+  assert.notEqual(next, config);
+  assert.deepEqual(config.mcp_servers.serena, { command: codex.command, args: codex.args }, 'input not mutated');
+  assert.deepEqual(next.mcp_servers.serena.env_vars, NETWORK_ENV);
+  assert.deepEqual(next.mcp_servers.serena.env, codex.env);
+  assert.equal(next.mcp_servers.serena.tool_timeout_sec, 300);
+  assert.deepEqual(next.mcp_servers.mine, { command: '/y' });
+  assert.equal(withCodexServerExtras(next, 'serena', codex), next);
+  assert.equal(withCodexServerExtras(config, 'absent', codex), config);
+});
+
+test('configure: first start registers every server in every harness', t => {
+  const { home, state, fake, options } = setup(t);
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.changed, true);
+  const claude = JSON.parse(readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers;
+  assert.deepEqual(Object.keys(claude).sort(), ['context7', 'playwright', 'serena']);
+  const codex = readCodexConfig(home).mcp_servers;
+  assert.deepEqual(codex.context7.env_vars, ['CONTEXT7_API_KEY', ...NETWORK_ENV]);
+  assert.equal(codex.serena.tool_timeout_sec, 300);
+  assert.deepEqual(codex.playwright.env, { PLAYWRIGHT_BROWSERS_PATH: '/opt/ms-playwright' });
+  assert.deepEqual(Object.keys(readOpenCodeConfig(home).value.mcp.servers).sort(), ['context7', 'playwright', 'serena']);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.equal(managed.version, 1);
+  assert.deepEqual(Object.keys(managed.mcp).sort(), ['claude', 'codex', 'opencode']);
+  assert.equal(managed.mcp.claude.serena, defHash(desiredServers([serena], 'claude', { workspace: '/work', home }).serena));
+  assert.equal(fake.calls.filter(argv => argv[0] === 'claude').length, 3);
+});
+
+test('configure: an unchanged second start runs no write command and does not rewrite managed.json', t => {
+  const { home, state, fake, options } = setup(t);
+  configure(options);
+  const files = [path.join(state, 'managed.json'), path.join(home, '.codex', 'config.toml'), path.join(home, '.claude.json')];
+  files.forEach(backdate);
+  const mtimes = files.map(file => statSync(file).mtimeMs);
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(fake.calls, []);
+  assert.deepEqual(r, { changed: false, warnings: [], failed: [] });
+  assert.deepEqual(files.map(file => statSync(file).mtimeMs), mtimes);
+});
+
+test('configure: a dropped Feature disappears from all three harnesses, nothing else does', t => {
+  const { home, state, markersDir, options } = setup(t);
+  configure(options);
+  const opencodeFile = path.join(home, '.config', 'opencode', 'opencode.json');
+  const withComment = readFileSync(opencodeFile, 'utf8').replace('{', '{\n  // mine\n  "theme": "x",');
+  writeFileSync(opencodeFile, withComment);
+  writeMarkers(markersDir, [context7, serena]);
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.changed, true);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers).sort(), ['context7', 'serena']);
+  assert.deepEqual(Object.keys(readCodexConfig(home).mcp_servers).sort(), ['context7', 'serena']);
+  const opencode = readFileSync(opencodeFile, 'utf8');
+  assert.match(opencode, /\/\/ mine/);
+  assert.deepEqual(Object.keys(readOpenCodeConfig(home).value.mcp.servers).sort(), ['context7', 'serena']);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  for (const harness of ['claude', 'codex', 'opencode']) assert.deepEqual(Object.keys(managed.mcp[harness]).sort(), ['context7', 'serena']);
+});
+
+test('configure: a user server with a managed name is never touched', t => {
+  const { home, fake, options } = setup(t, { harnesses: ['claude'], markers: [playwright] });
+  writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { playwright: { command: 'mine' } } }));
+  const r = configure(options);
+  assert.deepEqual(fake.calls, []);
+  assert.match(r.warnings.join('\n'), /claude: MCP server playwright exists and is not managed by adw; left as is/);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers, { playwright: { command: 'mine' } });
+});
+
+test('configure: an invalid ~/.claude.json fails claude only and names the file', t => {
+  const { home, state, fake, options } = setup(t);
+  writeFileSync(path.join(home, '.claude.json'), '{ broken');
+  const r = configure(options);
+  assert.match(r.failed.join('\n'), /~\/\.claude\.json/);
+  assert.equal(r.failed.length, 1);
+  assert.ok(fake.calls.some(a => a[0] === 'codex'));
+  assert.ok(fake.calls.some(a => a[0] === 'opencode'));
+  assert.ok(!fake.calls.some(a => a[0] === 'claude'));
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.equal(managed.mcp.claude, undefined);
+  assert.ok(managed.mcp.codex.playwright);
+});
+
+test('configure: a failing harness command fails that harness and keeps what succeeded', t => {
+  const { state, fake, options } = setup(t, { harnesses: ['claude', 'codex'] });
+  const run = argv => argv[0] === 'claude' && argv.includes('serena') ? { status: 1, stdout: '', stderr: 'boom' } : fake.run(argv);
+  const r = configure({ ...options, run });
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^claude: .*serena.*boom/);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.deepEqual(Object.keys(managed.mcp.claude).sort(), ['context7', 'playwright']);
+  assert.deepEqual(Object.keys(managed.mcp.codex).sort(), ['context7', 'playwright', 'serena']);
+});
+
+test('configure: harnesses that are not installed are skipped', t => {
+  const { home, state, fake, options } = setup(t, { harnesses: [] });
+  writeFileSync(path.join(home, '.claude.json'), '{ broken');
+  const r = configure(options);
+  assert.deepEqual(r, { changed: false, warnings: [], failed: [] });
+  assert.deepEqual(fake.calls, []);
+  assert.ok(!existsSync(path.join(state, 'managed.json')));
+  const codexOnly = setup(t, { harnesses: ['codex'] });
+  configure(codexOnly.options);
+  assert.deepEqual([...new Set(codexOnly.fake.calls.map(argv => argv[0]))], ['codex']);
+});
+
+test('configure: an invalid managed.json changes nothing and names the file, the startup hooks still run', t => {
+  const { state, startupDir, fake, options } = setup(t);
+  writeFileSync(path.join(state, 'managed.json'), '{ broken');
+  mkdirSync(startupDir);
+  writeFileSync(path.join(startupDir, '10-hook'), '#!/bin/sh\nexit 0\n');
+  chmodSync(path.join(startupDir, '10-hook'), 0o755);
+  const hooks = [];
+  const r = configure({ ...options, run: argv => (argv[0].startsWith('/') ? (hooks.push(argv[0]), ok()) : fake.run(argv)) });
+  assert.deepEqual(fake.calls, []);
+  assert.deepEqual(hooks, [path.join(startupDir, '10-hook')]);
+  assert.match(r.failed.join('\n'), /managed\.json/);
+  // The way out: fix the file, or delete it and take over the servers adw registered before.
+  assert.match(r.failed.join('\n'), /fix it or delete it/);
+  assert.match(r.failed.join('\n'), /no longer updates or removes/);
+  assert.equal(readFileSync(path.join(state, 'managed.json'), 'utf8'), '{ broken');
+});
+
+const writeCalls = calls => calls.filter(argv => argv[0] !== 'git' && !argv.includes('list'));
+
+test('configure: superpowers is installed in claude and codex, and an unchanged start only lists', t => {
+  const { home, state, fake, options } = setup(t, { markers: [superpowers] });
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), [
+    ['claude', 'plugin', 'marketplace', 'add', '/opt/superpowers'],
+    ['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
+    ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
+  ]);
+  assert.deepEqual(readOpenCodeConfig(home).value.plugins, ['/opt/superpowers']);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  for (const harness of ['claude', 'codex', 'opencode']) assert.deepEqual(managed.plugins[harness], { superpowers: superpowers.plugin });
+  fake.calls.length = 0;
+  assert.deepEqual(configure(options), { changed: false, warnings: [], failed: [] });
+  assert.deepEqual(writeCalls(fake.calls), []);
+});
+
+test('configure: a new superpowers revision reinstalls, a dropped Feature uninstalls', t => {
+  const { home, state, markersDir, fake, options } = setup(t, { markers: [superpowers] });
+  configure(options);
+  fake.calls.length = 0;
+  writeMarkers(markersDir, [{ ...superpowers, plugin: { ...superpowers.plugin, revision: 'bbb' } }]);
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), [
+    ['claude', 'plugin', 'uninstall', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['claude', 'plugin', 'marketplace', 'update', 'superpowers-dev'],
+    ['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
+    ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
+  ]);
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.claude.superpowers.revision, 'bbb');
+
+  fake.calls.length = 0;
+  writeMarkers(markersDir, [playwright]);
+  configure(options);
+  assert.deepEqual(writeCalls(fake.calls).filter(argv => argv[1] === 'plugin'), [
+    ['claude', 'plugin', 'uninstall', 'superpowers@superpowers-dev', '--scope', 'user'],
+    ['claude', 'plugin', 'marketplace', 'remove', 'superpowers-dev'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
+  ]);
+  assert.deepEqual(readOpenCodeConfig(home).value.plugins, []);
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.claude, undefined);
+});
+
+test('opencode superpowers is a config entry, comments kept, written once', t => {
+  const { home, fake, options } = setup(t, { harnesses: ['opencode'], markers: [superpowers] });
+  const file = path.join(home, '.config', 'opencode', 'opencode.jsonc');
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, '{\n  // mine\n  "plugins": ["my-plugin"]\n}\n');
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(fake.calls, []);
+  const text = readFileSync(file, 'utf8');
+  assert.match(text, /\/\/ mine/);
+  assert.deepEqual(readOpenCodeConfig(home).value.plugins, ['my-plugin', '/opt/superpowers']);
+  backdate(file);
+  const mtime = statSync(file).mtimeMs;
+  assert.equal(configure(options).changed, false);
+  assert.equal(statSync(file).mtimeMs, mtime);
+});
+
+test('configure: the Codex marketplace of the old home is swapped for the static one', t => {
+  const { home, fake, logs, options } = setup(t, { harnesses: ['codex'], markers: [superpowers] });
+  // As the legacy import brings ~/.codex along: the old marketplace below /home/dev no longer exists.
+  writeCodexConfig(home, {
+    marketplaces: { 'agent-runtime': { source_type: 'local', source: '/home/dev/.cache/ai-dev-workflow/codex-marketplace' } },
+    plugins: { 'superpowers@agent-runtime': { enabled: true } },
+  });
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'codex' && argv[1] === 'plugin'), [
+    ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
+    ['codex', 'plugin', 'list', '--json'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+    ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
+    ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
+  ]);
+  assert.match(logs.join('\n'), /remove plugin marketplace agent-runtime/);
+  assert.equal(readCodexConfig(home).marketplaces['agent-runtime'].source, codexMarketplace);
+  fake.calls.length = 0;
+  assert.equal(configure(options).changed, false);
+  assert.deepEqual(writeCalls(fake.calls), []);
+});
+
+test('configure: a dropped superpowers Feature whose static Codex marketplace is gone is still uninstalled', t => {
+  const { root, home, state, markersDir, fake, options } = setup(t, { harnesses: ['codex'], markers: [] });
+  const gone = path.join(root, 'codex-marketplace');
+  mkdirSync(gone);
+  writeMarkers(markersDir, [{ ...superpowers, plugin: { ...superpowers.plugin, codexMarketplace: gone } }]);
+  configure(options);
+  rmSync(gone, { recursive: true });
+  writeMarkers(markersDir, []);
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), [
+    ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
+    ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
+  ]);
+  const config = readCodexConfig(home);
+  assert.deepEqual([config.marketplaces ?? {}, config.plugins ?? {}], [{}, {}]);
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.codex, undefined);
+});
+
+test('configure: a Claude superpowers-dev marketplace of the user is never repointed or removed', t => {
+  const { state, markersDir, fake, options } = setup(t, { harnesses: ['claude'], markers: [superpowers] });
+  // The user's own clone, added and installed before adw.
+  fake.run(['claude', 'plugin', 'marketplace', 'add', '/home/me/src/superpowers']);
+  fake.run(['claude', 'plugin', 'install', 'superpowers@superpowers-dev', '--scope', 'user']);
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(writeCalls(fake.calls), []);
+  assert.match(r.warnings.join('\n'), /claude: plugin marketplace superpowers-dev comes from \/home\/me\/src\/superpowers.*left as is/);
+  assert.ok(!existsSync(path.join(state, 'managed.json')));
+  writeMarkers(markersDir, []);
+  configure(options);
+  assert.deepEqual(writeCalls(fake.calls), []);
+  assert.deepEqual(JSON.parse(fake.run(['claude', 'plugin', 'marketplace', 'list', '--json']).stdout).map(entry => entry.path), ['/home/me/src/superpowers']);
+});
+
+test('configure: a failing plugin command fails that harness only', t => {
+  const { state, fake, options } = setup(t, { harnesses: ['claude', 'codex'], markers: [superpowers] });
+  const run = argv => (argv[0] === 'claude' && argv[2] === 'install' ? fail('network down') : fake.run(argv));
+  const r = configure({ ...options, run });
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^claude: .*network down/);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.equal(managed.plugins.claude, undefined);
+  assert.ok(managed.plugins.codex.superpowers);
+});
+
+test('configure: the Codex base config trusts the workspace and is written only on a difference', t => {
+  const { home, options } = setup(t, { harnesses: ['codex'], markers: [] });
+  configure(options);
+  const config = readCodexConfig(home);
+  assert.equal(config.cli_auth_credentials_store, 'file');
+  assert.equal(config.check_for_update_on_startup, false);
+  assert.equal(config.projects['/work'].trust_level, 'trusted');
+  const file = path.join(home, '.codex', 'config.toml');
+  backdate(file);
+  const mtime = statSync(file).mtimeMs;
+  assert.equal(configure(options).changed, false);
+  assert.equal(statSync(file).mtimeMs, mtime);
+  const unset = setup(t, { harnesses: [], markers: [] });
+  configure(unset.options);
+  assert.ok(!existsSync(path.join(unset.home, '.codex', 'config.toml')));
+});
+
+test('configure: an invalid ~/.codex/config.toml fails codex once, the others go on', t => {
+  const { home, fake, options } = setup(t, { markers: [playwright, superpowers] });
+  mkdirSync(path.join(home, '.codex'));
+  writeFileSync(path.join(home, '.codex', 'config.toml'), 'nope = [');
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^codex: .*~\/\.codex\/config\.toml/);
+  assert.ok(!fake.calls.some(argv => argv[0] === 'codex'));
+  assert.ok(fake.calls.some(argv => argv[0] === 'claude' && argv[1] === 'plugin'));
+});
+
+test('configure imports the legacy home once, before the Codex base config', t => {
+  const { root, home, state, legacy, logs, options } = setup(t, { harnesses: ['codex'], markers: [] });
+  const stateHome = path.join(state, 'home');
+  mkdirSync(path.join(stateHome, '.codex'), { recursive: true });
+  rmSync(home, { recursive: true });
+  mkdirSync(home);
+  symlinkSync(path.join(stateHome, '.codex'), path.join(home, '.codex'));
+  mkdirSync(path.join(legacy, '.codex'), { recursive: true });
+  writeFileSync(path.join(legacy, '.codex', 'config.toml'), 'model = "old"\n');
+  writeFileSync(path.join(legacy, '.codex', 'auth.json'), '{"token":"old"}');
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.match(logs.join('\n'), /\.codex/);
+  const config = readCodexConfig(home);
+  assert.equal(config.model, 'old');
+  assert.equal(config.projects['/work'].trust_level, 'trusted');
+  assert.equal(readFileSync(path.join(stateHome, '.codex', 'auth.json'), 'utf8'), '{"token":"old"}');
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).legacyHomeImported, true);
+  assert.ok(root);
+});
+
+test('configure runs the startup hooks after the registration, then the advisories', t => {
+  const { root, startupDir, fake, options } = setup(t, { harnesses: ['claude', 'git'], markers: [playwright, superpowers] });
+  const workspace = path.join(root, 'project');
+  mkdirSync(path.join(workspace, 'node_modules', '@esbuild', 'win32-x64'), { recursive: true });
+  writeFileSync(path.join(workspace, '.git'), `gitdir: ${path.join(root, 'elsewhere', '.git')}\n`);
+  mkdirSync(startupDir);
+  writeFileSync(path.join(startupDir, '10-hook'), '#!/bin/sh\nexit 0\n');
+  chmodSync(path.join(startupDir, '10-hook'), 0o755);
+  const order = [];
+  const run = argv => {
+    order.push(argv[0] === path.join(startupDir, '10-hook') ? 'hook' : argv.slice(0, 3).join(' '));
+    return argv[0].startsWith('/') ? ok() : fake.run(argv);
+  };
+  const r = configure({ ...options, workspace, run });
+  assert.deepEqual(r.failed, []);
+  const first = name => order.indexOf(name);
+  assert.ok(first('claude mcp add-json') < first('claude plugin list'));
+  assert.ok(first('claude plugin install') < first('hook'));
+  assert.ok(first('hook') < first('git config --global'));
+  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git').at(-1), ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace]);
+  const warnings = r.warnings.join('\n');
+  assert.match(warnings, /node_modules holds host-platform files/);
+  assert.match(warnings, new RegExp(`"target": "${workspace}/node_modules"`));
+  assert.doesNotMatch(warnings, /agent runtime:/);
+  assert.match(warnings, /Git directory/);
+  // safe.directory is set once: the next start only reads it.
+  fake.calls.length = 0;
+  configure({ ...options, workspace, run });
+  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git'), [['git', 'config', '--global', '--get-all', 'safe.directory']]);
+});
+
+test('configure works without .adw/project.json and never reads it', t => {
+  const { root, options } = setup(t, { markers: [playwright, superpowers] });
+  const workspace = path.join(root, 'project');
+  mkdirSync(path.join(workspace, '.adw'), { recursive: true });
+  writeFileSync(path.join(workspace, '.adw', 'project.json'), '{ not json');
+  const reads = t.mock.method(fs, 'readFileSync');
+  syncBuiltinESMExports();
+  let r;
+  try { r = configure({ ...options, workspace }); }
+  finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.deepEqual(r.failed, []);
+  assert.ok(reads.mock.calls.length > 0);
+  const read = reads.mock.calls.map(call => String(call.arguments[0]));
+  assert.ok(!read.some(file => file.includes(path.join('.adw', 'project.json'))), read.join('\n'));
+});

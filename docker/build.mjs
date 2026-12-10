@@ -3,6 +3,7 @@
 // tags each as <tag> and latest, and publishes the variants that changed into one registry repository
 // with the variant as tag prefix.
 //   node docker/build.mjs [--tag 2026.09.11] [--no-cache] [--cache-from marxx/ai-dev-workflow]
+//   node docker/build.mjs base [--tag t] [--no-cache]; push-base --repository ghcr.io/<owner>/<repo>/base [--tag t] [--digests-file f]
 //   node docker/build.mjs push --repository marxx/ai-dev-workflow [--tag 2026.09.11] [--digests-file pushed.json]
 // --digests-file records what was pushed, [{ variant, repository, tag, digest }], for CI to attest.
 // The core refresh date (ARG CORE_REFRESH) rebuilds the apt layers; --no-cache is an optional full rebuild.
@@ -18,6 +19,8 @@ export const VARIANTS = [
   { image: 'ai-dev-workflow-node', stack: 'node', tagPrefix: 'node-' },
   { image: 'ai-dev-workflow-dotnet', stack: 'dotnet', tagPrefix: 'dotnet-' },
 ];
+// The base image of the Dev Container Features: one Dockerfile of its own, no stack variants.
+export const BASE = { image: 'ai-dev-workflow-base', dockerfile: 'base/Dockerfile' };
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const COMPONENT = '[a-z0-9]+(?:[._-][a-z0-9]+)*';
 // <namespace>/<name> on Docker Hub, or <host>:<port>/<path> on another registry.
@@ -78,6 +81,33 @@ export function publishPlan({ tag, revision, repository, variant }) {
   });
 }
 
+// cacheFrom (a repository) reuses the layers of its published :latest, as buildArgs does for the variants.
+function baseArgs({ tag, revision, output, tags, cacheFrom, noCache = false }) {
+  return [
+    'buildx', 'build', '-f', path.join(DOCKER_DIR, BASE.dockerfile),
+    ...tags.flatMap(name => ['-t', name]),
+    '--label', `org.opencontainers.image.version=${tag}`,
+    '--label', `org.opencontainers.image.revision=${revision}`,
+    output, '--provenance=false', '--sbom=false',
+    ...(cacheFrom ? ['--cache-from', `type=registry,ref=${cacheFrom}:latest`, '--cache-to', 'type=inline'] : []),
+    ...(noCache ? ['--no-cache'] : []),
+    path.join(DOCKER_DIR, 'base'),
+  ];
+}
+
+export function basePlan({ tag, revision, noCache = false, cacheFrom }) {
+  assertTag(tag);
+  if (cacheFrom !== undefined) assertRepository(cacheFrom);
+  return baseArgs({ tag, revision, noCache, cacheFrom, output: '--load', tags: [`${BASE.image}:${tag}`, `${BASE.image}:latest`] });
+}
+
+// The same build as basePlan with cacheFrom, so on the CI builder it is a fully cached re-run that pushes.
+export function basePublishPlan({ tag, revision, repository }) {
+  assertTag(tag);
+  assertRepository(repository);
+  return baseArgs({ tag, revision, cacheFrom: repository, output: '--push', tags: [`${repository}:${tag}`, `${repository}:latest`] });
+}
+
 const VOLATILE_LABELS = ['org.opencontainers.image.version', 'org.opencontainers.image.revision'];
 const CONFIG_FIELDS = ['Env', 'Entrypoint', 'Cmd', 'WorkingDir', 'User', 'ExposedPorts', 'Volumes', 'StopSignal', 'Labels'];
 
@@ -121,9 +151,12 @@ export function sameImage(local, remote) {
 }
 
 // result: { status, stdout, stderr } of `docker buildx imagetools inspect <ref> --format '{{json .Image}}'`.
-export function remoteLookup({ status, stdout, stderr }) {
+// deniedIsMissing: GHCR answers denied/unauthorized for a package that does not exist yet. A token that really
+// lacks access then fails at the push instead.
+export function remoteLookup({ status, stdout, stderr }, { deniedIsMissing = false } = {}) {
   if (status === 0) return { config: JSON.parse(stdout) };
   if (/not found|manifest unknown/i.test(stderr ?? '')) return { missing: true };
+  if (deniedIsMissing && /denied|unauthorized/i.test(stderr ?? '')) return { missing: true };
   throw new Error(`could not inspect the published image: ${(stderr || `exit ${status}`).trim()}`);
 }
 
@@ -199,9 +232,46 @@ function push({ tag, repository, digestsFile }) {
   return 0;
 }
 
+function pushBase({ tag, repository, digestsFile }) {
+  const args = basePublishPlan({ tag, revision: gitRevision(), repository });
+  const pushedImages = [];
+  const remoteRef = `${repository}:latest`;
+  const found = remoteLookup(capture(['buildx', 'imagetools', 'inspect', remoteRef, '--format', '{{json .Image}}']), { deniedIsMissing: true });
+  const local = localImage(`${BASE.image}:${tag}`);
+  if (sameImage(local, found.config ?? null)) {
+    console.log(`${remoteRef} unchanged; not pushed`);
+  } else {
+    const status = docker([args]);
+    if (status !== 0) return status;
+    const pushedRef = `${repository}:${tag}`;
+    const pushed = remoteLookup(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Image}}']));
+    assertPublished(local, pushed.config ?? null, pushedRef);
+    const digest = pushedDigest(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Manifest}}']), pushedRef);
+    pushedImages.push({ variant: 'base', repository, tag, digest });
+    console.log(`Pushed ${repository}:{${tag},latest} (${digest}).`);
+  }
+  if (digestsFile) writeFileSync(digestsFile, `${JSON.stringify(pushedImages)}\n`);
+  return 0;
+}
+
+function buildBase({ tag, noCache, cacheFrom }) {
+  const plan = basePlan({ tag, revision: gitRevision(), noCache, cacheFrom });
+  const drift = findDrift();
+  if (drift.length) {
+    for (const line of drift) console.error(`drift: ${line}`);
+    console.error('Tool pins drifted from tools/inventory.json; run node docker/tools/inventory.mjs sync first.');
+    return 1;
+  }
+  const status = docker([plan]);
+  if (status === 0) console.log(`\nBuilt ${BASE.image}:${tag} (also tagged latest).`);
+  return status;
+}
+
 function main(args) {
   const tag = option(args, '--tag') ?? defaultTag();
   if (args[0] === 'push') return push({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
+  if (args[0] === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
+  if (args[0] === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
   const plan = buildPlan({ tag, revision: gitRevision(), noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
   const drift = findDrift();
   if (drift.length) {

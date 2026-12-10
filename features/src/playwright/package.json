@@ -1,0 +1,10 @@
+{
+  "name": "adw-feature-playwright",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@playwright/mcp": "0.0.86",
+    "playwright": "1.66.0-alpha-2026-11-18"
+  }
+}
