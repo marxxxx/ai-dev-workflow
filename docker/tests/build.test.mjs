@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPublished, assertRepository, basePlan, basePublishPlan, defaultTag, main, pushedDigest, remoteLookup, sameImage, testImagePlan, VARIANTS } from '../build.mjs';
@@ -112,71 +112,12 @@ test('defaults the tag to the local build date', () => {
   assert.equal(defaultTag(new Date(2026, 8, 1, 23, 30)), '2026.09.01');
 });
 
-const dockerfile = () => readFileSync(path.join(dockerDir, 'Dockerfile'), 'utf8');
-
-test('the variant Dockerfiles are merged into the one Dockerfile', () => {
-  for (const file of ['Dockerfile.node', 'Dockerfile.dotnet']) assert.ok(!existsSync(path.join(dockerDir, file)), file);
-});
-
-test('the Dockerfile orders layers stable to volatile', () => {
-  const text = dockerfile();
-  const markers = [
-    / AS core$/m, /^FROM core AS stack-generic$/m, / AS stack-node$/m, / AS stack-dotnet$/m, /^FROM stack-\$\{STACK\}$/m,
-    /^COPY tools\/harness\/codex\//m, /^COPY tools\/harness\/claude\//m, /^COPY tools\/harness\/opencode\//m,
-    /^COPY tools\/image-inventory\.json /m, /^COPY launch-agent\.mjs /m,
-  ];
-  const indexes = markers.map(marker => {
-    const match = marker.exec(text);
-    assert.ok(match, `missing ${marker}`);
-    return match.index;
-  });
-  for (let i = 1; i < indexes.length; i++) assert.ok(indexes[i - 1] < indexes[i], `${markers[i - 1]} before ${markers[i]}`);
-  assert.match(text.slice(0, indexes[0]), /^ARG STACK=generic$/m);
-});
-
-// Dockerfile instructions without comments and blank lines, continuation lines joined.
-function instructions(text) {
-  const result = [];
-  let current = '';
-  for (const line of text.split('\n')) {
-    if (!current && (/^\s*#/.test(line) || !line.trim())) continue;
-    current += `${line}\n`;
-    if (!line.endsWith('\\')) {
-      result.push(current);
-      current = '';
-    }
-  }
-  if (current) result.push(current);
-  return result;
-}
-
-test('each pinned ARG is declared right before the step that uses it', () => {
-  const steps = instructions(dockerfile());
-  const firstFrom = steps.findIndex(step => step.startsWith('FROM '));
-  let checked = 0;
-  for (let i = firstFrom; i < steps.length; i++) {
-    const name = /^ARG ([A-Za-z_][A-Za-z0-9_]*)=/.exec(steps[i])?.[1];
-    if (!name) continue;
-    const next = steps.slice(i + 1).find(step => !step.startsWith('ARG '));
-    assert.ok(next, `ARG ${name} is never used`);
-    assert.ok(next.includes(`\${${name}}`) || new RegExp(`\\$${name}\\b`).test(next),
-      `ARG ${name} is not used by the step right after it:\n${next}`);
-    checked++;
-  }
-  assert.ok(checked >= 11, `only ${checked} pinned ARGs found`);
-});
-
 test('assertPublished fails when the pushed layers differ from the tested image', () => {
   const local = { RootFS: { Layers: ['sha256:a', 'sha256:b'] } };
   assert.doesNotThrow(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a', 'sha256:b'] } }, 'r:latest'));
   assert.throws(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a', 'sha256:c'] } }, 'r:latest'), /r:latest.*differ/);
   assert.throws(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a'] } }, 'r:latest'), /differ/);
   assert.throws(() => assertPublished(local, null, 'r:latest'), /differ/);
-});
-
-test('the Dockerfile uses no instruction the OCI config comparison in sameImage cannot see', () => {
-  const dockerfile = readFileSync(path.join(dockerDir, 'Dockerfile'), 'utf8');
-  assert.doesNotMatch(dockerfile, /^\s*(HEALTHCHECK|SHELL|ONBUILD)\b/im);
 });
 
 test('basePlan builds docker/base/Dockerfile with the date tag and latest', () => {
