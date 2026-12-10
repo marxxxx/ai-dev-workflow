@@ -164,6 +164,18 @@ function option(args, name) {
   return index === -1 ? undefined : args[index + 1];
 }
 
+const COMMANDS = ['base', 'published', 'push-base'];
+const VALUE_OPTIONS = ['--tag', '--repository', '--digests-file', '--cache-from'];
+
+// The command, or undefined for the default build; anything else positional is refused rather than built.
+function command(args) {
+  const positional = args.filter((arg, i) => !arg.startsWith('-') && !VALUE_OPTIONS.includes(args[i - 1]));
+  if (positional.length > 1 || (positional.length && !COMMANDS.includes(positional[0]))) {
+    throw new Error(`unknown command "${positional.join(' ')}" (expected nothing, ${COMMANDS.join(', ')})`);
+  }
+  return positional[0];
+}
+
 function run(commands, spawn = spawnSync) {
   for (const [command, commandArgs] of commands) {
     console.log(`\n> ${path.basename(command)} ${commandArgs.join(' ')}`);
@@ -221,8 +233,9 @@ function buildBase({ tag, noCache, cacheFrom }) {
   return status;
 }
 
-function buildPublished({ spawn }) {
-  const featuresConfig = JSON.parse(readFileSync(path.join(DOCKER_DIR, '../agent-src/config/features.json'), 'utf8'));
+const loadFeaturesConfig = () => JSON.parse(readFileSync(path.join(DOCKER_DIR, '../agent-src/config/features.json'), 'utf8'));
+
+function buildPublished({ spawn, featuresConfig }) {
   const tmp = mkdtempSync(path.join(tmpdir(), 'adw-build-'));
   try {
     const workspace = publishedFixture({ featuresConfig, tmp });
@@ -234,11 +247,12 @@ function buildPublished({ spawn }) {
   }
 }
 
-export function main(args, { findDrift: drifted = findDrift, spawn = spawnSync } = {}) {
+export function main(args, { findDrift: drifted = findDrift, spawn = spawnSync, featuresConfig } = {}) {
   const tag = option(args, '--tag') ?? defaultTag();
-  if (args[0] === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
-  if (args[0] === 'published') return buildPublished({ spawn });
-  if (args[0] === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
+  const cmd = command(args);
+  if (cmd === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
+  if (cmd === 'published') return buildPublished({ spawn, featuresConfig: featuresConfig ?? loadFeaturesConfig() });
+  if (cmd === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
   const drift = drifted();
   if (drift.length) {
     for (const line of drift) console.error(`drift: ${line}`);

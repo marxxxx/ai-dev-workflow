@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertPublished, assertRepository, basePlan, basePublishPlan, defaultTag, main, pushedDigest, remoteLookup, sameImage, testImagePlan, VARIANTS } from '../build.mjs';
+import { assertPublished, assertRepository, basePlan, basePublishPlan, defaultTag, DEVCONTAINER_CLI, main, pushedDigest, remoteLookup, sameImage, testImagePlan,
+  VARIANTS } from '../build.mjs';
+import { PUBLISHED_COMPOSITION } from '../devcontainer-fixture.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 
@@ -37,6 +39,37 @@ test('main builds the base, then the test images and the dind scan image on it, 
   assert.deepEqual(calls.slice(1).map(([, args]) => args[args.indexOf('--image-name') + 1]),
     ['ai-dev-workflow:t', 'ai-dev-workflow-node:t', 'ai-dev-workflow-dotnet:t', 'ai-dev-workflow-dind:t']);
   for (const [, args] of calls.slice(1)) assert.ok(!args.includes('--no-cache'));
+});
+
+test('main rejects an unknown command instead of building everything', () => {
+  const calls = [];
+  const spawn = (...call) => { calls.push(call); return { status: 0 }; };
+  for (const args of [['push'], ['push', '--tag', 't'], ['--tag', 't', 'push'], ['base', 'extra']]) {
+    assert.throws(() => main(args, { findDrift: () => [], spawn }), /unknown command/, args.join(' '));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('main published builds the published composition from features.json, and nothing else', () => {
+  const base = `ghcr.io/x/base@sha256:${'c'.repeat(64)}`;
+  const featuresConfig = { registry: 'ghcr.io/x', base, features: Object.fromEntries(PUBLISHED_COMPOSITION.map(id => [id, '1.2.3'])) };
+  const calls = [];
+  let config;
+  let workspace;
+  const spawn = (command, args) => {
+    calls.push([command, args]);
+    workspace = args[args.indexOf('--workspace-folder') + 1];
+    config = JSON.parse(readFileSync(path.join(workspace, '.devcontainer/devcontainer.json'), 'utf8'));
+    return { status: 0 };
+  };
+  assert.equal(main(['published'], { findDrift: () => { throw new Error('no drift check'); }, spawn, featuresConfig }), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], DEVCONTAINER_CLI);
+  assert.deepEqual(calls[0][1], ['build', '--workspace-folder', workspace, '--image-name', 'ai-dev-workflow-published:latest']);
+  assert.equal(config.image, base);
+  assert.deepEqual(Object.keys(config.features), PUBLISHED_COMPOSITION.map(id => `ghcr.io/x/${id}:1.2.3`));
+  assert.ok(!existsSync(workspace), 'the throwaway workspace is removed');
+  assert.throws(() => main(['published'], { spawn, featuresConfig: { ...featuresConfig, base: null } }), /base/);
 });
 
 test('main stops at the first failing build', () => {
@@ -135,7 +168,7 @@ test('basePublishPlan pushes to the GHCR repository', () => {
 
 // Without the published layers as cache, every CI build of the base gives new layers (apt-get upgrade, useradd),
 // sameImage never matches and each push to main republishes the base under a new digest.
-test('the base builds take the published base as cache, as the variants do', () => {
+test('the base build and its push take the published base as cache', () => {
   const repository = 'ghcr.io/marxxxx/ai-dev-workflow/base';
   const cacheFlags = args => [args[args.indexOf('--cache-from') + 1], args[args.indexOf('--cache-to') + 1]];
   assert.deepEqual(cacheFlags(basePlan({ tag: 't', revision: 'r', cacheFrom: repository })), [`type=registry,ref=${repository}:latest`, 'type=inline']);
