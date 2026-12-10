@@ -217,7 +217,7 @@ test('composeRunArgs: the project\'s compose service, last before the argv; env 
   assert.deepEqual(args.slice(-4), ['ai-dev-workflow', ...ARGV]);
   assert.equal(args[args.indexOf('OPENAI_API_KEY') - 1], '-e');
   assert.ok(!args.slice(0, -ARGV.length).some((a) => /^(OPENAI_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=/.test(a)), 'no provider value on argv');
-  for (const e of ['E2E_VERIFY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
+  for (const e of ['HOST_UID=1', 'HOST_GID=2', 'E2E_VERIFY=1', 'AGENT_TOOLSTACK_ONLY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   assert.equal(args[args.indexOf('/c:/workspace') - 1], '-v');
   assert.equal(args[args.indexOf('/h/auth.json:/home/dev/.adw-e2e/opencode-credentials.json:ro') - 1], '-v');
   const plain = composeRunArgs({ composeFile: 'c.yml', project: 'p', service: 'app', uid: 1, gid: 1 })({ name: 'n', checkout: '/c', mounts: [], argv: ARGV, env: {} });
