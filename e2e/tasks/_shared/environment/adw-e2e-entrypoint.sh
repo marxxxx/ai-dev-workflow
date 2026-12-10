@@ -1,8 +1,15 @@
 #!/bin/sh
 # Task image entrypoint: the Feature runtime that the devcontainer CLI would run, for plain `docker run`.
-# Root: the toolstack entrypoint, then the docker-in-docker one when that Feature is installed.
+# Root: dev takes the host's ids (HOST_UID/HOST_GID, as the devcontainer CLI's updateRemoteUserUID does), so a
+# host-owned checkout mounted at /workspace stays writable; then the toolstack entrypoint, which gives the state to
+# dev's current ids, and the docker-in-docker one when that Feature is installed.
 # Then dev: adw-configure registers the MCP servers and runs the startup.d hooks (the E2E seed among them).
 set -e
+is_id() { case "$1" in '' | 0* | *[!0-9]*) return 1 ;; esac; }
+if is_id "${HOST_UID:-}" && is_id "${HOST_GID:-}"; then
+  [ "$(id -g dev)" = "$HOST_GID" ] || groupmod -o -g "$HOST_GID" dev
+  [ "$(id -u dev)" = "$HOST_UID" ] || usermod -o -u "$HOST_UID" dev
+fi
 /usr/local/share/adw/entrypoint.sh
 [ -x /usr/local/share/adw/dind-entrypoint.sh ] && /usr/local/share/adw/dind-entrypoint.sh
 exec gosu dev bash -c 'ADW_WORKSPACE=/workspace adw-configure >&2; exec "$@"' bash "${@:-bash}"

@@ -202,9 +202,10 @@ test('dockerRunArgs: a fresh task container, provider env and auth by name, auth
   assert.ok(!ro.includes('/c:/workspace'));
 });
 
-test('dockerRunArgs: no AGENT_TOOLSTACK_ONLY, no HOST_UID/HOST_GID, entrypoint unchanged', () => {
-  const args = dockerRunArgs({ image: 'img', uid: 1, gid: 1 })({ name: 'n', checkout: '/c', argv: ['x'] });
-  assert.ok(!args.join(' ').match(/AGENT_TOOLSTACK_ONLY|HOST_UID|HOST_GID/));
+test('dockerRunArgs: the host ids for the dev remap, no AGENT_TOOLSTACK_ONLY, entrypoint unchanged', () => {
+  const args = dockerRunArgs({ image: 'img', uid: 1002, gid: 1003 })({ name: 'n', checkout: '/c', argv: ['x'] });
+  for (const e of ['HOST_UID=1002', 'HOST_GID=1003']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
+  assert.ok(!args.join(' ').includes('AGENT_TOOLSTACK_ONLY'));
   assert.ok(!args.includes('--entrypoint'));
 });
 
