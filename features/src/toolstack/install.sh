@@ -58,6 +58,8 @@ chmod -R a+rX "$TOOLS" "$ADW"
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/.config" "$STATE/home/.local" "$STATE/home/.local/share"
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME"
+# The parents of the links below, created one by one: `install -d` would leave the intermediate ones to root.
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME/.config" "$REMOTE_HOME/.local" "$REMOTE_HOME/.local/share"
 paths=(.claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea)
 for rel in "${paths[@]}"; do
   install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
