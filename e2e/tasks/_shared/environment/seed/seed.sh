@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Startup hook (runs as dev in /workspace): seeds Gitea with the demo repo + ticket #1,
+# Startup hook (installed as /usr/local/share/adw/startup.d/50-e2e-seed, run by adw-configure as dev in /workspace): seeds Gitea with the demo repo + ticket #1,
 # clones it into /workspace and registers the `e2e` tea login. Idempotent per container.
 set -euo pipefail
 # Post-verification (e2e/lib/postverify.mjs) reuses this image without Gitea: nothing to seed.

@@ -12,15 +12,16 @@ COPY --chown=1000:1000 seed/repo /workspace
 ENV ArtifactsPath=
 # Warm NuGet cache: restore the seed as the agent user, so the agent's builds, its own tests and the
 # verifier need no package download. Packages land in NUGET_PACKAGES (/home/dev/.nuget/packages). The
-# restore runs in a throwaway copy, so /workspace ships without obj/ (the entrypoint warns about
+# restore runs in a throwaway copy, so /workspace ships without obj/ (adw-configure warns about
 # in-tree build output it finds at start).
 USER 1000:1000
 RUN d="$(mktemp -d)" && cp -r /workspace/. "$d" && cd "$d" && HOME=/home/dev dotnet restore DemoTodo.slnx \
     && cd / && rm -rf "$d"
 USER root
 COPY seed/issue.md /opt/e2e/issue.md
-COPY seed/seed.sh /usr/local/lib/agent-runtime/startup.d/50-e2e-seed
-RUN chmod 0755 /usr/local/lib/agent-runtime/startup.d/50-e2e-seed
-ENV PROJECT_ROOT=/workspace
+COPY seed/seed.sh /usr/local/share/adw/startup.d/50-e2e-seed
+COPY adw-e2e-entrypoint.sh /usr/local/bin/
+RUN chmod 0755 /usr/local/share/adw/startup.d/50-e2e-seed /usr/local/bin/adw-e2e-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/adw-e2e-entrypoint.sh"]
 WORKDIR /workspace
 HEALTHCHECK --interval=3s --timeout=3s --retries=100 CMD test -f /tmp/e2e-ready

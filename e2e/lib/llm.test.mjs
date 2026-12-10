@@ -193,13 +193,19 @@ test('dockerRunArgs: a fresh task container, provider env and auth by name, auth
   const build = dockerRunArgs({ image: 'img', uid: 1000, gid: 1001, envNames: ['OPENAI_API_KEY'], authMounts: ['/h/auth.json:/home/dev/.codex/auth.json'] });
   const args = build({ name: 'n', checkout: '/c', mounts: ['/d:/diff:ro'], argv: ARGV, env: { OPENCODE_CONFIG_CONTENT: '{}' } });
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'n']);
-  for (const e of ['HOST_UID=1000', 'HOST_GID=1001', 'E2E_VERIFY=1', 'AGENT_TOOLSTACK_ONLY=1', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', 'OPENAI_API_KEY',
+  for (const e of ['E2E_VERIFY=1', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', 'OPENAI_API_KEY',
     'OPENCODE_CONFIG_CONTENT={}']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   for (const v of ['/c:/workspace', '/d:/diff:ro', '/h/auth.json:/home/dev/.codex/auth.json:ro']) assert.equal(args[args.indexOf(v) - 1], '-v', v);
   assert.deepEqual(args.slice(-4), ['img', ...ARGV]);
   const ro = build({ name: 'n', checkout: '/c', readOnly: true, argv: ARGV });
   assert.equal(ro[ro.indexOf('/c:/workspace:ro') - 1], '-v', 'a read-only checkout');
   assert.ok(!ro.includes('/c:/workspace'));
+});
+
+test('dockerRunArgs: no AGENT_TOOLSTACK_ONLY, no HOST_UID/HOST_GID, entrypoint unchanged', () => {
+  const args = dockerRunArgs({ image: 'img', uid: 1, gid: 1 })({ name: 'n', checkout: '/c', argv: ['x'] });
+  assert.ok(!args.join(' ').match(/AGENT_TOOLSTACK_ONLY|HOST_UID|HOST_GID/));
+  assert.ok(!args.includes('--entrypoint'));
 });
 
 test('composeRunArgs: the project\'s compose service, last before the argv; env by name only; auth files read-only', () => {
@@ -211,7 +217,7 @@ test('composeRunArgs: the project\'s compose service, last before the argv; env 
   assert.deepEqual(args.slice(-4), ['ai-dev-workflow', ...ARGV]);
   assert.equal(args[args.indexOf('OPENAI_API_KEY') - 1], '-e');
   assert.ok(!args.slice(0, -ARGV.length).some((a) => /^(OPENAI_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=/.test(a)), 'no provider value on argv');
-  for (const e of ['HOST_UID=1', 'HOST_GID=2', 'E2E_VERIFY=1', 'AGENT_TOOLSTACK_ONLY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
+  for (const e of ['E2E_VERIFY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   assert.equal(args[args.indexOf('/c:/workspace') - 1], '-v');
   assert.equal(args[args.indexOf('/h/auth.json:/home/dev/.adw-e2e/opencode-credentials.json:ro') - 1], '-v');
   const plain = composeRunArgs({ composeFile: 'c.yml', project: 'p', service: 'app', uid: 1, gid: 1 })({ name: 'n', checkout: '/c', mounts: [], argv: ARGV, env: {} });

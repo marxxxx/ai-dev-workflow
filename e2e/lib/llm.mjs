@@ -172,12 +172,11 @@ const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
 // Named only: docker copies their values from its own environment, so they never reach argv.
 const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
 
-// E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh). AGENT_TOOLSTACK_ONLY=1
-// configures only the tool stack: a calibration checkout has no .adw/project.json, and a judge needs no ticketing.
+// E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh).
 // `env` is the command's own non-secret settings (ADW_OPENCODE_CONFIG); `authMounts` are `host:container` login files.
 // `readOnly` mounts the checkout read-only (the review judge).
 function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }) {
-  return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1', '-e', 'AGENT_TOOLSTACK_ONLY=1',
+  return ['--name', name, '-e', 'E2E_VERIFY=1',
     ...[...AUTH_ENV, ...envNames].flatMap((k) => ['-e', k]), ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     '-v', `${checkout}:/workspace${readOnly ? ':ro' : ''}`, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
 }

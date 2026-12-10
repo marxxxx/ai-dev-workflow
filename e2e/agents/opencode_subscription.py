@@ -2,11 +2,10 @@
 
 - Imports only the model provider's entries from OPENCODE_CREDENTIALS_PATH (an `opencode auth export` file)
   into the target's XDG data dir.
-- Passes the model via an OPENCODE_CONFIG file: the image's launch-agent wrapper overwrites
-  OPENCODE_CONFIG_CONTENT (MCP + superpowers plugin), which is where Harbor puts the model.
-- Keeps the image's opencode wrapper. Harbor's OpenCode, unlike its Claude Code and Codex, always
-  npm-installs opencode under nvm and symlinks that binary over /usr/local/bin/opencode, so the
-  agent ran without the wrapper's MCP servers and superpowers plugin (#63).
+- Passes the model via an OPENCODE_CONFIG file instead of Harbor's OPENCODE_CONFIG_CONTENT.
+- Keeps the image's OpenCode (/opt/agent-tools, configured by adw-configure with the MCP servers and the
+  superpowers plugin). Harbor's OpenCode, unlike its Claude Code and Codex, always npm-installs opencode
+  under nvm, so the agent would run without them (#63).
 """
 
 import json
@@ -21,9 +20,8 @@ from harbor.environments.base import BaseEnvironment
 
 CONFIG_PATH = "/home/dev/.e2e-opencode.json"
 CREDENTIALS_PATH = "/home/dev/.e2e-opencode-credentials.json"
-WRAPPER_LINK = "/usr/local/bin/opencode"
-WRAPPER = "/usr/local/bin/agent-wrapper.sh"
 IMAGE_BINARY = "/opt/agent-tools/node_modules/.bin/opencode"
+IMAGE_HARNESS = "/opt/agent-tools/harness/opencode/"
 
 
 class OpenCodeSubscription(OpenCode):
@@ -42,15 +40,14 @@ class OpenCodeSubscription(OpenCode):
         match = re.search(r"\d+\.\d+\.\d+\S*", stdout)
         return match.group(0) if match else stdout.strip()
 
-    async def _wrapper_target(self, environment: BaseEnvironment) -> str:
-        result = await environment.exec(command=f"readlink -f {WRAPPER_LINK}")
+    async def _image_binary_target(self, environment: BaseEnvironment) -> str:
+        result = await environment.exec(command=f"readlink -f {IMAGE_BINARY}")
         return (result.stdout or "").strip()
 
     @override
     async def install(self, environment: BaseEnvironment) -> None:
-        # The image binary is called directly: the wrapper needs /workspace/.adw/project.json.
         version = await environment.exec(command=f"{IMAGE_BINARY} --version")
-        if version.return_code == 0 and await self._wrapper_target(environment) == WRAPPER:
+        if version.return_code == 0 and (await self._image_binary_target(environment)).startswith(IMAGE_HARNESS):
             found = self.parse_version(version.stdout or "")
             # Harbor's install would npm-install opencode-ai, not the image's OpenCode 2.
             if self._version is not None and found != self._version:
@@ -62,8 +59,8 @@ class OpenCodeSubscription(OpenCode):
     @override
     async def acp_install(self, environment: BaseEnvironment) -> None:
         await super().acp_install(environment)
-        if (target := await self._wrapper_target(environment)) != WRAPPER:
-            raise RuntimeError(f"{WRAPPER_LINK} resolves to {target!r}, not the image's agent wrapper")
+        if not (target := await self._image_binary_target(environment)).startswith(IMAGE_HARNESS):
+            raise RuntimeError(f"{IMAGE_BINARY} resolves to {target!r}, not into {IMAGE_HARNESS}")
         provider, model_id = self.model_name.split("/", 1)
         credentials = [c for c in json.loads(Path(os.environ["OPENCODE_CREDENTIALS_PATH"]).read_text())
                        if c["integrationID"] == provider]
