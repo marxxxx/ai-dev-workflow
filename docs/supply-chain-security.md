@@ -97,11 +97,11 @@ bypass the required checks to get a PR in.
 ## Incident: a bad image is already published
 
 For a hijacked dependency, a credential stealer, or a critical CVE that's being exploited. Order
-matters: every merge to `main` publishes the current pins as `latest` again.
+matters: every push to `main` (or the integration branch) runs `features.yml`, which publishes the base image when it changed and every Feature version not yet on GHCR.
 
 1. **Confirm and freeze.** Open the advisory yourself and check it names the version we ship
-   (`docker/tools/inventory.json`). Then merge nothing into `main` except the fix, cancel CI runs on
-   `main` that haven't pushed yet (`gh run list --branch main --workflow CI`, `gh run cancel <id>`),
+   (`docker/tools/inventory.json`). Then merge nothing into `main` except the fix, cancel `Features`
+   runs on `main` that haven't published yet (`gh run list --branch main --workflow Features`, `gh run cancel <id>`),
    close an open `security/core-refresh` PR and pause the nightly job, which would pin npm's
    `latest` again: `gh workflow disable image-scan.yml`.
 2. **Find the bad builds.** The base image carries the commit it was built from
@@ -110,7 +110,10 @@ matters: every merge to `main` publishes the current pins as `latest` again.
    (`docker buildx imagetools inspect ghcr.io/marxxxx/ai-dev-workflow/base:<tag>`).
 3. **Take the bad versions down** (needs a GitHub account with package admin rights): delete the bad
    package versions on GHCR (*Packages → Package settings*), and point `base:latest` back at the last good
-   build (`docker buildx imagetools create -t ghcr.io/marxxxx/ai-dev-workflow/base:latest <good digest>`).
+   build (`docker buildx imagetools create -t ghcr.io/marxxxx/ai-dev-workflow/base:latest ghcr.io/marxxxx/ai-dev-workflow/base@sha256:<good digest>`).
+   Delete a Feature version only after the fix is merged: the fix changes the content, so `sync` bumps the
+   version. Until then the source still carries the bad version, and the next publish restores a deleted one
+   (`devcontainers/action` skips only versions already on GHCR).
    A project that builds its container from the Features picks a Feature version from `features.json`;
    after step 6 `upgrade` moves it to the fixed one. An image older than the attestations fails
    `gh attestation verify`; say so in the notice. Consuming projects that still use the Docker Hub

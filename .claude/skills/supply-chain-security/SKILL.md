@@ -59,4 +59,4 @@ package-version deletions, rotating secrets, repository settings and rulesets, t
 - Lower `GATE_SEVERITY` in `docker/scan.mjs`, or bypass the required checks.
 - Edit derived files (Feature `pins.env`/`package*.json`, `docker/base/Dockerfile` `ARG`/`FROM` lines): use `inventory.mjs`.
 - Roll back a pin with `inventory.mjs update`: it resolves npm's `latest`. Edit `inventory.json` by hand, then `sync`.
-- Merge into `main` during an incident before the fix: every merge republishes the current pins as `latest`.
+- Merge into `main` during an incident before the fix: every push to `main` runs `features.yml`, which publishes the base image when it changed and every Feature version not yet on GHCR.
