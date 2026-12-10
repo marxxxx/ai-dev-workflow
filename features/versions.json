@@ -1,7 +1,7 @@
 {
   "azure-cli": {
     "version": "1.0.0",
-    "hash": "sha256:5458f9a4286b4f2de4c03cbcbfe42797f71b2adfe99045cdc23ecb1928960bc3"
+    "hash": "sha256:8d0f7ee4ef6f2a8aebaa7a7ea6b791a35e5b16aa61000e9d402feb5c6365f16b"
   },
   "claude-code": {
     "version": "1.0.0",
@@ -13,7 +13,7 @@
   },
   "context7": {
     "version": "1.0.0",
-    "hash": "sha256:78193f33ca5feda84476f9b7f59ed40e019e8059e54459b619930477e8984103"
+    "hash": "sha256:4c10352526a568821c5868bf94382ce615cd9a4fd944863eb0b22304358cf78f"
   },
   "docker-in-docker": {
     "version": "1.0.0",
@@ -21,7 +21,7 @@
   },
   "dotnet-stack": {
     "version": "1.0.0",
-    "hash": "sha256:d111c5346fc8389bc9dff41914d98735400692455e87dabda7eec9291f97a338"
+    "hash": "sha256:42a150a0311e4294925414e885b39fd042ef40f533526da7290fe10d8fde49e0"
   },
   "github-cli": {
     "version": "1.0.0",
@@ -29,7 +29,7 @@
   },
   "node-stack": {
     "version": "1.0.0",
-    "hash": "sha256:14ce4e012ec8126f4121e8b3ec9481e17e177006c37779047fd4e51723cf6939"
+    "hash": "sha256:06b9a624e03256a367577189dc3a3f66952c21f5725cb28d7f2650cacf5a488c"
   },
   "opencode": {
     "version": "1.0.0",
@@ -41,7 +41,7 @@
   },
   "serena": {
     "version": "1.0.0",
-    "hash": "sha256:563ee4e3a74295a329ffc0b5093b2f07c557be793dc4880a3607a65772a27b6b"
+    "hash": "sha256:b994ba5ef2feda676d553edd53244a96ef3ba3cb781efbcf5d7bb041505d3d3c"
   },
   "superpowers": {
     "version": "1.0.0",
@@ -53,6 +53,6 @@
   },
   "toolstack": {
     "version": "1.0.0",
-    "hash": "sha256:68b73516e4f32c83948d4250c38c697e229e6f44542d91f539bb5439a3a5ec32"
+    "hash": "sha256:a5cba54dd7e11b1188d02ef2d9fba341f5be1db91cba9d4a544f96d5835e7549"
   }
 }
