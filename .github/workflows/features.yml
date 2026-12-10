@@ -149,8 +149,6 @@ jobs:
           npm ci --prefix docker/tools/build --ignore-scripts
           # devcontainers/action uses the devcontainer CLI on PATH instead of installing the latest one.
           echo "$PWD/docker/tools/build/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Install container test dependencies
-        run: npm ci --prefix docker/tools --ignore-scripts
       - name: Check tool pins against the inventory
         run: node docker/tools/inventory.mjs check
       - name: Select image tag
