@@ -35,11 +35,30 @@ function ok(result, label) {
 const docker = args => spawn('docker', args);
 const shellQuote = value => `'${value.replaceAll("'", `'\\''`)}'`;
 
-// The `up` result is the last JSON line on stdout.
+// What the smoke must remove again: the containers `up` created, the named volumes they mounted and the images
+// devcontainer built for them, recorded right after each `up` (a later `--remove-existing-container` deletes the
+// container, and docker inspect then no longer names its volumes).
+const created = { containers: new Set(), volumes: new Set(), images: new Set() };
+
+// The image devcontainer built for the fixture (vsc-<fixture>-<hash>-features, plus -uid when it adjusted the
+// user's uid) is named after this fixture's unique folder.
+function record(id) {
+  created.containers.add(id);
+  const inspected = docker(['inspect', '--type', 'container', '--format', '{{json .}}', id]);
+  if (inspected.status !== 0) return;
+  const { Mounts: mounts, Config: { Image: image } } = JSON.parse(inspected.stdout);
+  for (const mount of mounts) if (mount.Type === 'volume' && mount.Name) created.volumes.add(mount.Name);
+  if (/^vsc-.*-features(-uid)?$/.test(image)) [image, image.replace(/-uid$/, '')].forEach(name => created.images.add(name));
+}
+
+// The `up` result is the last JSON line on stdout. A failed `up` may still have created the container: its id is
+// in the error result, or else found by the label devcontainer puts on it (this fixture's own folder).
 function up(workspace, extra = []) {
   const result = spawn(DEVCONTAINER_CLI, ['up', '--workspace-folder', workspace, ...extra], { stdio: ['ignore', 'pipe', 'inherit'] });
   const line = result.stdout.trim().split('\n').reverse().find(entry => entry.startsWith('{'));
   const outcome = line ? JSON.parse(line) : {};
+  const labelled = docker(['ps', '-aq', '--no-trunc', '--filter', `label=devcontainer.local_folder=${workspace}`]).stdout.split('\n').filter(Boolean);
+  for (const id of new Set([outcome.containerId, ...labelled].filter(Boolean))) record(id);
   assert.equal(outcome.outcome, 'success', `devcontainer up failed (exit ${result.status}): ${result.stdout.slice(-4000)}`);
   assert.ok(outcome.containerId, 'devcontainer up returned no container id');
   return outcome.containerId;
@@ -53,37 +72,8 @@ function sh(workspace, script, label = script) {
   return ok(exec(workspace, script), label);
 }
 
-// The plugin registers its skills asynchronously, so a running server (on the global config adw-configure wrote)
-// is asked until brainstorming shows up. Ported from the old docker/verify-agent-config.sh, as in
-// features/test/_global/all-three.sh.
-const OPENCODE_SKILLS = String.raw`
-const { spawn, spawnSync } = require('node:child_process');
-(async () => {
-  const port = await new Promise((resolve, reject) => {
-    const probe = require('node:net').createServer().once('error', reject);
-    probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
-  });
-  const env = { ...process.env, OPENCODE_PASSWORD: require('node:crypto').randomUUID() };
-  const server = spawn('opencode', ['serve', '--hostname', '127.0.0.1', '--port', String(port)],
-    { cwd: '/tmp', env, stdio: ['ignore', 'ignore', 'pipe'] });
-  let stderr = '';
-  let exited = null;
-  server.stderr.on('data', chunk => { stderr += chunk; });
-  server.on('exit', (code, signal) => { exited = signal ?? code; });
-  try {
-    let skills = [];
-    for (let attempt = 0; attempt < 30 && !skills.includes('brainstorming'); attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      if (exited !== null) throw new Error('OpenCode server exited (' + exited + '): ' + stderr.trim());
-      const listed = spawnSync('opencode', ['--server', 'http://127.0.0.1:' + port, 'api', 'skill.list'], { cwd: '/tmp', env, encoding: 'utf8' });
-      if (listed.status === 0) skills = JSON.parse(listed.stdout).data.map(skill => skill.id);
-    }
-    console.log(JSON.stringify(skills));
-  } finally {
-    server.kill();
-  }
-})().catch(error => { console.error(error); process.exit(1); });
-`;
+// Shared with the all-three Feature scenario: exits 0 once OpenCode lists brainstorming.
+const OPENCODE_SKILLS = readFileSync(new URL('../../features/test/_global/opencode-skills.cjs', import.meta.url), 'utf8');
 
 function writeFixture(workspace) {
   const configFile = path.join(workspace, '.devcontainer', 'devcontainer.json');
@@ -100,43 +90,23 @@ function writeFixture(workspace) {
   return nested;
 }
 
-// The named volumes a container mounts and the image devcontainer built for it (vsc-<fixture>-<hash>-features,
-// plus -uid when it adjusted the user's uid), all named after this fixture's unique folder.
-function created(id) {
-  const inspected = docker(['inspect', '--type', 'container', '--format', '{{json .}}', id]);
-  if (inspected.status !== 0) return { volumes: [], images: [] };
-  const { Mounts: mounts, Config: { Image: image } } = JSON.parse(inspected.stdout);
-  const volumes = mounts.filter(mount => mount.Type === 'volume' && mount.Name).map(mount => mount.Name);
-  const images = /^vsc-.*-features(-uid)?$/.test(image) ? [image, image.replace(/-uid$/, '')] : [];
-  return { volumes, images };
-}
-
-function teardown(containers) {
-  const volumes = new Set();
-  const images = new Set();
-  for (const id of containers) {
-    const found = created(id);
-    found.volumes.forEach(name => volumes.add(name));
-    found.images.forEach(name => images.add(name));
-    docker(['rm', '-f', id]);
-  }
-  for (const name of volumes) {
+function teardown() {
+  for (const id of created.containers) docker(['rm', '-f', id]);
+  for (const name of created.volumes) {
     const removed = docker(['volume', 'rm', name]);
     if (removed.status !== 0) console.error(`could not remove volume ${name}: ${removed.stderr.trim()}`);
   }
   // Untags only: the Feature layers stay in the build cache.
-  for (const name of images) docker(['image', 'rm', name]);
+  for (const name of created.images) docker(['image', 'rm', name]);
 }
 
 const temporary = mkdtempSync(path.join(tmpdir(), 'adw smoke '));
-const containers = new Set();
 try {
   const workspace = prepareFixture({ stack: 'generic', baseImage, featuresDir: FEATURES_DIR, tmp: temporary });
   const nested = writeFixture(workspace);
   const preserved = ['.mcp.json', '.codex/config.toml'];
   const before = preserved.map(file => readFileSync(path.join(workspace, file), 'utf8'));
   let id = up(workspace);
-  containers.add(id);
 
   // 1. Every harness has the MCP servers of the Features.
   const claudeServers = sh(workspace, 'cd /workspace && claude mcp list', 'claude mcp list');
@@ -156,8 +126,7 @@ try {
   const codexPlugins = JSON.parse(sh(workspace, 'codex plugin list --json'));
   const codexSuperpowers = codexPlugins.installed?.find(plugin => plugin.pluginId === 'superpowers@agent-runtime');
   assert.ok(codexSuperpowers?.enabled, `codex does not report superpowers@agent-runtime enabled: ${JSON.stringify(codexPlugins)}`);
-  const skills = JSON.parse(sh(workspace, `cd /tmp && node -e ${shellQuote(OPENCODE_SKILLS)}`, 'opencode skill.list').trim().split('\n').at(-1));
-  assert.ok(skills.includes('brainstorming'), `OpenCode did not register the Superpowers skills: ${skills.join(', ')}`);
+  sh(workspace, `cd /tmp && node -e ${shellQuote(OPENCODE_SKILLS)}`, 'OpenCode lists the Superpowers skill brainstorming');
   console.log('ok: Superpowers loaded in claude, codex and opencode');
 
   // 5. The volume over apps/web/node_modules masks the host directory, belongs to dev and never reaches the host.
@@ -175,7 +144,6 @@ try {
   const login = randomUUID();
   sh(workspace, `printf '%s' ${login} > "$HOME/.codex/auth.json"`, 'write ~/.codex/auth.json');
   id = up(workspace, ['--remove-existing-container']);
-  containers.add(id);
   assert.equal(sh(workspace, 'cat "$HOME/.codex/auth.json"', 'read ~/.codex/auth.json'), login, '~/.codex/auth.json did not survive the recreated container');
   console.log('ok: ~/.codex/auth.json survives a recreated container');
 
@@ -193,7 +161,7 @@ try {
   preserved.forEach((file, index) => assert.equal(readFileSync(path.join(workspace, file), 'utf8'), before[index], `the start modified ${file}`));
   console.log('devcontainer smoke passed: MCP servers, Superpowers, logins in the state volume, idempotent start, node_modules mask.');
 } finally {
-  teardown(containers);
+  teardown();
   try {
     rmSync(temporary, { recursive: true, force: true });
   } catch (error) {

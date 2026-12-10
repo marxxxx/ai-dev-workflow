@@ -17,39 +17,10 @@ opencode_resolves() {
     if (problems.length) { console.error(problems.join("; "), JSON.stringify(sources, null, 2)); process.exit(1); }' "$out"
 }
 
-# Ported from docker/verify-agent-config.sh: the plugin registers its skills asynchronously, so a running
-# server (on the global config adw-configure wrote) is asked until brainstorming shows up. A free port each
-# run; a server that exits fails at once.
+# The probe is shared with docker/tests/devcontainer-smoke.mjs; it sits next to this script.
+probe="$(cd "$(dirname "$0")" && pwd)/opencode-skills.cjs"
 opencode_has_superpowers_skills() {
-  (cd /tmp && node - <<'NODE'
-const { spawn, spawnSync } = require('node:child_process');
-(async () => {
-  const port = await new Promise((resolve, reject) => {
-    const probe = require('node:net').createServer().once('error', reject);
-    probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
-  });
-  const env = { ...process.env, OPENCODE_PASSWORD: require('node:crypto').randomUUID() };
-  const server = spawn('opencode', ['serve', '--hostname', '127.0.0.1', '--port', String(port)],
-    { cwd: '/tmp', env, stdio: ['ignore', 'ignore', 'pipe'] });
-  let stderr = '';
-  let exited = null;
-  server.stderr.on('data', chunk => { stderr += chunk; });
-  server.on('exit', (code, signal) => { exited = signal ?? code; });
-  try {
-    let skills = [];
-    for (let attempt = 0; attempt < 30 && !skills.includes('brainstorming'); attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      if (exited !== null) throw new Error(`OpenCode server exited (${exited}): ${stderr.trim()}`);
-      const listed = spawnSync('opencode', ['--server', `http://127.0.0.1:${port}`, 'api', 'skill.list'], { cwd: '/tmp', env, encoding: 'utf8' });
-      if (listed.status === 0) skills = JSON.parse(listed.stdout).data.map(skill => skill.id);
-    }
-    if (!skills.includes('brainstorming')) throw new Error(`OpenCode did not register Superpowers skills: ${skills.join(', ')}`);
-  } finally {
-    server.kill();
-  }
-})().catch(error => { console.error(error); process.exit(1); });
-NODE
-  )
+  (cd /tmp && node "$probe")
 }
 
 # The text of `codex mcp get` folds env and env_vars into one masked "env:" line; --json tells them apart.
