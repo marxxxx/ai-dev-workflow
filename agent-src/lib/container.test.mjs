@@ -244,7 +244,7 @@ for (const backend of ['file', 'github', 'gitea', 'azure-devops']) {
     assert.equal(doc.includes('az login --use-device-code'), backend === 'azure-devops');
     assert.ok(doc.includes('git ls-remote origin'));
     assert.ok(doc.includes('Reopen in Container'));
-    assert.doesNotMatch(doc, /compose\.yml|AGENT_[A-Z_]+|agent-home/);
+    assert.doesNotMatch(doc, /compose\.yml|AGENT_(IMAGE|DIND)|agent-home/);
   });
 }
 

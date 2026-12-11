@@ -1,8 +1,10 @@
 # Agent dev container
 
 Coding agents (Claude Code, Codex, OpenCode) with the ai-dev-workflow tool stack, running in a
-Dev Container that sees only this project. Written once by `adw init`; this file and
-`.devcontainer/` are yours to edit. Requires Docker (Docker Desktop on Windows/macOS).
+Dev Container that sees only this project. Written by `adw` (`init`, or `upgrade` from the old compose
+setup) and project-owned from then on: this file and `.devcontainer/` are yours to edit; `adw.sh`,
+`adw.ps1` and `.adw/launch.mjs` are generated, do not edit them. Requires Docker (Docker Desktop on
+Windows/macOS) and Node on the host.
 
 ## 1. Start
 
@@ -12,8 +14,10 @@ Dev Container that sees only this project. Written once by `adw init`; this file
 ./adw.sh rebuild         # rebuild the container after you changed .devcontainer/
 ```
 
+Each call starts the container when it is not running (`devcontainer up`) and then runs the command in it.
 The first start builds the container from `.devcontainer/devcontainer.json`, which can take a
-few minutes; later starts reuse it. Logins and caches live in Docker volumes of this project and
+few minutes; later starts reuse it. The launcher needs `npx` (Node) on the host and fetches the pinned
+Dev Container CLI with it on first use. Logins and caches live in Docker volumes of this project and
 survive restarts and rebuilds.
 
 PowerShell: `.\adw.ps1` instead of `./adw.sh`. If scripts are blocked, run
@@ -67,8 +71,10 @@ export NO_PROXY=localhost,127.0.0.1,::1
 Keep `localhost,127.0.0.1,::1` in `NO_PROXY`. `CONTEXT7_API_KEY` and `AZURE_TENANT_ID` reach the
 container the same way.
 
-A TLS-inspecting proxy needs its root certificates before the tools install. With certificates
-configured, `.devcontainer/Dockerfile` copies the files in `.devcontainer/certs/` (`*.crt`,
+A TLS-inspecting proxy needs its root certificates before the tools install. Set `AGENT_CA_DIR` (an
+absolute directory) in `.adw/.env` or your shell: on every start the launcher copies the certificate
+files from there into `.devcontainer/certs/` (and removes those that are gone); a value that is not an
+existing absolute directory is reported and skipped. With certificates configured, `.devcontainer/Dockerfile` copies the files in `.devcontainer/certs/` (`*.crt`,
 `*.pem`, `*.cer`, `*.cert`; PEM bundles are fine) into the image's trust store, and
 `devcontainer.json` builds from it. The certificates in `.devcontainer/certs/` are git-ignored
 (the folder keeps a `.gitkeep`); to share one public root certificate with your team, add it with

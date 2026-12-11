@@ -33,8 +33,7 @@ local image store. That needs the buildx `docker` driver (Docker's default build
 Switch with `docker buildx use default`.
 
 The test images are what `verify-runtime.sh`, the scan and the Harbor E2E tasks run; nothing is
-pushed from them. They lack the entrypoint of the Compose runtime below, so `AGENT_IMAGE` must not
-point at them. Project dependency installation remains the consuming project's responsibility.
+pushed from them. Project dependency installation remains the consuming project's responsibility.
 
 ### Published artifacts (GHCR)
 
@@ -82,7 +81,7 @@ The check passes only for an artifact this repository's CI built from a commit.
 ## Features and base image
 
 The tools are also packaged as Dev Container Features, built from this repository and published to
-GHCR next to a base image. The consuming-project container described below still uses the Docker Hub images.
+GHCR next to a base image. A consuming project's Dev Container is built from them (see below).
 
 - `features/src/<id>/` holds the 14 Features (`toolstack`, `node-stack`, `dotnet-stack`,
   `claude-code`, `codex`, `opencode`, `superpowers`, `serena`, `playwright`, `context7`,
@@ -154,18 +153,20 @@ stack (`node`, `dotnet` or `generic`) and writes, each only when missing:
 
 | File | Purpose |
 |---|---|
-| `.adw/compose.yml` | The service, preset with the matching published image and a stable Compose project name (`name: <project>-ai`) |
-| `.adw/compose.certs.yml` | Company root-certificate overlay, added automatically when `AGENT_CA_DIR` is set |
-| `adw.sh`, `adw.ps1` | The single launch command for POSIX shells and PowerShell |
+| `.devcontainer/devcontainer.json` | The base image (pinned by digest), the Features for your harnesses, stack and ticketing backend (pinned versions), the `/workspace` mount, hardening `runArgs` and a `node_modules` volume per dependency tree (`node` stack) |
+| `.devcontainer/Dockerfile` | Only with company certificates: trusts `.devcontainer/certs/` before the Features install |
+| `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | The launchers (generated; they carry a `DO NOT EDIT` banner) |
 | `.adw/README.md` | Start, agent logins, the login for the project's ticketing backend, proxy setup |
 
-It also git-ignores `.adw/.env` and pins `adw.sh` to LF in `.gitattributes`, then prints the
-exact next steps. Two opt-in questions (both default to no) write settings into `.adw/.env`,
-never overriding a key already set there: the Docker overlay sets `AGENT_DIND=1` after printing
-its isolation warning, and company certificates set `AGENT_CA_DIR` to the directory you name — or
-leave it empty, with a hint, when you answer blank. The files belong to the project from then on;
-`generate` never touches them. A project that already has `.adw/project.json` gets them by running
-`init` again and declining the overwrite. Non-interactively: `init --answers <file>` with
+It also git-ignores `.adw/.env` and the certificates in `.devcontainer/certs/`, and pins `adw.sh` to LF in
+`.gitattributes`, then prints the exact next steps. Two opt-in questions (both default to no): the
+Docker daemon adds the `docker-in-docker` Feature after printing its isolation warning, and company
+certificates set `AGENT_CA_DIR` in `.adw/.env` to the directory you name (or leave it empty, with a
+hint, when you answer blank). `devcontainer.json`, the Dockerfile and `.adw/README.md` belong to the project
+from then on; `generate` never touches them, and `upgrade` only moves the version pins of the
+`ghcr.io/marxxxx/ai-dev-workflow/*` Features and the base image digest in them. A project that already has
+`.adw/project.json` gets the files by running `init` again and declining the overwrite. Non-interactively:
+`init --answers <file>` with
 `"container": { "enabled": "y", "stack": "node", "dind": "y", "certs": "y", "caDir": "/abs/certs" }`
 (`dind`, `certs` and `caDir` optional).
 
@@ -173,38 +174,37 @@ Run the project's host-side generation first, then from the project root:
 
 ```text
 ./adw.sh                                         # bash in the container
-./adw.sh codex login --device-auth               # one-time logins …
-./adw.sh claude --dangerously-skip-permissions   # … then work
+./adw.sh codex login --device-auth               # one-time logins ...
+./adw.sh claude --dangerously-skip-permissions   # ... then work
+./adw.sh rebuild                                 # recreate the container after editing .devcontainer/
 ```
 
-PowerShell uses `.\adw.ps1` with the same arguments. The launchers resolve the project root
-from their own location, export it as `PROJECT_ROOT`, set `HOST_UID`/`HOST_GID` from `id` on
-POSIX hosts, load the optional git-ignored `.adw/.env` (per-machine settings such as
-`AGENT_IMAGE`, `AGENT_CA_DIR`, proxy variables; never overriding the environment) and run
-`docker compose … run --rm ai-dev-workflow <args>`. Arguments pass through unchanged and no
-flags are added; in PowerShell quote a bare `--` as `'--'`, which PowerShell otherwise consumes.
+PowerShell uses `.\adw.ps1` with the same arguments. The launcher starts the container with the pinned
+`@devcontainers/cli` (`up --workspace-folder <project root>`) and then runs the command in it (`exec`), so it
+needs Node on the host. It loads the optional git-ignored `.adw/.env` (per-machine settings such as
+`AGENT_CA_DIR` and proxy variables; never overriding the environment). Arguments pass through
+unchanged; in PowerShell quote a bare `--` as `'--'`, which PowerShell otherwise consumes. VS Code opens the same
+container with **Dev Containers: Reopen in Container**.
 
-No host `HOME` variable or home bind is needed. Docker Desktop uses the default
-container IDs `1000:1000`; it mediates ownership for Windows bind mounts. Paths
-with spaces work. External linked-worktree Git directories are unsupported: use a
-standalone clone or a layout whose Git directory is entirely inside the mounted
+A project that still has `.adw/compose.yml` is refused by the launchers, `generate`, `check` and `init`:
+`npx @strobl_dev/adw@<version> upgrade` moves it to a Dev Container (see the README "Updating" notes).
+
+Docker Desktop mediates ownership for Windows bind mounts, and the Dev Container CLI maps the container user's
+UID/GID to the host's on Linux. Paths with spaces work. External linked-worktree Git directories are
+unsupported: use a standalone clone or a layout whose Git directory is entirely inside the mounted
 project. No unrelated host path is mounted automatically.
 
-Without the launchers, run Compose with `--project-directory <project root>` (so relative paths in the file resolve at the root, as they do with the launchers) and an absolute, existing `PROJECT_ROOT` (relative
-workspace paths are rejected at startup); the `name:` in the file keeps the Compose
-project, and with it the `agent-home` volume, stable.
+Without the launchers, any Dev Container client works on the project: `devcontainer up --workspace-folder .`
+(then `devcontainer exec`), or VS Code. The state volume `adw-state-<devcontainerId>` keeps the logins; it
+belongs to the container's folder, so another project gets another one.
 
 ## Working on this repo in a container
 
-This repository is the **generator**, not a consuming project. To work on it inside the agent
-image, use its own `./adw.sh` / `.\adw.ps1` with `.adw/compose.yml`, which sets `AGENT_TOOLSTACK_ONLY=1`. That mode wires
-**only the tool stack** — the Claude Code / Codex / OpenCode harnesses, the managed Serena,
-Playwright and Context7 MCP servers, Superpowers, and the GitHub CLI — and skips all
-project-specific state (no `.adw/project.json` read, no `ado` server, no generated `agent-dev`
-skill).
-
-The image is the published `marxx/ai-dev-workflow:latest`; no local build is needed. Override
-`AGENT_IMAGE` in `.adw/.env` to pin a published tag.
+This repository is the **generator**, not a consuming project. It dogfoods its own container: the
+project-owned `.devcontainer/devcontainer.json` composes the tool stack Features (the Claude Code / Codex /
+OpenCode harnesses, the managed Serena, Playwright and Context7 MCP servers, Superpowers and the GitHub CLI) with
+volumes for its `node_modules` trees, and `adw.sh` / `adw.ps1` start it. It has no ticketing backend and no
+generated `agent-dev` skill.
 
 From the repository root (PowerShell: `.\adw.ps1` with the same arguments):
 
@@ -216,16 +216,17 @@ From the repository root (PowerShell: `.\adw.ps1` with the same arguments):
 ./adw.sh                 # bash
 ```
 
-The `agent-home` volume persists `/home/dev`, so the one-time `gh auth login` and each agent's
-own `login` survive across `run --rm` invocations. `npm test` (`node --test`) runs inside `bash`
-just as it does on the host.
+The state volume keeps the one-time `gh auth login` and each agent's own `login` across restarts and
+rebuilds. `npm test` (`node --test`) runs inside `bash` just as it does on the host.
 
 ## Authentication and persistence
 
-The Compose project owns an `agent-home` named volume at `/home/dev`. It persists
-across `run --rm` and image updates; another Compose project name gets another home.
-The generated `name:` keeps it stable; `docker volume rm <project>-ai_agent-home` deletes it and
-therefore deletes saved credentials and sessions.
+The `toolstack` Feature keeps the harness logins and settings in the named volume
+`adw-state-<devcontainerId>` at `/var/lib/adw/state`; the home directory links into it
+(`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.azure`,
+`~/.config/gh`, `~/.config/tea`). It persists across restarts, rebuilds and image updates, and every
+project folder gets its own. `docker volume rm adw-state-<id>` (find the name with `docker volume ls`) deletes
+it and therefore the saved credentials and sessions.
 
 Codex uses file-based credential storage under `/home/dev/.codex`. Complete its
 one-time ChatGPT device login in a host browser. The account must permit device
@@ -234,13 +235,13 @@ Claude authentication/config lives in `.claude` and `.claude.json`; use its inte
 login inside the runtime. OpenCode uses `.config/opencode` for configuration and
 `.local/share/opencode` for data; use `opencode auth login`. OpenCode 2 keeps logins in
 `opencode.db`.
-The volume also persists Azure CLI state (`.azure`), caches and global Serena state.
-Project Serena metadata remains under `/workspace/.serena`.
+The state volume also persists Azure CLI state (`.azure`). Project Serena metadata remains under
+`/workspace/.serena`.
 
 ### Azure DevOps
 
-For `ticketing.backend: azure-devops`, the launcher reads
-`ticketing.azureDevOps.organization` from `.adw/project.json`. It starts the installed
+For `ticketing.backend: azure-devops`, `adw-configure` reads
+`ticketing.azureDevOps.organization` from `.adw/project.json`. It registers the installed
 v2 MCP binary with:
 
 ```text
@@ -260,17 +261,17 @@ shell (`.\adw.ps1` in PowerShell; append `--tenant <tenant-id>` when needed):
 manually copied bearer token is the default. Azure CLI refreshes its own saved
 credentials; re-run device login when policy, expiry or revoked access requires it.
 The MCP does not create a separate persistent interactive OAuth session in this
-mode. ADO is installed in every image and activated only for ADO projects.
+mode. The `azure-cli` Feature (added for ADO projects) installs it.
 
 The same Azure CLI login serves the pinned `azure-devops` CLI extension (`az devops`,
-`az boards`, `az repos`, `az pipelines`). It is installed in the image under
-`AZURE_EXTENSION_DIR` (`/opt/azure-cli/extensions`), not in the home volume, so image
-updates replace it. Set a default organization with
+`az boards`, `az repos`, `az pipelines`). It is installed under
+`AZURE_EXTENSION_DIR` (`/opt/azure-cli/extensions`), not in the state volume, so rebuilds
+replace it. Set a default organization with
 `az devops configure --defaults organization=https://dev.azure.com/<org>`.
 Azure CLI telemetry is off in every image (`AZURE_CORE_COLLECT_TELEMETRY=false`).
 
 ADO API login and Git remote authentication are separate. For GitHub, `gh auth login`
-followed by `gh auth setup-git` stores credentials in this project's runtime home.
+followed by `gh auth setup-git` stores credentials in this project's state volume.
 For other remotes configure a project-scoped Git credential helper or a dedicated
 SSH key inside that home, according to the remote's instructions. Verify the actual
 remote with `git ls-remote origin` before a full development cycle; do not mount a
@@ -285,18 +286,15 @@ the login name from `.adw/project.json` (`ticketing.gitea.login`) and an access 
 ./adw.sh tea login add --name <login> --url https://<gitea-host> --token <token>
 ```
 
-The login lives in the `agent-home` volume (`~/.config/tea`) and survives `run --rm`.
+The login lives in the state volume (`~/.config/tea`) and survives restarts and rebuilds.
 Add `--git-credentials` to also register `tea` as the Git credential helper for that host.
 
 ## Configuration and diagnostics
 
-Use the launcher commands `codex`, `claude` and `opencode` on PATH. They forward
-argument vectors directly to the installed binaries and apply container-specific
-MCP execution settings. Codex receives CLI overrides above project configuration;
-Claude receives an effective MCP file including custom project servers; OpenCode
-receives inline runtime overrides in OpenCode 2's native shape (`mcp.servers`, `plugins`;
-`opencode debug config` lists them as one of its config sources). Host-side generated `npx` definitions remain
-portable and unchanged. Custom servers such as `dxdocs` remain available.
+Run `codex`, `claude` and `opencode` as installed. On every start `adw-configure` (the `toolstack`
+Feature) registers the managed MCP servers and plugins into each harness's own configuration in the
+state volume; Claude Code loads the project's `.mcp.json` natively, with its usual approval prompt.
+Host-side generated `npx` definitions stay portable and unchanged. Custom servers such as `dxdocs` remain available.
 
 ```text
 ./adw.sh codex mcp list
@@ -316,168 +314,129 @@ separate acceptance session described below.
 ## Filesystem and process boundary
 
 The only host filesystem bind is the selected project, writable by the agents.
-Runtime home, caches and project-defined data volumes are additional container
-state. The default uses a private Compose bridge network, an init process, 1 GiB
-browser shared memory and no host Docker socket, privileged mode or host networking.
-The opt-in [Docker daemon](#docker-inside-the-container-opt-in) keeps the host socket out,
-binds only the project and adds a privileged sidecar, which does lift this boundary.
-Outbound network access remains available. Credentials define remote API access;
+Logins, caches and project-defined data volumes are additional container
+state. The default `runArgs` use an init process, 1 GiB browser shared memory, dropped capabilities
+and `no-new-privileges`, and no host Docker socket, privileged mode or host networking.
+The opt-in [Docker daemon](#docker-inside-the-container-opt-in) keeps the host socket out
+but runs a privileged daemon in the container, which does lift this boundary (and the capability
+hardening). Outbound network access remains available. Credentials define remote API access;
 filesystem isolation does not make Azure DevOps read-only.
 
-Startup briefly runs as root to map nonzero numeric `HOST_UID`/`HOST_GID` and initialize
-the home volume, then executes configuration and the chosen command as `dev`.
-Reusing a home with different IDs repairs its ownership. It does not recursively
-chown the project. Capability reductions retain only the setup capabilities needed
-for remapping and privilege drop, plus `KILL` so the root init process can forward signals to
-`dev`'s processes; commands run non-root. Exit codes and signals
-propagate through the entrypoint and Compose init process.
+The container starts as root only for the `toolstack` entrypoint, which creates missing state directories and
+gives the state volume and every volume nested in `/workspace` to the runtime user `dev`; the agents and
+every command run as `dev`. It does not recursively chown the project. The capability reductions retain only
+what that needs (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`), plus `KILL` so the init process
+can forward signals to `dev`'s processes. Exit codes and signals propagate through the Dev Container CLI.
 
 ## Corporate TLS inspection
 
-Behind a TLS-inspecting proxy every outbound call (harness logins, `npx`, `gh`, `az`,
-`git`, package restores) fails until the container trusts the company root certificates.
-No per-company image build is needed: the published images install certificates from a
-read-only mount at startup.
+Behind a TLS-inspecting proxy every outbound call (the Feature downloads, harness logins, `npx`, `gh`, `az`,
+`git`, package restores) fails until the container trusts the company root certificates. `init` sets this up when
+you give it a certificate directory; by hand:
 
 1. Put the company root certificates in one host directory. Accepted files (top level
    only) are `*.crt`, `*.pem`, `*.cer` and `*.cert`, as PEM or DER; a PEM bundle with
-   several certificates is fine. Other files are skipped with a warning.
-2. Set `AGENT_CA_DIR` to that directory's absolute path in the project's `.adw/.env`.
-3. Set the proxy variables there too (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`; both upper- and
-   lowercase are passed through because Go, Node, curl/git and Python read different ones).
-   Keep `localhost,127.0.0.1,::1` in `NO_PROXY`, or the agent's own E2E traffic to the app
-   under test is routed through the corporate proxy.
-4. Start as usual. `adw.sh`/`adw.ps1` add `compose.certs.yml` as a second `-f`
-   whenever `AGENT_CA_DIR` is set.
+   several certificates is fine.
+2. Set `AGENT_CA_DIR` to that directory's absolute path in the project's `.adw/.env`. On every start
+   `adw.sh`/`adw.ps1` copy the files into `.devcontainer/certs/` (removing those that are gone from the
+   directory); a value that is not an existing absolute directory is reported and skipped.
+3. Make `.devcontainer/devcontainer.json` build from `.devcontainer/Dockerfile` (`init` writes both when you
+   configure certificates; its `build.args.BASE_IMAGE` is the pinned base). The Dockerfile splits each
+   certificate into its own file, converts DER, runs `update-ca-certificates` and sets `NODE_EXTRA_CA_CERTS`,
+   `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` to the system bundle, all before the Features install.
+4. Set the proxy variables in your shell or `.adw/.env` (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`; both upper- and
+   lowercase are passed through because Go, Node, curl/git and Python read different ones). They reach the
+   build and the container by `${localEnv:...}` reference. Keep `localhost,127.0.0.1,::1` in `NO_PROXY`, or the
+   agent's own E2E traffic to the app under test is routed through the corporate proxy.
+5. Rebuild with `./adw.sh rebuild` after the certificates change; the trust is part of the image.
 
-Without the launchers, pass the overlay yourself:
-
-```text
-docker compose --project-directory . -f .adw/compose.yml -f .adw/compose.certs.yml run --rm ai-dev-workflow claude
-```
-
-The overlay ([`agent-src/container/compose.certs.yml`](../agent-src/container/compose.certs.yml))
-applies unchanged to this repository's self-dev `.adw/compose.yml`. With `AGENT_DIND=1` the launchers
-also add the Docker daemon's [certs companion](#docker-inside-the-container-opt-in).
-
-On every start the entrypoint, still as root, splits each certificate into its own file
-under `/usr/local/share/ca-certificates/agent-extra/` (DER is converted), runs
-`update-ca-certificates` and prints `agent runtime: trusted N company root certificate(s)`.
-The commands then run with:
+The certificates in `.devcontainer/certs/` are git-ignored (the folder keeps a `.gitkeep`); to share one
+public root certificate with your team, add it with `git add -f`.
 
 | Variable | Value | Consumers |
 | --- | --- | --- |
-| `NODE_EXTRA_CA_CERTS` | `/etc/ssl/agent-extra-ca.pem` (company roots only) | Node and Bun: Claude Code, OpenCode, `npx`-started MCP servers such as `ado` |
-| `SSL_CERT_FILE` | `/etc/ssl/certs/ca-certificates.crt` (full system bundle) | OpenSSL-based clients, `gh` (Go), `uv` |
+| `NODE_EXTRA_CA_CERTS` | `/etc/ssl/certs/ca-certificates.crt` (system bundle) | Node and Bun: Claude Code, OpenCode, `npx`-started MCP servers such as `ado` |
+| `SSL_CERT_FILE` | `/etc/ssl/certs/ca-certificates.crt` | OpenSSL-based clients, `gh` (Go), `uv` |
 | `REQUESTS_CA_BUNDLE` | `/etc/ssl/certs/ca-certificates.crt` | Python `requests`, e.g. Azure CLI |
 
-curl, git and .NET (`SSL_CERT_DIR`) read the system store directly. Certificates are
-re-installed from the mount on every start and never baked into an image; removing a
-file from the directory removes its trust on the next start. The mount target is
-read-only and outside `/workspace` and `/home/dev`, so an agent cannot plant a root CA
-for the next start to install. Without the overlay none of this runs and none of the
-variables is set. `docker exec` into a running container does not pass through the
-entrypoint, so such shells lack these variables; the system OpenSSL store is still
-correct there.
-
-Playwright's Chromium uses its own NSS database and does not see the company roots yet.
+curl, git and .NET (`SSL_CERT_DIR`) read the system store directly. Playwright's Chromium uses its own NSS
+database and does not see the company roots yet.
 
 ## Separating host and container dependencies
 
-Everything below `$HOME` is already isolated: the NuGet package cache, the npm cache, uv
-and Azure CLI state live in the `agent-home` volume, the Playwright browsers in the image.
-What the bind mount shares are the artifacts that sit *inside* the project tree, and it
-shares them both ways: a `node_modules` full of `win32` binaries breaks builds in the
+Everything below `$HOME` is already isolated: the npm cache, uv and Azure CLI state live in the state volume,
+the Playwright browsers in the image. What the bind mount shares are the artifacts that sit *inside* the
+project tree, and it shares them both ways: a `node_modules` full of `win32` binaries breaks builds in the
 container, and the container overwrites `bin`/`obj` with Linux paths and RIDs, which then
 breaks the build on the host.
 
-**.NET needs no configuration.** The .NET image sets `ArtifactsPath=/home/dev/artifacts`
-and `NUGET_PACKAGES=/home/dev/.nuget/packages`; MSBuild takes both as global properties, so
-every build in the container writes below the home volume and the project tree stays
-untouched — no `bin`, no `obj`, and the host's `obj/project.assets.json` is never read.
-That includes Serena's C# language server: agents start MCP servers with a reduced
-environment, so the launcher passes both variables to Serena explicitly.
-Output is namespaced per project: `artifacts/bin/<project>/<configuration>/` for build output,
-`artifacts/obj/<project>/` (no configuration segment — restore output such as
-`project.assets.json` lands directly under the project) for intermediate output. Three
-caveats: a `Directory.Build.props` that sets `ArtifactsPath` or `BaseOutputPath` itself wins
-over the environment; scripts with hardcoded paths such as `bin/Debug/net10.0/App.dll` break
-in the container; and non-SDK projects are not covered.
+**.NET needs no configuration.** The `dotnet-stack` Feature sets `ArtifactsPath=/var/cache/adw/dotnet/artifacts`
+and `NUGET_PACKAGES=/var/cache/adw/dotnet/nuget/packages`, both in the named volume `adw-dotnet-<devcontainerId>`;
+MSBuild takes them as global properties, so every build in the container writes there and the project tree stays
+untouched: no `bin`, no `obj`, and the host's `obj/project.assets.json` is never read. That includes Serena's C#
+language server, which inherits both variables. Output is namespaced per project:
+`artifacts/bin/<project>/<configuration>/` for build output, `artifacts/obj/<project>/` (no configuration
+segment: restore output such as `project.assets.json` lands directly under the project) for intermediate
+output. Three caveats: a `Directory.Build.props` that sets `ArtifactsPath` or `BaseOutputPath` itself wins over
+the environment; scripts with hardcoded paths such as `bin/Debug/net10.0/App.dll` break in the container; and
+non-SDK projects are not covered.
 
-**Serena's C# support works offline, but only on a restored project.** The .NET image ships
-the Roslyn language server Serena expects (the version follows the pinned Serena revision)
-and links it into Serena's home on every start, so the first C# call neither downloads
-anything nor needs a proxy, also in a fresh `agent-home` volume. Serena does not restore
-your project: run `dotnet restore` inside the container (once per volume, again when
-dependencies change) with your package sources reachable, after which C# semantics also work
-offline. A host-side restore does not count; its `obj` assets are ignored (see above).
-The first Serena call of a session waits until Roslyn has loaded the solution, which takes
-over a minute for a large one; later calls are fast. The launcher raises Codex's per-call
-limit for Serena to 300 s (its default of 60 s would cut that first call off).
+**Serena's C# support works offline, but only on a restored project.** The `dotnet-stack` Feature ships the
+Roslyn language server Serena expects (the version follows the pinned Serena revision), so the first C# call
+neither downloads anything nor needs a proxy. Serena does not restore your project: run `dotnet restore`
+inside the container (once per volume, again when dependencies change) with your package sources reachable,
+after which C# semantics also work offline. A host-side restore does not count; its `obj` assets are ignored
+(see above). The first Serena call of a session waits until Roslyn has loaded the solution, which takes over a
+minute for a large one; later calls are fast.
 
-**Node needs one volume per dependency tree.** npm has no equivalent redirect, so declare a
-named volume for each `node_modules` of your project. Mounted below the bind, it masks the
-host directory: the host install stays intact and usable, the container gets its own Linux
-tree, and on Docker Desktop it is markedly faster than going through the bind mount.
-For the `node` stack, `init` already declares one for the root `node_modules`
-(`deps-node-modules`); add one per nested tree.
+**Node needs one volume per dependency tree.** npm has no equivalent redirect, so declare a named volume for
+each `node_modules` of your project in the `mounts` of `.devcontainer/devcontainer.json`. Mounted below the
+bind, it masks the host directory: the host install stays intact and usable, the container gets its own Linux
+tree, and on Docker Desktop it is markedly faster than going through the bind mount. For the `node` stack,
+`init` declares one per `node_modules` tree it finds; add one for every new package directory.
 
-```yaml
-services:
-  ai-dev-workflow:
-    volumes:
-      # … the existing bind on /workspace and the agent-home volume …
-      - type: volume
-        source: deps-apps-web
-        target: /workspace/apps/web/node_modules
-
-volumes:
-  agent-home:
-  deps-apps-web:
+```json
+"mounts": [
+  { "source": "adw-nm-${devcontainerId}-apps-web", "target": "/workspace/apps/web/node_modules", "type": "volume" }
+]
 ```
 
-Use **named** volumes, not anonymous ones: anonymous volumes disappear with `run --rm`,
-named ones persist per Compose project name (`-p`) like `agent-home`. Two consequences: the
-volume starts out empty, so the first container start needs an `npm ci` (or your project's
-equivalent) inside the container; and where the mount point does not exist on the host,
-Docker creates it as an empty directory — harmless, and usually gitignored.
+Use **named** volumes, not anonymous ones: anonymous volumes disappear with the container, named ones persist.
+Two consequences: the volume starts out empty, so the first container start needs an `npm ci` (or your
+project's equivalent) inside the container; and where the mount point does not exist on the host, Docker
+creates it as an empty directory, harmless and usually gitignored.
 
-The runtime does the rest on its own. It discovers these mounts through
-`/proc/self/mountinfo` rather than configuration — so this applies to any mount nested below
-`/workspace`, not only project-declared dependency volumes, including a nested bind mount such
-as a seeded dataset — and gives each one to the runtime user, so installing into a fresh volume
-works without a recursive chown of the project. On every
-start it also checks the project for artifacts that *no* volume masks — an unmasked
-`node_modules` holding host-platform packages, or in-tree `bin`/`obj` without a redirect —
-and prints what to add: the missing volume entry for the first case, the missing
-`ArtifactsPath` redirect for the second. That check is advisory and never fails the start.
+The runtime does the rest on its own. It discovers these mounts through `/proc/self/mountinfo` rather than
+configuration, so this applies to any mount nested below `/workspace`, not only project-declared dependency
+volumes, including a nested bind mount such as a seeded dataset, and gives each one to the runtime user, so
+installing into a fresh volume works without a recursive chown of the project. On every start it also checks
+the project for artifacts that *no* volume masks (an unmasked `node_modules` holding host-platform packages,
+or in-tree `bin`/`obj` without a redirect) and prints what to add: the missing `mounts` entry for the first
+case, the `dotnet-stack` Feature or an `ArtifactsPath` for the second. That check is advisory and never fails the start.
 
-The generated `.adw/compose.yml` is yours to edit: add the database or other services your
-development setup needs, publish ports, pass credentials through `environment`. The
-`PROJECT_ROOT` bind on `/workspace` and the `agent-home` volume are what the workflow
-itself depends on; the capability, `security_opt` and `HOST_UID`/`HOST_GID` settings the
-template ships are what let the runtime drop privileges, so extend the file rather than
-trimming it.
+`.devcontainer/devcontainer.json` is yours to edit: add Features, publish ports (`forwardPorts`), pass
+credentials through `containerEnv` (`${localEnv:NAME}`, never the value). Keep the `/workspace` mount, the
+`dev` user and the adw Features: the runtime depends on them. The `runArgs` capability and `security-opt`
+settings are what let the entrypoint drop privileges, so extend the file rather than trimming it.
 
 ## Consuming-project E2E integration
 
 Backing services, healthchecks, seeded datasets, application environment, ports and
-Linux dependency volumes belong to the consuming project. Compose on the host owns
-service lifecycle; the agent starts its backend/frontend processes, waits for
+Linux dependency volumes belong to the consuming project. The project owns the service
+lifecycle (its own Compose file on the host, or the docker-in-docker Feature); the agent starts its backend/frontend processes, waits for
 readiness and drives them through Playwright at container-local URLs. Document those
 commands in that project's `AGENTS.md`. Host browser access requires explicit port
-publication and suitable listen addresses (`run --service-ports` when applicable).
+publication (`forwardPorts` or `appPort` in `devcontainer.json`) and suitable listen addresses.
 
-### HTTPS on localhost (.NET image)
+### HTTPS on localhost (.NET)
 
-On every start the .NET image runs a startup hook as `dev` that executes
+On every start the `dotnet-stack` Feature runs a startup hook as `dev` that executes
 `dotnet dev-certs https --trust` unless the development certificate is already
 trusted. Kestrel then serves `https://localhost` with that certificate, and
 Playwright's Chromium (NSS database `~/.pki/nssdb`) as well as OpenSSL clients such
 as curl and `HttpClient` (via `SSL_CERT_DIR`) accept it without certificate errors.
-Certificate, private key and trust live in the `agent-home` volume, one per Compose
-project, and are never part of the published image. The first start in a new
-volume takes a few seconds longer. Node.js clients use their bundled CA list and do
+Certificate, private key and trust live in the state volume, one per project folder, and are
+never part of the published image. The first start in a new volume takes a few seconds longer. Node.js clients use their bundled CA list and do
 not see this trust; browsers on the host do not trust the container's certificate.
 Company root certificates are a separate mechanism and *are* visible to Node through
 `NODE_EXTRA_CA_CERTS` — see [Corporate TLS inspection](#corporate-tls-inspection).
@@ -487,69 +446,44 @@ and Testcontainers, add the opt-in daemon described next.
 
 ## Docker inside the container (opt-in)
 
-The images ship the Docker CLI with the `buildx` and `compose` plugins, but no daemon.
-`init` writes [`compose.dind.yml`](../agent-src/container/compose.dind.yml) next
-to `.adw/compose.yml`. It adds one: a `docker` sidecar running the pinned
-`docker:<version>-dind`. Set `AGENT_DIND=1` in `.adw/.env` and `adw.sh`/`adw.ps1`
-pass it as an extra `-f`. Without the launchers:
+The container has the Docker CLI with the `buildx` and `compose` plugins, but no daemon. The
+[`docker-in-docker` Feature](../features/src/docker-in-docker/README.md) adds one: a pinned `dockerd` that runs
+in the container itself. `init` adds the Feature when you enable the Docker daemon; add it by hand to the
+`features` of `.devcontainer/devcontainer.json` (`ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:<version>`) and
+rebuild with `./adw.sh rebuild`. Remove it to turn the daemon off again.
 
-```text
-docker compose --project-directory . -f .adw/compose.yml -f .adw/compose.dind.yml run --rm ai-dev-workflow claude
-docker compose -p <name>-ai down   # stops the daemon (the name: in .adw/compose.yml)
-```
+The daemon starts with the container (its entrypoint runs `dockerd` and waits up to 30 s until it answers).
+Its images, build cache and nested volumes persist in the volume `adw-dind-<devcontainerId>` and survive
+rebuilds; `docker volume rm adw-dind-<id>` deletes them. The Feature works with Docker Desktop on Windows and with
+Docker Engine on Linux.
 
-`run` starts the daemon and waits until it is healthy. `run --rm` leaves it running, so stop
-it with `down`. Its images, build cache and nested volumes persist per Compose project in the
-`<name>-ai_docker-data` volume; `docker volume rm` deletes them (`down --volumes` would also
-delete `agent-home`). The overlay works with Docker Desktop on Windows and with Docker Engine on
-Linux, and also applies to this repository's self-dev `.adw/compose.yml`.
-
-Projects set up with an earlier `init` get the two dind files by running `init` again
-(keep `.adw/project.json`, accept the container step). Existing files are left untouched, so the
-older launchers do not read `AGENT_DIND`: pass the `-f` yourself or take the new launchers from
-[`agent-src/container/`](../agent-src/container/).
-
-**Security: this is root-equivalent.** The daemon runs in a *privileged, rootful* container.
-Every agent in the container can use its socket, and so it can become root on the host
-(Linux) or in the Docker Desktop VM, which reaches the host drives (Windows), for example
-with `docker run --privileged`. That is why the overlay is opt-in. Use it only where that
-is acceptable. Rootless dind would avoid this, but Ubuntu 23.10 and later block it by
-default (`kernel.apparmor_restrict_unprivileged_userns=1`). The agent container itself keeps
-its dropped capabilities and non-root user. It reaches the daemon only through a Unix socket
-on a shared volume (`/run/dind/docker.sock`, owned by the runtime group), and there is no TCP
-listener.
+**Security: this is root-equivalent.** The daemon runs in a *privileged* container, which also turns off the
+capability hardening in `runArgs` (`init` omits it with the Feature). Every agent in the container can use the
+daemon's socket, and so it can become root on the host (Linux) or in the Docker Desktop VM, which reaches the host
+drives (Windows), for example with `docker run --privileged`. That is why it is opt-in. Use it only where that
+is acceptable. Rootless dind would avoid this, but Ubuntu 23.10 and later block it by default
+(`kernel.apparmor_restrict_unprivileged_userns=1`).
 
 What works as on a host:
 
-- **Image builds**: `docker build`, `docker buildx` and Compose `build:`. The build context is
-  sent from the agent container.
-- **Compose workloads with project binds**: the sidecar mounts the same project at
-  `/workspace`, so `./nginx/...` in a Compose file inside the project, or `-v /workspace/...`,
-  resolves to the project files. Absolute paths outside `/workspace`, such as `/var/wt/data`,
-  are created *inside the sidecar*, never on the host. Windows-only paths such as
-  `D:/db/...` need a project-specific override file.
-- **Published ports on `localhost`**: the agent shares the sidecar's network namespace, so
-  `docker run -p 5000:80`, Compose `ports:` and Playwright all use `http://localhost:5000`.
-  This includes ports below 1024. To reach a port from the host, publish it on the
-  `docker` service. `ports:` on `ai-dev-workflow` conflicts with the shared namespace.
-- **Testcontainers**: the overlay sets `DOCKER_HOST`, `TESTCONTAINERS_HOST_OVERRIDE=localhost`
-  and `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` (for Ryuk). No project configuration is needed.
+- **Image builds**: `docker build`, `docker buildx` and Compose `build:`.
+- **Compose workloads with project binds**: the daemon runs in the same container, so `./nginx/...` in a
+  Compose file inside the project, or `-v /workspace/...`, resolves to the project files. Absolute paths
+  outside `/workspace`, such as `/var/wt/data`, are created *inside the container*, never on the host.
+- **Published ports on `localhost`**: `docker run -p 5000:80`, Compose `ports:` and Playwright all use
+  `http://localhost:5000`. To reach a port from the host, forward it (`forwardPorts`).
+- **Testcontainers**: the Feature sets `TESTCONTAINERS_HOST_OVERRIDE=localhost`; the daemon uses the default
+  `/var/run/docker.sock`, so no other project configuration is needed.
 
 Limits:
 
-- Named volumes that mask project subdirectories in the agent container, such as a
-  container-only `node_modules`, are not visible to the sidecar. A nested container
-  bind-mounting such a path sees the host directory.
-- On Linux, files that nested containers write into the project are owned by the uid those
-  containers run as, often root. The agent can still delete them from directories it owns.
-- Proxy: the sidecar receives the same `HTTP(S)_PROXY`/`NO_PROXY` variables for its image
-  pulls. On every start the agent writes them to `proxies.default` in `~/.docker/config.json`,
-  which the Docker CLI injects into builds and containers. Service names that nested
-  containers call over HTTP must then be in `NO_PROXY`.
-- Behind TLS inspection, the launchers also add
-  [`compose.dind-certs.yml`](../agent-src/container/compose.dind-certs.yml)
-  when `AGENT_CA_DIR` is set, so that the daemon trusts it. It accepts PEM files only. Trust inside the `RUN` steps of the project's own Dockerfiles stays the
-  project's responsibility.
+- Files that nested containers write into the project are owned by the uid those containers run as, often
+  root. The agent can still delete them from directories it owns.
+- Proxy: on every start the Feature writes the container's `HTTP(S)_PROXY`/`NO_PROXY` variables to
+  `proxies.default` in `~/.docker/config.json`, which the Docker CLI injects into builds and containers.
+  Service names that nested containers call over HTTP must then be in `NO_PROXY`.
+- Behind TLS inspection the daemon uses the container's trust store (the certificates Dockerfile above).
+  Trust inside the `RUN` steps of the project's own Dockerfiles stays the project's responsibility.
 
 ## Tool inventory, updates and verification
 
@@ -614,9 +548,8 @@ Update workflow:
 3. `npm test`, `bash docker/verify-runtime.sh`, `node docker/scan.mjs` (needs Trivy; CI runs it anyway), then the live acceptance below.
 4. Commit `tools/inventory.json` together with the derived files.
 
-The local images are test images for this repository only; a consuming project's container cannot
-run them and keeps the published Docker Hub images (`marxx/ai-dev-workflow:<variant>-<date>`, chosen
-with `AGENT_IMAGE`). Do not add these dependencies to the zero-dependency generator or run the
+The local images are test images for this repository only; a consuming project builds its container from the
+published base image and Features on GHCR. Do not add these dependencies to the zero-dependency generator or run the
 generator in the image.
 
 Linux CI builds the test images and performs credential-free checks (`verify-runtime.sh`): the
