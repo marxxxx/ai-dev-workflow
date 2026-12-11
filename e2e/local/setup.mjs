@@ -16,7 +16,7 @@ import { devImage } from './image.mjs';
 import { AGENT_BIN, OPENCODE_LOGIN, authMounts, composeBaseArgs, composeEnv, composeProject, stageCredentials } from './session.mjs';
 import { openCodeExport } from '../lib/secrets.mjs';
 import { readLocalState, readTicket, ticketDir, writeLocalState, writeTicket } from './store.mjs';
-import { COMPOSE_FILES, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
+import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 
 const DEFAULTS = JSON.parse(readFileSync(new URL('./defaults.json', import.meta.url), 'utf8'));
 
@@ -54,8 +54,8 @@ export async function stepProjectConfig({ root, d, prompter }) {
 }
 
 export async function stepContainerFiles({ root, prompter }) {
-  if (!prompter || existsSync(path.join(root, COMPOSE_FILES.base))) return;
-  const answer = await prompter.ask('No dev container files (.adw/compose.yml). Write them now? (Y/n)', 'setup.container', prompter.scripted ? 'n' : 'y');
+  if (!prompter || existsSync(path.join(root, DEVCONTAINER_FILE))) return;
+  const answer = await prompter.ask('No dev container (.devcontainer/devcontainer.json). Set it up now? (Y/n)', 'setup.container', prompter.scripted ? 'n' : 'y');
   if (!yes(answer)) return;
   const container = await askContainer(prompter, root);
   if (container.enabled) setUpContainer(root, container, readJson(path.join(root, PROJECT_FILE)));

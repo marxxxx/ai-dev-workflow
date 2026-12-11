@@ -7,7 +7,7 @@ import readline from 'node:readline';
 import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, argValue } from './constants.mjs';
 import { detectRepoSlug } from './identity.mjs';
 import { readJson, buildProjectConfig } from './config.mjs';
-import { STACKS, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
+import { STACKS, HARNESSES, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
@@ -192,18 +192,29 @@ export async function askContainer(prompter, projectRoot) {
   if (!yes(enabled)) return { enabled: false };
   const stack = await prompter.askChoice('Container stack', 'container.stack', STACKS, detectStack(projectRoot));
 
+  const harnessAnswer = await prompter.ask('Harnesses (claude,codex,opencode)', 'container.harnesses', HARNESSES.join(','));
+  const harnesses = parseHarnesses(harnessAnswer);
+
   // Settings for the git-ignored .adw/.env; both opt-ins default to no.
   const env = {};
-  const dind = await prompter.ask('Give the agent a Docker daemon (Docker overlay)? (y/N)', 'container.dind', 'n');
-  if (yes(dind)) {
-    console.log(DIND_WARNING);
-    env.AGENT_DIND = '1';
-  }
-  const certs = await prompter.ask('Trust company root certificates (TLS-inspecting proxy)? (y/N)', 'container.certs', 'n');
-  if (yes(certs)) {
+  const dind = yes(await prompter.ask('Give the agent a Docker daemon (docker-in-docker Feature)? (y/N)', 'container.dind', 'n'));
+  if (dind) console.log(DIND_WARNING);
+  const certs = yes(await prompter.ask('Trust company root certificates (TLS-inspecting proxy)? (y/N)', 'container.certs', 'n'));
+  if (certs) {
     env.AGENT_CA_DIR = await prompter.ask('Absolute directory holding the certificates (blank: set it later)', 'container.caDir', '');
   }
-  return { enabled: true, stack, env };
+  return { enabled: true, stack, harnesses, dind, certs, env };
+}
+
+/** `claude,codex` -> ['claude', 'codex']; the literal `none` -> []; anything else throws. */
+function parseHarnesses(answer) {
+  const items = answer.split(',').map((h) => h.trim()).filter(Boolean);
+  if (items.length === 1 && items[0] === 'none') return [];
+  const bad = items.filter((h) => !HARNESSES.includes(h));
+  if (!items.length || bad.length) {
+    throw new Error(`init: answer "container.harnesses" must be a comma list of ${HARNESSES.join(', ')}, or none (got "${answer}")`);
+  }
+  return [...new Set(items)];
 }
 
 /**
@@ -227,15 +238,16 @@ function packageVersion() {
 }
 
 /** Write the container files for `config` and print what happened plus the next steps. */
-export function setUpContainer(projectRoot, { stack, env }, config) {
+export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env }, config) {
   const backend = config.ticketing?.backend || 'file';
   const { written, skipped, kept, synced } = writeContainerFiles(projectRoot, {
     name: config.project?.name || path.basename(projectRoot),
     stack,
+    harnesses,
     backend,
     giteaLogin: config.ticketing?.gitea?.login || '',
-    dind: env.AGENT_DIND === '1',
-    certs: 'AGENT_CA_DIR' in env,
+    dind,
+    certs,
     env,
   });
   for (const f of written) console.log(`Wrote ${f}`);
@@ -244,12 +256,12 @@ export function setUpContainer(projectRoot, { stack, env }, config) {
   for (const k of kept) console.log(`${k} is already set in .adw/.env — left untouched.`);
   if (env.AGENT_CA_DIR === '' && !kept.includes('AGENT_CA_DIR')) {
     console.log(
-      '\nAGENT_CA_DIR is empty in .adw/.env, so the certificates overlay stays off. To enable it,\n' +
-      'set it to the absolute directory holding the company root certificates (*.crt, *.pem, *.cer,\n' +
-      '*.cert), e.g. AGENT_CA_DIR=/etc/company-certs. See .adw/README.md, section 4.');
+      '\nAGENT_CA_DIR is empty in .adw/.env, so no company certificates are copied into the build yet.\n' +
+      'Set it to the absolute directory holding them (*.crt, *.pem, *.cer, *.cert), e.g.\n' +
+      'AGENT_CA_DIR=/etc/company-certs, then run ./adw.sh rebuild. See .adw/README.md, section 4.');
   } else if (env.AGENT_CA_DIR && !kept.includes('AGENT_CA_DIR') &&
              !isUsableCaDir(env.AGENT_CA_DIR)) {
-    console.log(`\nWarning: AGENT_CA_DIR=${env.AGENT_CA_DIR} is not an existing absolute directory; the container will not start until it is. Fix it in .adw/.env.`);
+    console.log(`\nWarning: AGENT_CA_DIR=${env.AGENT_CA_DIR} is not an existing absolute directory, so the certificates are not copied and the build lacks them. Fix it in .adw/.env (see .adw/README.md, section 4).`);
   }
   console.log(`\n${nextSteps({ backend, version: packageVersion() })}`);
 }
