@@ -3,11 +3,20 @@
 // prints for the overlays the old launcher stacked and sorts every element into adw standard
 // (dropped or translated), project-specific (carried over) or unknown (reported; the old files
 // then stay). It works on the meaning of the config, not its text, and never reads a host value:
-// `${VAR}` references stay references.
+// `${VAR}` references stay references. `translate` turns the classification into the Dev Container
+// files: devcontainer.json alone (image shape) or with a .devcontainer/compose.yml (compose shape,
+// when the project runs services of its own).
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import {
+  HARNESSES, devcontainerConfig, loadFeaturesConfig, maskSlug, nodeModulesTargets, renderContainerTemplate,
+} from './container.mjs';
+import {
+  CERTS_DIR, DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE, ENV_FILE, PACKAGE_SPEC,
+} from './constants.mjs';
 
 export const DEV_SERVICE = 'ai-dev-workflow';
 const DIND_SERVICE = 'docker';
@@ -373,4 +382,486 @@ export function classify(config, { root, env = {} } = {}) {
   }
   if (env.AGENT_IMAGE) notes.push('AGENT_IMAGE is set (.adw/.env or the environment); the Dev Container builds on the adw base image and its Features, so the override no longer applies');
   return result;
+}
+
+
+// ---- translate -------------------------------------------------------------------------------
+
+const LEGACY_HOME = '/var/lib/adw/legacy-home';
+const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*/;
+const WIN_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+const pathOf = (p) => (WIN_ABS.test(p) ? path.win32 : path.posix);
+
+/**
+ * A Compose value as a devcontainer.json value: `${VAR}` and `$VAR` → `${localEnv:VAR}`,
+ * `${VAR:-x}`/`${VAR-x}` → `${localEnv:VAR:x}`, `$$` → `$`, literals unchanged. Returns `{ value }`
+ * (plus `note` when `${VAR:-x}` loses its "empty means unset"), or `{ unknown }` for the forms the
+ * devcontainer CLI has no equivalent of (`:?`, `?`, `:+`, `+`, nested references, a default with `:`).
+ * `label` names the value in the messages.
+ */
+export function toLocalEnv(value, label = 'the value') {
+  const s = String(value);
+  const notes = [];
+  const cannot = (form) => ({ unknown: `${label} uses ${form}, which devcontainer.json cannot express` });
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    if (s[i] !== '$') { out += s[i]; i += 1; continue; }
+    const next = s[i + 1];
+    if (next === '$') { out += '$'; i += 2; continue; }
+    if (next !== '{') {
+      const name = VAR_NAME.exec(s.slice(i + 1))?.[0];
+      out += name ? `\${localEnv:${name}}` : '$';
+      i += 1 + (name?.length ?? 0);
+      continue;
+    }
+    let depth = 0;
+    let end = -1;
+    for (let j = i + 1; j < s.length; j += 1) {
+      if (s[j] === '{') depth += 1;
+      else if (s[j] === '}' && --depth === 0) { end = j; break; }
+    }
+    if (end < 0) return cannot(s.slice(i));
+    const form = s.slice(i, end + 1);
+    // The CLI splits `${localEnv:NAME:default}` at every `:` and ends it at the first `}`.
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^:${}]*))?$/.exec(s.slice(i + 2, end));
+    if (!m) return cannot(form);
+    const [, name, op, def] = m;
+    out += def ? `\${localEnv:${name}:${def}}` : `\${localEnv:${name}}`;
+    if (op === ':-' && def) {
+      notes.push(`${label}: ${form} becomes \${localEnv:${name}:${def}}, which takes the default only when ${name} is unset, no longer when it is empty`);
+    }
+    i = end + 1;
+  }
+  return notes.length ? { value: out, note: notes.join('; ') } : { value: out };
+}
+
+/**
+ * `p` relative to `fromDir` with POSIX separators ('.' for the directory itself) when `p` is an
+ * absolute path at or below `root`; otherwise null. Windows paths are compared as Windows paths.
+ */
+export function relativize(p, root, fromDir = root) {
+  if (typeof p !== 'string' || WIN_ABS.test(p) !== WIN_ABS.test(root)) return null;
+  const P = pathOf(root);
+  if (!P.isAbsolute(p) || !P.isAbsolute(root)) return null;
+  const inRoot = P.relative(root, p);
+  if (inRoot === '..' || inRoot.startsWith(`..${P.sep}`) || P.isAbsolute(inRoot)) return null;
+  return P.relative(fromDir, p).split(P.sep).join('/') || '.';
+}
+
+/** The container path of a mount in any form: object, `source=…,target=…` string or Compose `src:target[:mode]`. */
+function mountTarget(m) {
+  if (m && typeof m === 'object') return m.target ?? m.destination ?? m.dst ?? null;
+  if (typeof m !== 'string') return null;
+  if (/(?:^|,)(?:target|destination|dst)=/.test(m)) {
+    return m.split(',').map((kv) => kv.split('=')).find(([k]) => ['target', 'destination', 'dst'].includes(k))?.[1] ?? null;
+  }
+  const parts = m.split(':');
+  return parts.length === 1 ? parts[0] : parts[1];
+}
+
+const byTarget = (a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0);
+
+/**
+ * The `node_modules` directories of the project that nothing masks yet: every `package.json`
+ * directory, and the root one only for a node project or a root `package.json`.
+ */
+function missingMasks(root, stack, mountedTargets) {
+  const covered = (t) => mountedTargets.some((m) => t === m || t.startsWith(`${m.replace(/\/+$/, '')}/`));
+  const rootPackage = fs.existsSync(path.join(root, 'package.json'));
+  return nodeModulesTargets(root)
+    .filter((t) => t !== '/workspace/node_modules' || stack === 'node' || rootPackage)
+    .filter((t) => !covered(t));
+}
+
+/** A devcontainer.json mount: the object form, or the string form when it is read-only (objects cannot say so). */
+const dcMount = (source, target, type, readOnly) => (readOnly
+  ? `source=${source},target=${target},type=${type},readonly`
+  : { source, target, type });
+
+/** The full Docker name of the project volume `key`. */
+function volumeFullName(c, key) {
+  const spec = c.topVolumes[key] ?? {};
+  return spec.name ?? (spec.external ? key : `${c.name}_${key}`);
+}
+
+/**
+ * The old build (context and Dockerfile as Compose printed them) as paths relative to `fromDir`:
+ * `{ contextAbs, context, dockerfile }`, with `dockerfile` relative to `dockerfileFrom` ('context'
+ * for Compose, 'dir' for devcontainer.json). Pushes an unknown and returns null when one is outside.
+ */
+function relBuild(c, root, fromDir, dockerfileFrom, unknown) {
+  const at = `services.${DEV_SERVICE}.build`;
+  const contextAbs = c.build.context ?? root;
+  const P = pathOf(contextAbs);
+  const dockerfileAbs = P.resolve(contextAbs, c.build.dockerfile ?? 'Dockerfile');
+  const context = relativize(contextAbs, root, fromDir);
+  const dockerfile = relativize(dockerfileAbs, root, dockerfileFrom === 'context' ? contextAbs : fromDir);
+  if (context === null) unknown.push(`${at}: the build context ${contextAbs} is outside the project; carry the build over by hand`);
+  else if (dockerfile === null) unknown.push(`${at}: the Dockerfile ${dockerfileAbs} is outside the project; carry the build over by hand`);
+  return context === null || dockerfile === null ? null : { contextAbs, dockerfileAbs, context, dockerfile };
+}
+
+/** The note for certificates with the project's own Dockerfile, which the migration never edits. */
+function certsNote(root, b) {
+  const certs = relativize(path.join(root, CERTS_DIR), root, b.contextAbs);
+  const file = relativize(b.dockerfileAbs, root, root);
+  const outside = certs === null || certs.startsWith('..')
+    ? ` The build context must hold ${CERTS_DIR}/; build from the project root.` : '';
+  return [
+    `${file}: certificates are configured, and this Dockerfile is yours, so it stays untouched. To trust them before the Features install, add after its FROM line:${outside}`,
+    `    COPY ${certs ?? CERTS_DIR}/ /usr/local/share/ca-certificates/adw/`,
+    '    RUN update-ca-certificates',
+    '    ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt',
+    `  (update-ca-certificates reads single-certificate PEM *.crt files; the ${DEVCONTAINER_DOCKERFILE} that adw init writes also converts bundles and DER files.)`,
+  ].join('\n');
+}
+
+/** devcontainer.json in image or build mode, for a project without services of its own. */
+function imageShape(c, { root, features, harnesses, backend, newMasks, unknown, notes }) {
+  const devAt = `services.${DEV_SERVICE}`;
+  const devDir = path.join(root, DEVCONTAINER_DIR);
+  const base = devcontainerConfig({ name: c.name, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, masks: newMasks, features });
+  const ref = (value, label, at) => {
+    const r = toLocalEnv(value, label);
+    if (r.unknown) { unknown.push(`${at}: ${r.unknown}`); return null; }
+    if (r.note) notes.push(`${at}: ${r.note}`);
+    return r.value;
+  };
+
+  let build = null;
+  if (c.build) {
+    const b = relBuild(c, root, devDir, 'dir', unknown);
+    if (b) {
+      const args = { BASE_IMAGE: features.base };
+      for (const [k, v] of Object.entries(c.build.args ?? {})) {
+        const value = ref(v ?? `\${${k}}`, `build arg ${k}`, `${devAt}.build.args`);
+        if (value !== null) args[k] = value;
+      }
+      if (c.certs) {
+        Object.assign(args, Object.fromEntries(Object.entries(base.build.args).filter(([k]) => k !== 'BASE_IMAGE')));
+        notes.push(certsNote(root, b));
+      }
+      build = { dockerfile: b.dockerfile, context: b.context, args };
+    }
+  }
+  const config = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (k === 'image' || k === 'build') {
+      if (build) config.build = build;
+      else config[k] = v;
+    } else config[k] = v;
+  }
+
+  for (const [k, v] of Object.entries(c.environment)) {
+    const value = ref(v, `environment ${k}`, `${devAt}.environment`);
+    if (value !== null) config.containerEnv[k] = value;
+  }
+
+  const used = new Set([...c.masks.map((m) => m.volume), ...c.volumes.filter((v) => v.type === 'volume').map((v) => v.source)]);
+  for (const key of used) {
+    const extra = Object.keys(c.topVolumes[key] ?? {}).filter((k) => k !== 'name' && k !== 'external');
+    if (extra.length) unknown.push(`volumes.${key}: ${extra.join(', ')} cannot be expressed in a devcontainer.json mount; carry it over by hand`);
+  }
+  const masks = [
+    ...c.masks.map((m) => ({ source: m.name, target: m.target, type: 'volume' })),
+    ...base.mounts,
+  ].sort(byTarget);
+  const mounts = [...masks];
+  for (const v of c.volumes) {
+    if (v.type === 'volume') {
+      mounts.push(dcMount(volumeFullName(c, v.source), v.target, 'volume', v.readOnly));
+      continue;
+    }
+    const rel = relativize(v.source, root, root);
+    if (rel === null) {
+      unknown.push(`${devAt}.volumes: bind ${v.source} is outside the project (→ ${v.target}); a mount of it would only work on this machine, so add it to "mounts" by hand if every machine has it`);
+      continue;
+    }
+    mounts.push(dcMount(rel === '.' ? '${localWorkspaceFolder}' : `\${localWorkspaceFolder}/${rel}`, v.target, 'bind', v.readOnly));
+  }
+  if (c.homeVolume) mounts.push(`source=${c.homeVolume},target=${LEGACY_HOME},type=volume,readonly`);
+  config.mounts = mounts;
+
+  const runArgs = config.runArgs.filter((a) => !a.startsWith('--shm-size='));
+  const shm = ref(c.shmSize ?? '1g', 'shm_size', `${devAt}.shm_size`);
+  runArgs.push(`--shm-size=${shm ?? '1g'}`);
+  for (const h of c.extraHosts) {
+    const value = ref(h, `extra host ${h}`, `${devAt}.extra_hosts`);
+    if (value !== null) runArgs.push(`--add-host=${value}`);
+  }
+  config.runArgs = runArgs;
+
+  const forward = [];
+  for (const p of c.ports) {
+    const [, container, proto] = /^(?:.*:)?([^:/]+)(?:\/(\w+))?$/.exec(p) ?? [];
+    if (proto && proto !== 'tcp') unknown.push(`${devAt}.ports: ${p} is ${proto.toUpperCase()}, and forwardPorts carries TCP only; publish it by hand (runArgs -p)`);
+    else if (!/^\d+$/.test(container ?? '')) unknown.push(`${devAt}.ports: ${p} has no single container port for forwardPorts; carry it over by hand`);
+    else if (!forward.includes(Number(container))) forward.push(Number(container));
+  }
+  if (forward.length) {
+    config.forwardPorts = forward;
+    notes.push(`${devAt}.ports: ${c.ports.join(', ')} become forwardPorts ${forward.join(', ')}. VS Code forwards them to localhost; the devcontainer CLI behind ./adw.sh publishes no ports, so add "appPort" to devcontainer.json if something outside VS Code needs them`);
+  }
+
+  for (const f of c.envFiles) {
+    unknown.push(`${devAt}.env_file: ${relativize(f, root, root) ?? f} cannot be loaded by devcontainer.json; move its settings into containerEnv (as \${localEnv:NAME} references) or into ${ENV_FILE} by hand`);
+  }
+
+  const files = [{ path: DEVCONTAINER_FILE, content: renderContainerTemplate('devcontainer.json', { CONFIG: JSON.stringify(config, null, 2) }) }];
+  if (c.certs && !c.build) files.push({ path: DEVCONTAINER_DOCKERFILE, content: renderContainerTemplate('Dockerfile') });
+  return files;
+}
+
+/** A Compose bind source relative to .devcontainer/, written so Compose reads it as a path. */
+const composePath = (rel) => (rel.startsWith('.') ? rel : `./${rel}`);
+
+/**
+ * A project service as Compose should read it from .devcontainer/compose.yml: resolved paths
+ * relative to that file, binds outside the project dropped (and reported), Compose's own default
+ * network entry dropped.
+ */
+function rehomeService(svcName, svc, root, devDir, unknown) {
+  const at = `services.${svcName}`;
+  const out = structuredClone(svc);
+  const local = (p) => typeof p === 'string' && (p.startsWith('/') || WIN_ABS.test(p));
+  const move = (p, what, fromDir = devDir) => {
+    if (!local(p)) return p;
+    const rel = relativize(p, root, fromDir);
+    if (rel === null) unknown.push(`${at}: ${what} ${p} is outside the project; carry it over by hand`);
+    return rel === null ? null : composePath(rel);
+  };
+  if (isDeepStrictEqual(out.networks, { default: null })) delete out.networks;
+  if (out.build && typeof out.build === 'object') {
+    const contextAbs = out.build.context;
+    if (out.build.context) out.build.context = move(out.build.context, 'the build context') ?? out.build.context;
+    if (local(out.build.dockerfile) && local(contextAbs)) out.build.dockerfile = move(out.build.dockerfile, 'the Dockerfile', contextAbs) ?? out.build.dockerfile;
+    for (const [k, v] of Object.entries(out.build.additional_contexts ?? {})) out.build.additional_contexts[k] = move(v, `the build context ${k}`) ?? v;
+  }
+  if (Array.isArray(out.env_file)) {
+    out.env_file = out.env_file.map((e) => (typeof e === 'string' ? move(e, 'env_file') : { ...e, path: move(e.path, 'env_file') }))
+      .filter((e) => e !== null && e.path !== null);
+  }
+  if (Array.isArray(out.volumes)) {
+    out.volumes = out.volumes.filter((m) => {
+      if (m.type !== 'bind' || !local(m.source)) return true;
+      const rel = relativize(m.source, root, devDir);
+      if (rel === null) {
+        unknown.push(`${at}.volumes: bind ${m.source} is outside the project (→ ${m.target}); a mount of it would only work on this machine, so carry it over by hand`);
+        return false;
+      }
+      m.source = composePath(rel);
+      return true;
+    });
+  }
+  return out;
+}
+
+/** .devcontainer/compose.yml with the project services and devcontainer.json in compose mode. */
+function composeShape(c, { root, features, harnesses, backend, newMasks, unknown, notes }) {
+  const devDir = path.join(root, DEVCONTAINER_DIR);
+  const base = devcontainerConfig({ name: c.name, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, features });
+  const proxyArgs = Object.fromEntries(PROXY_ENV.map((v) => [v, `\${${v}:-}`]));
+  const dev = {};
+  if (c.build) {
+    const b = relBuild(c, root, devDir, 'context', unknown);
+    if (b) {
+      dev.build = { context: b.context, dockerfile: b.dockerfile, args: { BASE_IMAGE: features.base, ...c.build.args, ...(c.certs ? proxyArgs : {}) } };
+      if (c.certs) notes.push(certsNote(root, b));
+    }
+  } else if (c.certs) {
+    dev.build = { context: '.', dockerfile: 'Dockerfile', args: { BASE_IMAGE: features.base, ...proxyArgs } };
+  } else {
+    dev.image = features.base;
+  }
+
+  const topVolumes = structuredClone(c.topVolumes);
+  const taken = new Set([...Object.keys(topVolumes), 'agent-home']);
+  const masks = c.masks.map((m) => ({ volume: m.volume, target: m.target }));
+  for (const target of newMasks) {
+    let volume = `deps-${maskSlug(target)}`;
+    for (let n = 2; taken.has(volume); n += 1) volume = `deps-${maskSlug(target)}-${n}`;
+    taken.add(volume);
+    topVolumes[volume] = {};
+    masks.push({ volume, target });
+  }
+  const volumes = [`..:/workspace:cached`, ...masks.sort(byTarget).map((m) => `${m.volume}:${m.target}`)];
+  for (const v of c.volumes) {
+    const ro = v.readOnly ? ':ro' : '';
+    if (v.type === 'volume') { volumes.push(`${v.source}:${v.target}${ro}`); continue; }
+    const rel = relativize(v.source, root, devDir);
+    if (rel === null) {
+      unknown.push(`services.${DEV_SERVICE}.volumes: bind ${v.source} is outside the project (→ ${v.target}); a mount of it would only work on this machine, so carry it over by hand`);
+      continue;
+    }
+    volumes.push(`${composePath(rel)}:${v.target}${ro}`);
+  }
+  if (c.homeVolume) {
+    volumes.push(`agent-home:${LEGACY_HOME}:ro`);
+    topVolumes['agent-home'] = { name: c.homeVolume };
+  }
+  dev.volumes = volumes;
+  const envFiles = [];
+  for (const f of c.envFiles) {
+    const rel = relativize(f, root, devDir);
+    if (rel === null) unknown.push(`services.${DEV_SERVICE}.env_file: ${f} is outside the project; carry it over by hand`);
+    else envFiles.push(composePath(rel));
+  }
+  dev.env_file = [{ path: relativize(path.join(root, ENV_FILE), root, devDir), required: false }, ...envFiles];
+  if (Object.keys(c.environment).length) dev.environment = { ...c.environment };
+  if (c.ports.length) dev.ports = [...c.ports];
+  if (c.extraHosts.length) dev.extra_hosts = [...c.extraHosts];
+  dev.shm_size = c.shmSize ?? '1gb';
+  if (!c.dind) {
+    dev.cap_drop = ['ALL'];
+    dev.cap_add = [...STANDARD_CAPS];
+    dev.security_opt = ['no-new-privileges:true'];
+  }
+  if (Object.keys(c.networks).length) dev.networks = { default: null, ...c.networks };
+  if (Object.keys(c.dependsOn).length) dev.depends_on = structuredClone(c.dependsOn);
+  dev.command = 'sleep infinity';
+
+  const services = { [DEV_SERVICE]: dev };
+  for (const [svcName, svc] of Object.entries(c.services)) services[svcName] = rehomeService(svcName, svc, root, devDir, unknown);
+  const compose = { name: c.name, services, volumes: topVolumes };
+  if (Object.keys(c.topNetworks).length) compose.networks = structuredClone(c.topNetworks);
+
+  const config = {
+    name: c.name,
+    dockerComposeFile: 'compose.yml',
+    service: DEV_SERVICE,
+    runServices: Object.keys(services),
+    workspaceFolder: '/workspace',
+    features: base.features,
+    remoteUser: base.remoteUser,
+    init: true,
+    containerEnv: base.containerEnv,
+  };
+  const header = [
+    '# Services of the Dev Container (devcontainer.json names this file in "dockerComposeFile"), migrated',
+    '# from .adw/compose*.yml by `adw upgrade`. This file is yours to edit; `adw upgrade` only moves the',
+    '# base image digest in it. Per-machine values come from ../.adw/.env (env_file) or your shell (${VAR}).',
+  ].join('\n');
+  return [
+    { path: DEVCONTAINER_FILE, content: renderContainerTemplate('devcontainer.json', { CONFIG: JSON.stringify(config, null, 2) }) },
+    { path: DEVCONTAINER_COMPOSE, content: `${header}\n${toYaml(compose)}` },
+    ...(c.certs && !c.build ? [{ path: DEVCONTAINER_DOCKERFILE, content: renderContainerTemplate('Dockerfile') }] : []),
+  ];
+}
+
+/**
+ * The Dev Container files for a classified compose setup (`classify`), relative to the project
+ * root, in write order. `unknown` and `notes` hold only what the translation adds to the
+ * classification's own. `existingMasks` (mounts in any form) count as masked already, so a second
+ * run adds no mask twice. Deterministic: the same input gives the same files.
+ */
+export function translate(classified, {
+  root, features = loadFeaturesConfig(), harnesses = HARNESSES, backend, existingMasks = [],
+} = {}) {
+  const c = classified;
+  const unknown = [];
+  const notes = [];
+  const mounted = [...c.masks, ...c.volumes, ...existingMasks].map(mountTarget).filter(Boolean);
+  const newMasks = missingMasks(root, c.stack, mounted);
+  if (newMasks.length) {
+    const dirs = newMasks.map((t) => path.posix.relative('/workspace', t));
+    notes.push(`node_modules: ${dirs.join(', ')} had no volume of their own; the Dev Container masks them now, so host and container installs no longer overwrite each other`);
+  }
+  const ctx = { root, features, harnesses, backend, newMasks, unknown, notes };
+  const files = c.shape === 'compose' ? composeShape(c, ctx) : imageShape(c, ctx);
+  return { files, unknown, notes };
+}
+
+// ---- YAML for the known subset of .devcontainer/compose.yml ----------------------------------
+
+const YAML_WORD = /^(?:true|false|yes|no|on|off|y|n|null|~)$/i;
+const YAML_PLAIN = /^[A-Za-z_./][\w./@+ -]*$/;
+
+/** A scalar as YAML: plain when it reads back as the same string, else double-quoted (JSON is valid YAML). */
+function yamlScalar(v) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+  const s = String(v);
+  const plain = YAML_PLAIN.test(s) && !s.endsWith(' ') && !YAML_WORD.test(s) && !/^\.(?:\d|inf$|nan$)/i.test(s);
+  return plain ? s : JSON.stringify(s);
+}
+const yamlKey = (k) => (/^[A-Za-z_][\w.-]*$/.test(k) && !YAML_WORD.test(k) ? k : JSON.stringify(k));
+const isNested = (v) => v !== null && typeof v === 'object' && Object.keys(v).length > 0;
+const yamlInline = (v) => (Array.isArray(v) ? '[]' : v !== null && typeof v === 'object' ? '{}' : yamlScalar(v));
+
+function yamlLines(value, indent) {
+  const pad = ' '.repeat(indent);
+  const lines = [];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (!isNested(item)) { lines.push(`${pad}- ${yamlInline(item)}`); continue; }
+      const sub = yamlLines(item, indent + 2);
+      lines.push(`${pad}- ${sub[0].slice(indent + 2)}`, ...sub.slice(1));
+    }
+  } else {
+    for (const [k, v] of Object.entries(value)) {
+      if (isNested(v)) lines.push(`${pad}${yamlKey(k)}:`, ...yamlLines(v, indent + 2));
+      else lines.push(`${pad}${yamlKey(k)}: ${yamlInline(v)}`);
+    }
+  }
+  return lines;
+}
+
+/** `value` (maps, lists, strings, numbers, booleans, null) as a YAML block document. */
+export function toYaml(value) {
+  return `${yamlLines(value, 0).join('\n')}\n`;
+}
+
+// ---- .adw/.env and project docs ----------------------------------------------------------------
+
+const OBSOLETE_DOTENV = ['AGENT_IMAGE', 'AGENT_DIND', 'PROJECT_ROOT', 'HOST_UID', 'HOST_GID'];
+
+/**
+ * Comment out the `.adw/.env` keys the Dev Container no longer reads, with a note; every other
+ * byte (and CRLF line endings) stays. Returns the new text and the keys commented out.
+ */
+export function commentObsoleteEnv(text) {
+  const version = PACKAGE_SPEC.slice(PACKAGE_SPEC.lastIndexOf('@') + 1);
+  const keys = [];
+  const parts = text.split(/(\r?\n)/); // line, separator, line, …
+  for (let i = 0; i < parts.length; i += 2) {
+    const key = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(parts[i])?.[1];
+    if (!OBSOLETE_DOTENV.includes(key)) continue;
+    parts[i] = `# ${parts[i]}  # obsolete: the dev container is defined in .devcontainer/ (adw ${version})`;
+    if (!keys.includes(key)) keys.push(key);
+  }
+  return { text: parts.join(''), keys };
+}
+
+const COMPOSE_DOC = /compose\.ai-dev\.yml|\.adw\/compose|docker compose[^\n]*ai-dev-workflow/;
+
+function walkMarkdown(root, rel = '') {
+  const out = [];
+  for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === '.git') continue;
+    const child = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...walkMarkdown(root, child));
+    else if (e.isFile() && e.name.endsWith('.md')) out.push(child);
+  }
+  return out;
+}
+
+/**
+ * The project's Markdown files that describe the old compose setup, sorted: the files git tracks
+ * (or, outside a git checkout, every `*.md` but those in node_modules and .git). Never edits them.
+ */
+export function composeDocs(root) {
+  let files;
+  try {
+    files = execFileSync('git', ['-C', root, 'ls-files', '-z', '--', '*.md'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\0').filter(Boolean);
+  } catch {
+    files = walkMarkdown(root);
+  }
+  return files.filter((f) => {
+    try {
+      return COMPOSE_DOC.test(fs.readFileSync(path.join(root, f), 'utf8'));
+    } catch {
+      return false;
+    }
+  }).sort();
 }

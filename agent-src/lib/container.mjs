@@ -83,14 +83,16 @@ export function nodeModulesTargets(projectRoot) {
   return targets.sort();
 }
 
-// apps/web/node_modules -> adw-nm-${devcontainerId}-apps-web, the root one -> ...-root. The same rule as
-// volumeName in features/src/toolstack/lib/check-host-artifacts.mjs (container.test.mjs pins them together),
-// so a generated mask and the mask that advice prints look alike.
-function maskSource(target) {
+// /workspace/apps/web/node_modules -> apps-web, the root one -> root. The same rule as volumeName in
+// features/src/toolstack/lib/check-host-artifacts.mjs (container.test.mjs pins them together), so a
+// generated mask (adw-nm-${devcontainerId}-<slug>, or deps-<slug> in a compose file) and the mask that
+// advice prints look alike.
+export function maskSlug(target) {
   const parent = path.posix.dirname(path.posix.relative('/workspace', target));
   const slug = parent === '.' ? 'root' : parent.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `adw-nm-\${devcontainerId}-${slug || 'root'}`;
+  return slug || 'root';
 }
+const maskSource = (target) => `adw-nm-\${devcontainerId}-${maskSlug(target)}`;
 
 /** The devcontainer.json content of a setup as an object. `masks` are container paths to hold a named volume. */
 export function devcontainerConfig({
@@ -127,6 +129,17 @@ function fill(text, values) {
   return text
     .replace(/^@@([A-Z_]+)@@\n/gm, (m, key) => (key in values ? (values[key] ? `${values[key]}\n` : '') : m))
     .replace(/@@([A-Z_]+)@@/g, (m, key) => (key in values ? values[key] : m));
+}
+
+/**
+ * One container template (`devcontainer.json`, `Dockerfile`, …) with its `@@KEY@@` placeholders filled;
+ * throws when one is left.
+ */
+export function renderContainerTemplate(rel, values = {}) {
+  const content = fill(readTemplate(rel), values);
+  const left = content.match(/@@[A-Z_]+@@/);
+  if (left) throw new Error(`container template: unresolved placeholder ${left[0]} in ${rel}`);
+  return content;
 }
 
 /**

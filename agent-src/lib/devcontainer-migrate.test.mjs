@@ -4,7 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classify, envMap, parseSize, DEV_SERVICE } from './devcontainer-migrate.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  classify, envMap, parseSize, DEV_SERVICE, translate, toLocalEnv, relativize, commentObsoleteEnv, composeDocs,
+} from './devcontainer-migrate.mjs';
+import { parseJsonc } from './jsonc.mjs';
+import { makeTmpRoot } from '../test-helpers.mjs';
+import { DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE, DEVCONTAINER_DOCKERFILE } from './constants.mjs';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const SIDECARS_ROOT = path.join(FIXTURES, 'compose-sidecars');
@@ -333,3 +339,381 @@ test('classify: a sidecar bind whose source holds a host variable is unknown', (
   assert.equal(c.shape, 'compose');
   assert.match(c.unknown.join('\n'), /services\.db\.volumes: .*\$\{DB_DIR\}.* depends on a host variable/);
 });
+
+// ---- translate -------------------------------------------------------------------------------
+
+const features = {
+  registry: 'ghcr.io/marxxxx/ai-dev-workflow',
+  base: `ghcr.io/marxxxx/ai-dev-workflow/base@sha256:${'a'.repeat(64)}`,
+  devcontainerCli: '0.92.0',
+  features: Object.fromEntries(['toolstack', 'claude-code', 'codex', 'opencode', 'superpowers', 'serena', 'playwright', 'context7',
+    'github-cli', 'tea', 'azure-cli', 'docker-in-docker', 'node-stack', 'dotnet-stack'].map((id) => [id, '1.0.0'])),
+};
+const fileOf = (files, p) => files.find((f) => f.path === p);
+const dcOf = (files) => parseJsonc(fileOf(files, DEVCONTAINER_FILE).content, DEVCONTAINER_FILE);
+const ymlOf = (files) => fileOf(files, DEVCONTAINER_COMPOSE).content;
+
+/** Run `fn(root)` with a throwaway project root holding `entries` (relative paths → content). */
+function withRoot(entries, fn) {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    for (const [rel, content] of Object.entries(entries)) {
+      fs.mkdirSync(path.join(root, path.dirname(rel)), { recursive: true });
+      fs.writeFileSync(path.join(root, rel), content);
+    }
+    return fn(root);
+  } finally { cleanup(); }
+}
+const migrate = (config, root, env = {}, extra = {}) => {
+  const c = classify(config, { root, env });
+  return { c, ...translate(c, { root, features, backend: 'github', ...extra }) };
+};
+const sidecars = () => migrate(load('compose-sidecars.json', SIDECARS_ROOT), SIDECARS_ROOT);
+/** The sidecars fixture without its sidecars: an image-shape project with its own Dockerfile. */
+function ownBuild(root) {
+  const config = load('compose-sidecars.json', root);
+  delete config.services.db;
+  delete config.services['db-test'];
+  delete dev(config).depends_on.db;
+  delete dev(config).depends_on['db-test'];
+  return config;
+}
+
+test('translate image shape: TZ, certificates Dockerfile, dind Feature, legacy home mount', () => withRoot({}, (root) => {
+  const { files, unknown } = migrate(load('compose-dotnet-dind.json', root), root, { AGENT_DIND: '1', AGENT_CA_DIR: '/c' });
+  assert.deepEqual(unknown, []);
+  assert.deepEqual(files.map((f) => f.path), [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE]);
+  const dc = dcOf(files);
+  assert.equal(dc.containerEnv.TZ, 'Europe/Vienna');
+  assert.equal(dc.build.args.BASE_IMAGE, features.base);
+  assert.equal(dc.build.dockerfile, 'Dockerfile');
+  assert.equal(dc.image, undefined);
+  assert.ok(Object.keys(dc.features).some((k) => k.includes('/docker-in-docker:')));
+  assert.ok(Object.keys(dc.features).some((k) => k.includes('/dotnet-stack:')));
+  assert.ok(dc.mounts.includes('source=fixture-ai_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly'));
+  assert.deepEqual(dc.runArgs, ['--shm-size=1g']); // dind: no hardening
+  assert.equal(dc.mounts.length, 1); // a dotnet project without package.json gets no node_modules mask
+  assert.match(fileOf(files, DEVCONTAINER_DOCKERFILE).content, /^ARG BASE_IMAGE$/m);
+  assert.match(fileOf(files, DEVCONTAINER_FILE).content, /^\/\/ /); // the header comment of init's file
+}));
+
+test('translate compose shape keeps the compose name, sidecars, depends_on and the old mask volumes', () => {
+  const { files, unknown, notes } = sidecars();
+  assert.deepEqual(unknown, []);
+  assert.deepEqual(files.map((f) => f.path), [DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE]);
+  const yml = ymlOf(files);
+  assert.match(yml, /^name: fixture-ai$/m);
+  assert.match(yml, /deps-apps-web:\/workspace\/apps\/web\/node_modules/);
+  assert.match(yml, /path: \.\.\/\.adw\/\.env/);
+  assert.match(yml, /^ {6}- path: \.\.\/\.adw\/\.env\n {8}required: false$/m);
+  assert.match(yml, /^ {4}command: sleep infinity$/m);
+  assert.match(yml, /^ {6}context: \.\.$/m);
+  assert.match(yml, /^ {6}dockerfile: \.adw\/Dockerfile$/m);
+  assert.match(yml, new RegExp(`^ {8}BASE_IMAGE: "${features.base}"$`, 'm'));
+  assert.match(yml, /^ {8}PLAYWRIGHT_VERSION: "1\.50\.0"$/m);
+  assert.match(yml, /"agent-home:\/var\/lib\/adw\/legacy-home:ro"/);
+  assert.match(yml, /^ {2}agent-home:\n {4}name: fixture-ai_agent-home$/m);
+  assert.match(yml, /^ {2}deps-apps-web:\n {4}name: fixture-ai_deps-apps-web$/m);
+  assert.match(yml, /^ {2}db:\n/m);
+  assert.match(yml, /^ {2}db-test:\n/m);
+  assert.match(yml, /source: \.\.\/db-init$/m);
+  assert.match(yml, /^ {4}shm_size: "2gb"$/m);
+  assert.ok(!yml.includes(SIDECARS_ROOT)); // no absolute path
+  assert.doesNotMatch(yml, /cap_drop/); // dind: no hardening
+  const dc = dcOf(files);
+  assert.equal(dc.name, 'fixture-ai');
+  assert.equal(dc.dockerComposeFile, 'compose.yml');
+  assert.equal(dc.service, 'ai-dev-workflow');
+  assert.deepEqual(dc.runServices, ['ai-dev-workflow', 'db', 'db-test']);
+  assert.equal(dc.workspaceFolder, '/workspace');
+  assert.equal(dc.remoteUser, 'dev');
+  assert.equal(dc.containerEnv.CONTEXT7_API_KEY, '${localEnv:CONTEXT7_API_KEY}');
+  assert.ok(Object.keys(dc.features).some((k) => k.includes('/node-stack:')));
+  assert.equal(dc.runArgs, undefined);
+  assert.equal(dc.mounts, undefined);
+  assert.equal(dc.image, undefined);
+  assert.equal(dc.workspaceMount, undefined);
+  assert.deepEqual(notes, []);
+});
+
+test('translate compose shape: the written compose.yml reads back the same in docker compose', (t) => {
+  if (spawnSync('docker', ['compose', 'version'], { stdio: 'ignore' }).status !== 0) {
+    t.skip('docker compose is not available');
+    return;
+  }
+  withRoot({}, (root) => {
+    const { files } = sidecars();
+    fs.mkdirSync(path.join(root, '.devcontainer'));
+    const file = path.join(root, DEVCONTAINER_COMPOSE);
+    fs.writeFileSync(file, ymlOf(files));
+    const out = JSON.parse(execFileSync('docker', ['compose', '-f', file, 'config', '--no-interpolate', '--format', 'json'], { encoding: 'utf8' }));
+    const real = fs.realpathSync(root);
+    const d = out.services[DEV_SERVICE];
+    assert.equal(out.name, 'fixture-ai');
+    assert.deepEqual(Object.keys(out.services).sort(), ['ai-dev-workflow', 'db', 'db-test']);
+    assert.deepEqual(d.build.args, { BASE_IMAGE: features.base, PLAYWRIGHT_VERSION: '1.50.0' });
+    assert.equal(fs.realpathSync(d.build.context), real);
+    assert.equal(d.build.dockerfile, '.adw/Dockerfile');
+    assert.equal(d.command, 'sleep infinity');
+    assert.equal(d.shm_size, '2gb');
+    assert.deepEqual(d.extra_hosts, ['host.docker.internal:host-gateway']);
+    assert.deepEqual(d.ports, ['${WEB_PORT:-3000}:3000', '5173:5173', '127.0.0.1:9229:9229']);
+    assert.deepEqual(d.depends_on, {
+      db: { condition: 'service_healthy', required: true }, 'db-test': { condition: 'service_healthy', required: true },
+    });
+    const env = envMap(d.environment);
+    assert.equal(env.MAPS_API_KEY, '${MAPS_API_KEY:-}');
+    assert.equal(env.DATABASE_URL, 'postgres://app:app@db:5432/app');
+    assert.deepEqual(d.env_file.map((e) => [path.resolve(e.path), e.required]), [[path.join(root, '.adw', '.env'), false]]);
+    const ws = d.volumes.find((v) => v.target === '/workspace');
+    assert.equal(fs.realpathSync(ws.source), real);
+    const vol = (target) => d.volumes.find((v) => v.target === target);
+    assert.deepEqual([vol('/workspace/apps/web/node_modules').source, vol('/var/lib/adw/legacy-home').read_only], ['deps-apps-web', true]);
+    assert.equal(out.volumes['deps-apps-web'].name, 'fixture-ai_deps-apps-web');
+    assert.equal(out.volumes['agent-home'].name, 'fixture-ai_agent-home');
+    assert.equal(out.volumes['db-data'].name, 'fixture-ai_db-data');
+    assert.deepEqual(out.services.db.healthcheck.test, ['CMD-SHELL', 'pg_isready -U app -d app']);
+    assert.deepEqual(out.services['db-test'].tmpfs, ['/var/lib/postgresql/data']);
+    assert.equal(path.basename(out.services.db.volumes[1].source), 'db-init');
+    assert.equal(out.services.db.volumes[1].read_only, true);
+  });
+});
+
+test('translate: a bind outside the project root is unknown', () => withRoot({ 'data/a': '' }, (root) => {
+  const config = withoutDind();
+  dev(config).volumes.push(
+    { type: 'bind', source: '/srv/data', target: '/data', bind: { create_host_path: true } },
+    { type: 'bind', source: 'C:\\Users\\me\\data', target: '/win' },
+    { type: 'bind', source: `${root}2/x`, target: '/sibling' },
+    { type: 'bind', source: path.join(root, 'data'), target: '/in', read_only: true },
+  );
+  const { files, unknown } = migrate(config, root);
+  assert.equal(unknown.length, 3, unknown.join('\n'));
+  assert.match(unknown[0], /bind \/srv\/data is outside the project/);
+  assert.match(unknown[1], /bind C:\\Users\\me\\data is outside the project/);
+  assert.match(unknown[2], /is outside the project/);
+  const text = files.map((f) => f.content).join('\n');
+  assert.doesNotMatch(text, /\/srv\/data|Users|sibling/);
+  assert.ok(dcOf(files).mounts.includes('source=${localWorkspaceFolder}/data,target=/in,type=bind,readonly'));
+
+  // compose shape: a project service's bind outside the root
+  const compose = load('compose-sidecars.json', SIDECARS_ROOT);
+  compose.services.db.volumes.push({ type: 'bind', source: '/srv/pg', target: '/backup' });
+  const out = migrate(compose, SIDECARS_ROOT);
+  assert.equal(out.unknown.length, 1, out.unknown.join('\n'));
+  assert.match(out.unknown[0], /^services\.db\.volumes: bind \/srv\/pg is outside the project/);
+  assert.doesNotMatch(ymlOf(out.files), /\/srv\/pg/);
+}));
+
+test('translate: host-environment references become ${localEnv:…}', () => withRoot({}, (root) => {
+  const config = withEnv({
+    API_KEY: '${API_KEY}', SHORT: '$SHORT', EMPTY: '${EMPTY:-}', DEF: '${DEF:-dev}', UNSET: '${UNSET-x}',
+    PRICE: '$$5', URL: 'http://${HOST}:${PORT:-80}/', PLAIN: 'Europe/Vienna',
+  });
+  const env = { AGENT_DIND: '1', AGENT_CA_DIR: '/c', API_KEY: 'host-secret', HOST: 'host-name' };
+  const { files, unknown, notes } = migrate(config, root, env);
+  assert.deepEqual(unknown, []);
+  const ce = dcOf(files).containerEnv;
+  assert.deepEqual(
+    [ce.API_KEY, ce.SHORT, ce.EMPTY, ce.DEF, ce.UNSET, ce.PRICE, ce.URL, ce.PLAIN],
+    ['${localEnv:API_KEY}', '${localEnv:SHORT}', '${localEnv:EMPTY}', '${localEnv:DEF:dev}', '${localEnv:UNSET:x}',
+      '$5', 'http://${localEnv:HOST}:${localEnv:PORT:80}/', 'Europe/Vienna'],
+  );
+  assert.match(notes.join('\n'), /DEF.*empty/);
+  assert.match(notes.join('\n'), /PORT.*empty/);
+  assert.doesNotMatch(notes.join('\n'), /UNSET|EMPTY/);
+  const text = files.map((f) => f.content).join('\n');
+  assert.ok(!text.includes('host-secret') && !text.includes('host-name'));
+
+  // compose shape keeps every value verbatim; Compose interpolates it
+  const compose = load('compose-sidecars.json', SIDECARS_ROOT);
+  dev(compose).environment.push('API_KEY=${API_KEY}', 'GUARD=${GUARD:?set GUARD}');
+  const out = migrate(compose, SIDECARS_ROOT, { API_KEY: 'host-secret' });
+  assert.deepEqual(out.unknown, []);
+  assert.match(ymlOf(out.files), /^ {6}API_KEY: "\$\{API_KEY\}"$/m);
+  assert.match(ymlOf(out.files), /^ {6}GUARD: "\$\{GUARD:\?set GUARD\}"$/m);
+  assert.ok(!JSON.stringify(out.files).includes('host-secret'));
+}));
+
+test('toLocalEnv: ${VAR:?msg} has no localEnv form and is unknown in image shape', () => {
+  assert.deepEqual(toLocalEnv('plain'), { value: 'plain' });
+  assert.deepEqual(toLocalEnv('${A}'), { value: '${localEnv:A}' });
+  assert.deepEqual(toLocalEnv('$A_1-x'), { value: '${localEnv:A_1}-x' });
+  assert.deepEqual(toLocalEnv('a$$b$'), { value: 'a$b$' });
+  assert.equal(toLocalEnv('${A-x}').value, '${localEnv:A:x}');
+  assert.ok(toLocalEnv('${A:-x}').note);
+  for (const form of ['${VAR:?msg}', '${VAR?msg}', '${VAR:+x}', '${VAR+x}', '${VAR:-${OTHER}}', '${VAR:-a:b}', '${VAR', '${1BAD}']) {
+    const r = toLocalEnv(`pre ${form}`, 'environment KEY');
+    assert.equal(r.value, undefined, form);
+    assert.equal(r.unknown, `environment KEY uses ${form}, which devcontainer.json cannot express`, form);
+  }
+  withRoot({}, (root) => {
+    const { files, unknown } = migrate(withEnv({ GUARD: '${GUARD:?set GUARD}' }), root, ALL);
+    assert.deepEqual(unknown, ['services.ai-dev-workflow.environment: environment GUARD uses ${GUARD:?set GUARD}, which devcontainer.json cannot express']);
+    assert.equal(dcOf(files).containerEnv.GUARD, undefined);
+  });
+});
+
+test('relativize: inside the root relative to a directory, outside null', () => {
+  assert.equal(relativize('/p/a/b', '/p', '/p/.devcontainer'), '../a/b');
+  assert.equal(relativize('/p', '/p', '/p/.devcontainer'), '..');
+  assert.equal(relativize('/p/a', '/p', '/p'), 'a');
+  assert.equal(relativize('/p', '/p', '/p'), '.');
+  assert.equal(relativize('/p2/a', '/p', '/p'), null);
+  assert.equal(relativize('/srv', '/p', '/p'), null);
+  assert.equal(relativize('relative/x', '/p', '/p'), null);
+  assert.equal(relativize('C:\\work\\app\\data', 'C:\\work\\app', 'C:\\work\\app\\.devcontainer'), '../data');
+  assert.equal(relativize('c:\\Work\\App\\data', 'C:\\work\\app', 'C:\\work\\app'), 'data');
+  assert.equal(relativize('D:\\data', 'C:\\work\\app', 'C:\\work\\app'), null);
+  assert.equal(relativize('C:\\data', '/p', '/p'), null);
+});
+
+test('translate: masks and the legacy home use the full volume names from the config', () => withRoot({}, (root) => {
+  const config = withoutDind();
+  dev(config).volumes.push(
+    { type: 'volume', source: 'deps', target: '/workspace/node_modules', volume: {} },
+    { type: 'volume', source: 'cache', target: '/home/dev/.cache', volume: {} },
+    { type: 'volume', source: 'seed', target: '/seed', read_only: true, volume: {} },
+  );
+  Object.assign(config.volumes, {
+    deps: { name: 'shared-deps' }, cache: { name: 'fixture-ai_cache' }, seed: { name: 'seed-data', external: true },
+    'agent-home': { name: 'shared-home', external: true },
+  });
+  const { files, unknown } = migrate(config, root);
+  assert.deepEqual(unknown, []);
+  const { mounts } = dcOf(files);
+  assert.deepEqual(mounts, [
+    { source: 'shared-deps', target: '/workspace/node_modules', type: 'volume' },
+    { source: 'fixture-ai_cache', target: '/home/dev/.cache', type: 'volume' },
+    'source=seed-data,target=/seed,type=volume,readonly',
+    'source=shared-home,target=/var/lib/adw/legacy-home,type=volume,readonly',
+  ]);
+  // a volume option devcontainer.json cannot carry is reported in image shape
+  config.volumes.cache = { name: 'fixture-ai_cache', driver: 'local', driver_opts: { type: 'tmpfs' } };
+  assert.match(migrate(config, root).unknown.join('\n'), /^volumes\.cache: driver, driver_opts/);
+}));
+
+test('translate compose shape: no networks: default entries in compose.yml', () => {
+  const { files } = sidecars();
+  assert.doesNotMatch(ymlOf(files), /networks|default/);
+
+  // a service on another network as well keeps default (listing networks replaces the default one)
+  const config = withoutDind();
+  dev(config).networks = { default: null, corp: null };
+  config.networks.corp = { name: 'corp', external: true };
+  config.services.cache = { image: 'redis:7', networks: { default: null, corp: { aliases: ['c'] } } };
+  const out = migrate(config, SIDECARS_ROOT);
+  const yml = ymlOf(out.files);
+  assert.match(yml, /^ {4}networks:\n {6}default: null\n {6}corp: null$/m);
+  assert.match(yml, /^ {4}networks:\n {6}default: null\n {6}corp:\n {8}aliases:\n {10}- c$/m);
+  assert.match(yml, /^networks:\n {2}corp:\n {4}name: corp\n {4}external: true$/m);
+  // without dind the dev service gets the adw hardening
+  assert.match(yml, /^ {4}cap_drop:\n {6}- ALL$/m);
+  assert.match(yml, /^ {4}security_opt:\n {6}- "no-new-privileges:true"$/m);
+  assert.match(yml, /^ {4}image: "ghcr/m);
+});
+
+test('translate adds masks for node_modules directories that had none', () => withRoot({
+  'package.json': '{}', 'apps/web/package.json': '{}', 'apps/api/package.json': '{}', 'Apps/Odd Name/package.json': '{}',
+}, (root) => {
+  const config = withoutDind();
+  dev(config).volumes.push({ type: 'volume', source: 'deps-root', target: '/workspace/node_modules', volume: {} });
+  config.volumes['deps-root'] = { name: 'fixture-ai_deps-root' };
+  const existingMasks = [
+    'source=x,target=/workspace/apps/api/node_modules,type=volume',
+  ];
+  const { files, notes } = migrate(config, root, {}, { existingMasks });
+  const { mounts } = dcOf(files);
+  assert.deepEqual(mounts.filter((m) => typeof m === 'object'), [
+    { source: 'adw-nm-${devcontainerId}-apps-odd-name', target: '/workspace/Apps/Odd Name/node_modules', type: 'volume' },
+    { source: 'adw-nm-${devcontainerId}-apps-web', target: '/workspace/apps/web/node_modules', type: 'volume' },
+    { source: 'fixture-ai_deps-root', target: '/workspace/node_modules', type: 'volume' },
+  ]);
+  assert.match(notes.join('\n'), /apps\/web\/node_modules/);
+  // object-form existing masks count too
+  const again = migrate(config, root, {}, { existingMasks: [{ source: 'y', target: '/workspace/apps/web/node_modules', type: 'volume' }, ...existingMasks] });
+  assert.equal(dcOf(again.files).mounts.filter((m) => typeof m === 'object').length, 2);
+
+  // compose shape: deps-<slug> volumes
+  config.services.cache = { image: 'redis:7', networks: { default: null } };
+  const yml = ymlOf(migrate(config, root).files);
+  assert.match(yml, /- "deps-apps-web:\/workspace\/apps\/web\/node_modules"/);
+  assert.match(yml, /- "deps-apps-api:\/workspace\/apps\/api\/node_modules"/);
+  assert.match(yml, /- "deps-root:\/workspace\/node_modules"/);
+  assert.match(yml, /^ {2}deps-apps-web: \{\}$/m);
+  assert.equal(yml.match(/deps-root:\/workspace/g).length, 1);
+}));
+
+test('translate image shape: ports, extra hosts, shm_size, env_file and the project Dockerfile', () => {
+  const root = SIDECARS_ROOT;
+  const config = ownBuild(root);
+  dev(config).env_file = [{ path: `${root}/.env.dev`, required: true }];
+  const { files, unknown, notes } = migrate(config, root);
+  assert.equal(unknown.length, 1, unknown.join('\n'));
+  assert.match(unknown[0], /^services\.ai-dev-workflow\.env_file: \.env\.dev /);
+  assert.deepEqual(files.map((f) => f.path), [DEVCONTAINER_FILE]);
+  const dc = dcOf(files);
+  assert.deepEqual(dc.forwardPorts, [3000, 5173, 9229]);
+  assert.deepEqual(dc.runArgs, ['--shm-size=2gb', '--add-host=host.docker.internal:host-gateway']);
+  assert.deepEqual(dc.build, {
+    dockerfile: '../.adw/Dockerfile', context: '..', args: { BASE_IMAGE: features.base, PLAYWRIGHT_VERSION: '1.50.0' },
+  });
+  assert.equal(dc.image, undefined);
+  assert.match(notes.join('\n'), /forwardPorts/);
+});
+
+test('translate: certificates with a project Dockerfile leave it untouched and say which lines to add', () => {
+  const root = SIDECARS_ROOT;
+  const { files, notes } = migrate(ownBuild(root), root, { AGENT_CA_DIR: '/c' });
+  assert.deepEqual(files.map((f) => f.path), [DEVCONTAINER_FILE]);
+  const dc = dcOf(files);
+  assert.equal(dc.build.dockerfile, '../.adw/Dockerfile');
+  assert.equal(dc.build.args.HTTP_PROXY, '${localEnv:HTTP_PROXY}');
+  const text = notes.join('\n');
+  assert.match(text, /\.adw\/Dockerfile/);
+  assert.match(text, /COPY \.devcontainer\/certs\/ \/usr\/local\/share\/ca-certificates\/adw\//);
+  assert.match(text, /RUN update-ca-certificates/);
+});
+
+test('translate is deterministic', () => {
+  assert.deepEqual(sidecars(), sidecars());
+  withRoot({}, (root) => {
+    const a = migrate(load('compose-dotnet-dind.json', root), root, ALL);
+    assert.deepEqual(a, migrate(load('compose-dotnet-dind.json', root), root, ALL));
+  });
+});
+
+test('commentObsoleteEnv comments exactly the obsolete keys and keeps CRLF', () => {
+  const input = [
+    'AGENT_IMAGE=marxx/ai-dev-workflow:node', 'AGENT_IMAGE_X=keep', 'export HOST_UID=1000', '# HOST_GID=1000',
+    'AGENT_DIND=1', 'CONTEXT7_API_KEY=k', 'PROJECT_ROOT=/p', ' HOST_GID = 1000', '',
+  ].join('\r\n');
+  const { text, keys } = commentObsoleteEnv(input);
+  assert.deepEqual(keys, ['AGENT_IMAGE', 'HOST_UID', 'AGENT_DIND', 'PROJECT_ROOT', 'HOST_GID']);
+  const lines = text.split('\r\n');
+  assert.equal(lines.length, 9);
+  assert.match(lines[0], /^# AGENT_IMAGE=marxx\/ai-dev-workflow:node {2}# obsolete: the dev container is defined in \.devcontainer\/ \(adw \d+\.\d+\.\d+[^)]*\)$/);
+  assert.equal(lines[1], 'AGENT_IMAGE_X=keep');
+  assert.match(lines[2], /^# export HOST_UID=1000 {2}# obsolete/);
+  assert.equal(lines[3], '# HOST_GID=1000');
+  assert.equal(lines[5], 'CONTEXT7_API_KEY=k');
+  assert.match(lines[7], /^#  HOST_GID = 1000 {2}# obsolete/);
+  assert.ok(!text.replace(/\r\n/g, '').includes('\n'));
+  assert.deepEqual(commentObsoleteEnv(text), { text, keys: [] });
+  assert.equal(commentObsoleteEnv('A=1\nHOST_UID=2\n').text.split('\n')[1].startsWith('# HOST_UID=2'), true);
+});
+
+test('composeDocs lists docs naming the compose setup', () => withRoot({
+  'README.md': 'Run docker compose -f .adw/compose.yml up\n',
+  'docs/dev.md': 'Use `docker compose run ai-dev-workflow bash`.\n',
+  'docs/old.md': 'See compose.ai-dev.yml.\n',
+  'docs/other.md': 'docker compose up\nai-dev-workflow is separate\n',
+  'node_modules/pkg/README.md': 'compose.ai-dev.yml\n',
+  'notes.txt': 'compose.ai-dev.yml\n',
+}, (root) => {
+  assert.deepEqual(composeDocs(root), ['README.md', 'docs/dev.md', 'docs/old.md']);
+  if (spawnSync('git', ['--version'], { stdio: 'ignore' }).status !== 0) return;
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', 'README.md', 'docs/old.md'], { cwd: root });
+  assert.deepEqual(composeDocs(root), ['README.md', 'docs/old.md']); // tracked files only
+}));
