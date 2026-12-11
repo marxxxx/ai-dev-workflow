@@ -50,6 +50,16 @@ test('main rejects an unknown command instead of building everything', () => {
   assert.deepEqual(calls, []);
 });
 
+test('main rejects --cache-from outside the base command instead of ignoring it', () => {
+  const calls = [];
+  const spawn = (...call) => { calls.push(call); return { status: 0 }; };
+  for (const args of [['--cache-from', 'ghcr.io/o/r/base'], ['published', '--cache-from', 'ghcr.io/o/r/base'],
+    ['push-base', '--repository', 'ghcr.io/o/r/base', '--cache-from', 'ghcr.io/o/r/base']]) {
+    assert.throws(() => main(args, { findDrift: () => [], spawn }), /--cache-from/, args.join(' '));
+  }
+  assert.deepEqual(calls, []);
+});
+
 test('main published builds the published composition from features.json, and nothing else', () => {
   const base = `ghcr.io/x/base@sha256:${'c'.repeat(64)}`;
   const featuresConfig = { registry: 'ghcr.io/x', base, features: Object.fromEntries(PUBLISHED_COMPOSITION.map(id => [id, '1.2.3'])) };

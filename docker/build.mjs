@@ -250,6 +250,7 @@ function buildPublished({ spawn, featuresConfig }) {
 export function main(args, { findDrift: drifted = findDrift, spawn = spawnSync, featuresConfig } = {}) {
   const tag = option(args, '--tag') ?? defaultTag();
   const cmd = command(args);
+  if (cmd !== 'base' && args.includes('--cache-from')) throw new Error('--cache-from applies only to the base command');
   if (cmd === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
   if (cmd === 'published') return buildPublished({ spawn, featuresConfig: featuresConfig ?? loadFeaturesConfig() });
   if (cmd === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
