@@ -96,8 +96,12 @@ jobs:
         run: node docker/tools/inventory.mjs check
       - name: Select image tag
         run: echo "IMAGE_TAG=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
+      # The docker driver: `devcontainer build` builds FROM the base image that build.mjs just loaded into the
+      # local image store, which a docker-container builder cannot see (it would pull it from Docker Hub).
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
       - name: Build the test images from the Features
         run: node docker/build.mjs --tag "$IMAGE_TAG" ${{ inputs.no_cache && '--no-cache' || '' }}
       - name: Verify offline tools and isolated runtime
