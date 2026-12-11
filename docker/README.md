@@ -27,8 +27,14 @@ test covers its runtime. `--no-cache` rebuilds only the base; the Feature layers
 on it. `published` builds the widest composition from the base digest and Feature versions pinned in
 `agent-src/config/features.json`, which is what a consumer gets from GHCR.
 
+`devcontainer build` builds FROM the base image the script just loaded, which exists only in the
+local image store. That needs the buildx `docker` driver (Docker's default builder); on a
+`docker-container` builder the build tries to pull `ai-dev-workflow-base` from Docker Hub and fails.
+Switch with `docker buildx use default`.
+
 The test images are what `verify-runtime.sh`, the scan and the Harbor E2E tasks run; nothing is
-pushed from them. Project dependency installation remains the consuming project's responsibility.
+pushed from them. They lack the entrypoint of the Compose runtime below, so `AGENT_IMAGE` must not
+point at them. Project dependency installation remains the consuming project's responsibility.
 
 ### Published artifacts (GHCR)
 
@@ -190,34 +196,24 @@ project, and with it the `agent-home` volume, stable.
 
 ## Working on this repo in a container
 
-This repository is the **generator**, not a consuming project — it has no `.adw/project.json`
-and no generated `.claude/.codex/.opencode` definitions. To work on it inside the agent image,
-use the repo-root `compose.ai-dev.yml`, which sets `AGENT_TOOLSTACK_ONLY=1`. That mode wires
+This repository is the **generator**, not a consuming project. To work on it inside the agent
+image, use its own `./adw.sh` / `.\adw.ps1` with `.adw/compose.yml`, which sets `AGENT_TOOLSTACK_ONLY=1`. That mode wires
 **only the tool stack** — the Claude Code / Codex / OpenCode harnesses, the managed Serena,
 Playwright and Context7 MCP servers, Superpowers, and the GitHub CLI — and skips all
 project-specific state (no `.adw/project.json` read, no `ado` server, no generated `agent-dev`
 skill).
 
-The default image is the published base `marxx/ai-dev-workflow:latest`; no local build is
-needed. Override `AGENT_IMAGE` to use a locally built or pinned tag.
+The image is the published `marxx/ai-dev-workflow:latest`; no local build is needed. Override
+`AGENT_IMAGE` in `.adw/.env` to pin a published tag.
 
-POSIX, from the repository root:
+From the repository root (PowerShell: `.\adw.ps1` with the same arguments):
 
 ```bash
-export PROJECT_ROOT="$(pwd)" HOST_UID="$(id -u)" HOST_GID="$(id -g)"
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow gh auth login   # one-time
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow claude --dangerously-skip-permissions
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow codex --yolo
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow opencode
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow bash
-```
-
-PowerShell:
-
-```powershell
-$env:PROJECT_ROOT = (Get-Location).Path
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow gh auth login   # one-time
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow claude --dangerously-skip-permissions
+./adw.sh gh auth login   # one-time
+./adw.sh claude --dangerously-skip-permissions
+./adw.sh codex --yolo
+./adw.sh opencode
+./adw.sh                 # bash
 ```
 
 The `agent-home` volume persists `/home/dev`, so the one-time `gh auth login` and each agent's
@@ -303,7 +299,6 @@ receives inline runtime overrides in OpenCode 2's native shape (`mcp.servers`, `
 portable and unchanged. Custom servers such as `dxdocs` remain available.
 
 ```text
-./adw.sh verify-agent-config.sh
 ./adw.sh codex mcp list
 ./adw.sh opencode debug config
 ```
@@ -362,7 +357,7 @@ docker compose --project-directory . -f .adw/compose.yml -f .adw/compose.certs.y
 ```
 
 The overlay ([`agent-src/container/compose.certs.yml`](../agent-src/container/compose.certs.yml))
-applies unchanged to the repo-root self-dev `compose.ai-dev.yml`. With `AGENT_DIND=1` the launchers
+applies unchanged to this repository's self-dev `.adw/compose.yml`. With `AGENT_DIND=1` the launchers
 also add the Docker daemon's [certs companion](#docker-inside-the-container-opt-in).
 
 On every start the entrypoint, still as root, splits each certificate into its own file
@@ -507,7 +502,7 @@ docker compose -p <name>-ai down   # stops the daemon (the name: in .adw/compose
 it with `down`. Its images, build cache and nested volumes persist per Compose project in the
 `<name>-ai_docker-data` volume; `docker volume rm` deletes them (`down --volumes` would also
 delete `agent-home`). The overlay works with Docker Desktop on Windows and with Docker Engine on
-Linux, and also applies to the repo-root self-dev `compose.ai-dev.yml`.
+Linux, and also applies to this repository's self-dev `.adw/compose.yml`.
 
 Projects set up with an earlier `init` get the two dind files by running `init` again
 (keep `.adw/project.json`, accept the container step). Existing files are left untouched, so the

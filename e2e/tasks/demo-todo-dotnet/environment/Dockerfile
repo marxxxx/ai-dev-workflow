@@ -11,9 +11,9 @@ COPY --chown=1000:1000 seed/repo /workspace
 # ArtifactsPath is keyed by project name only, so parallel builds of two checkouts would collide.
 ENV ArtifactsPath=
 # Warm NuGet cache: restore the seed as the agent user, so the agent's builds, its own tests and the
-# verifier need no package download. Packages land in NUGET_PACKAGES (/home/dev/.nuget/packages). The
-# restore runs in a throwaway copy, so /workspace ships without obj/ (adw-configure warns about
-# in-tree build output it finds at start).
+# verifier need no package download. Packages land in NUGET_PACKAGES, which the dotnet-stack Feature
+# sets to /var/cache/adw/dotnet/nuget/packages. The restore runs in a throwaway copy, so /workspace
+# ships without obj/ (adw-configure warns about in-tree build output it finds at start).
 USER 1000:1000
 RUN d="$(mktemp -d)" && cp -r /workspace/. "$d" && cd "$d" && HOME=/home/dev dotnet restore DemoTodo.slnx \
     && cd / && rm -rf "$d"
