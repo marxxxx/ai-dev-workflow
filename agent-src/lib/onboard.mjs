@@ -8,6 +8,7 @@ import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, argValue } from './constants
 import { detectRepoSlug } from './identity.mjs';
 import { readJson, buildProjectConfig } from './config.mjs';
 import { STACKS, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
+import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
 
@@ -247,7 +248,7 @@ export function setUpContainer(projectRoot, { stack, env }, config) {
       'set it to the absolute directory holding the company root certificates (*.crt, *.pem, *.cer,\n' +
       '*.cert), e.g. AGENT_CA_DIR=/etc/company-certs. See .adw/README.md, section 4.');
   } else if (env.AGENT_CA_DIR && !kept.includes('AGENT_CA_DIR') &&
-             !(path.isAbsolute(env.AGENT_CA_DIR) && fs.statSync(env.AGENT_CA_DIR, { throwIfNoEntry: false })?.isDirectory())) {
+             !isUsableCaDir(env.AGENT_CA_DIR)) {
     console.log(`\nWarning: AGENT_CA_DIR=${env.AGENT_CA_DIR} is not an existing absolute directory; the container will not start until it is. Fix it in .adw/.env.`);
   }
   console.log(`\n${nextSteps({ backend, version: packageVersion() })}`);

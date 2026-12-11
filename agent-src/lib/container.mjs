@@ -11,7 +11,7 @@ import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
   CERTS_DIR,
 } from './constants.mjs';
-import { syncCerts } from '../container/launch.mjs';
+import { syncCerts, isUsableCaDir } from '../container/launch.mjs';
 
 const TEMPLATE_DIR = path.join(SRC_DIR, 'container');
 const FEATURES_CONFIG = path.join(SRC_DIR, 'config', 'features.json');
@@ -232,9 +232,8 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
   if (opts.certs) {
     const dest = path.join(projectRoot, CERTS_DIR);
     fs.mkdirSync(dest, { recursive: true });
-    if (env.AGENT_CA_DIR) {
-      try { synced = syncCerts(env.AGENT_CA_DIR, dest); } catch { /* not a usable directory: init prints the warning */ }
-    }
+    // An unusable directory is skipped (init warns); any other failure (permissions, copy) propagates.
+    if (isUsableCaDir(env.AGENT_CA_DIR)) synced = syncCerts(env.AGENT_CA_DIR, dest);
     const keep = path.join(dest, '.gitkeep');
     if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
   }

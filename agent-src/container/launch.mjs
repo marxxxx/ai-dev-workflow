@@ -5,6 +5,10 @@ import path from 'node:path';
 
 const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
 
+/** Whether `dir` is an existing absolute directory (what AGENT_CA_DIR must be). */
+export const isUsableCaDir = (dir) =>
+  Boolean(dir) && path.isAbsolute(dir) && Boolean(fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
+
 /**
  * Mirror the certificate files (*.crt, *.pem, *.cer, *.cert, any case, top level) of `caDir` into
  * `destDir`: copy what is new or changed, remove what is gone from `caDir`. Other files in `destDir`
@@ -12,7 +16,7 @@ const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
  * absolute directory.
  */
 export function syncCerts(caDir, destDir) {
-  if (!caDir || !path.isAbsolute(caDir) || !fs.statSync(caDir, { throwIfNoEntry: false })?.isDirectory()) {
+  if (!isUsableCaDir(caDir)) {
     throw new Error(`AGENT_CA_DIR=${caDir} is not an existing absolute directory`);
   }
   fs.mkdirSync(destDir, { recursive: true });
