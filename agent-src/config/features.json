@@ -1,7 +1,7 @@
 {
   "$comment": "Derived from docker/tools/inventory.json and features/versions.json: edit those, then run node docker/tools/inventory.mjs sync.",
   "registry": "ghcr.io/marxxxx/ai-dev-workflow",
-  "base": null,
+  "base": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:deba12d89eaaa250904ac6756aa3365dee05cd5c566ead11a21f737296699bcd",
   "devcontainerCli": "0.92.0",
   "features": {
     "azure-cli": "1.0.0",
@@ -17,6 +17,6 @@
     "serena": "1.0.0",
     "superpowers": "1.0.0",
     "tea": "1.0.0",
-    "toolstack": "1.0.0"
+    "toolstack": "1.0.3"
   }
 }

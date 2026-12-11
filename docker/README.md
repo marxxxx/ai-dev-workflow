@@ -8,106 +8,81 @@ the image neither installs nor invokes it.
 
 ## Build images
 
-From the ai-dev-workflow checkout (PowerShell and POSIX use the same commands):
+From the ai-dev-workflow checkout (PowerShell and POSIX use the same commands; needs Docker and
+`npm ci --prefix docker/tools/build --ignore-scripts` once, which installs `@devcontainers/cli`):
 
 ```text
 node docker/build.mjs                              # tags <image>:<YYYY.MM.DD> and <image>:latest
 node docker/build.mjs --tag 2026.09.11.2 --no-cache
-node docker/build.mjs --cache-from marxx/ai-dev-workflow   # reuse a published build
+node docker/build.mjs published                    # ai-dev-workflow-published:latest, from the published GHCR refs
 ```
 
-The script first checks every pin against `tools/inventory.json`, then builds the base
-and the Node and .NET variants from the one `docker/Dockerfile`. Each image carries OCI
-version/revision labels (`docker inspect`). A single variant builds with plain Docker and
-produces `latest` only:
+The script first checks every pin against `tools/inventory.json`. It builds the base image
+`ai-dev-workflow-base:<tag>` from `docker/base/Dockerfile`, then the three test images
+`ai-dev-workflow`, `ai-dev-workflow-node` and `ai-dev-workflow-dotnet` on top of it with
+`devcontainer build`, installing the Features from `features/src/` (the toolstack, the harness CLIs,
+the MCP servers and the stack tools), and `ai-dev-workflow-dind` (the generic set plus
+`docker-in-docker`), which is only scanned: it needs a privileged container, and the Feature's own
+test covers its runtime. `--no-cache` rebuilds only the base; the Feature layers rebuild
+on it. `published` builds the widest composition from the base digest and Feature versions pinned in
+`agent-src/config/features.json`, which is what a consumer gets from GHCR.
 
-```text
-docker build -f docker/Dockerfile --build-arg STACK=node -t ai-dev-workflow-node docker
-```
+`devcontainer build` builds FROM the base image the script just loaded, which exists only in the
+local image store. That needs the buildx `docker` driver (Docker's default builder); on a
+`docker-container` builder the build tries to pull `ai-dev-workflow-base` from Docker Hub and fails.
+Switch with `docker buildx use default`.
 
-`STACK` is `generic` (the base), `node` or `dotnet`. `--cache-from <repository>` reuses the
-layers of the published images; it needs a `docker-container` buildx builder
-(`docker buildx create --use`).
+The test images are what `verify-runtime.sh`, the scan and the Harbor E2E tasks run; nothing is
+pushed from them. They lack the entrypoint of the Compose runtime below, so `AGENT_IMAGE` must not
+point at them. Project dependency installation remains the consuming project's responsibility.
 
-The layers run from stable to volatile: the base and the stack tools at the bottom, the
-three harness CLIs and the runtime scripts on top. A harness update therefore downloads only
-those top layers.
+### Published artifacts (GHCR)
 
-The build context is the standalone `docker/` directory. The base includes all
-three agents, local Serena, Playwright MCP and its matching Chromium, Context7,
-Azure DevOps MCP v2, Azure CLI with its `azure-devops` extension, the Gitea CLI
-`tea`, the Docker CLI with `buildx` and `compose` (no daemon), Superpowers and ccusage. The Node variant adds native compilation tools, a headless Java runtime (for
-Java-based tooling such as `openapi-generator-cli`), package managers and TypeScript semantic tooling; the .NET variant adds an exact SDK version, the matching `dotnet-ef` tool, Serena's C#
-language server, and trusts the ASP.NET Core HTTPS development certificate for `localhost`. Project dependency
-installation remains the consuming project's responsibility.
-
-### Published images (Docker Hub)
-
-CI builds all images for every pull request and push to `main`. On `main` (push or
-manual *Run workflow*) it pushes them, after `verify-runtime.sh` and the
-[vulnerability scan](#vulnerability-scanning-and-image-verification) pass, into one
-repository, `marxx/ai-dev-workflow` by default:
-
-| Image | Versioned tag | Moving tag |
-|---|---|---|
-| base | `2026.09.11` | `latest` |
-| Node | `node-2026.09.11` | `node-latest` |
-| .NET | `dotnet-2026.09.11` | `dotnet-latest` |
-
-The version is the UTC build date. A dated tag exists only for a build whose content changed;
-a build identical to the current `latest` is not pushed. CI's *Run workflow* has the input
-*Rebuild the images without cache* to force a fresh build.
-Configure under *Settings → Secrets and variables → Actions*:
-
-- secret `DOCKERHUB_TOKEN`: Docker Hub personal access token with *Read & Write* scope
-- optional variables `DOCKERHUB_USERNAME` (default `marxx`) and `DOCKERHUB_REPOSITORY`
-  (default `marxx/ai-dev-workflow`)
-
-To publish a local build instead: `docker login`, then
-`node docker/build.mjs push --tag 2026.09.11 --repository marxx/ai-dev-workflow`.
-Consuming projects can use `AGENT_IMAGE=marxx/ai-dev-workflow:node-latest` without a
-local build, or pin `marxx/ai-dev-workflow:node-2026.09.11`.
+`.github/workflows/features.yml` publishes the base image and the Features, see
+[Publishing](#publishing). The `container` job of `ci.yml` only builds, verifies and scans the test
+images for every pull request and push to `main`; it does not log in to a registry. Docker Hub is no
+longer published to.
 
 ### Vulnerability scanning and image verification
 
-The images run on developers' machines, so nothing is published without a scan. Maintainers: duties,
-handling findings and incidents are in [the supply-chain runbook](../docs/supply-chain-security.md).
+The base image and the Features run on developers' machines, so nothing is published without a scan.
+Maintainers: duties, handling findings and incidents are in [the supply-chain runbook](../docs/supply-chain-security.md).
 
-- **Gate.** After `verify-runtime.sh`, CI scans all three images with Trivy (`docker/scan.mjs`).
-  It fails on CRITICAL and HIGH vulnerabilities that already have a fixed version, in Debian
-  packages, npm, Python, Go binaries and .NET alike. On `main` the scan runs again before the push,
-  so a vulnerable build never reaches Docker Hub. Results, unfixed ones included, show up under
-  *Security → Code scanning*. Run the same gate locally after a build:
-  `node docker/scan.mjs` (or `--repository marxx/ai-dev-workflow` for the published images).
+- **Gate.** After `verify-runtime.sh`, CI scans the base, the three test images and the dind scan image with Trivy
+  (`docker/scan.mjs`). It fails on CRITICAL and HIGH vulnerabilities that already have a fixed version,
+  in Debian packages, npm, Python, Go binaries and .NET alike. `features.yml` scans the base image and
+  `features/src` again before it publishes. Results, unfixed ones included, show up under
+  *Security → Code scanning*. Run the same gate locally after a build: `node docker/scan.mjs`
+  (`--published` scans the pinned base digest and `ai-dev-workflow-published:latest`; `--image <ref>`
+  one image).
 - **Accepting a finding.** If a finding can't be fixed yet and doesn't affect the images, add it to
   `docker/.trivyignore.yaml` with a `statement` and an `expired_at` at most 90 days ahead. Once it
   expires, the gate fails again.
-- **Nightly rescan.** `.github/workflows/image-scan.yml` rescans the published `*latest` images
-  every night and checks `inventory.mjs outdated` for new npm/Node advisories. When either finds
-  something, it opens one pull request with a core refresh (`update --core`). The rebuild also
-  applies pending Debian security updates, and the PR goes through the same gate. If the refresh
-  changes nothing, it opens or updates the issue *Unresolved image vulnerabilities* instead. It needs
-  a GitHub App installed on the repository with *contents*, *pull requests* and *issues* write access:
-  variable `SECURITY_APP_CLIENT_ID`, secret `SECURITY_APP_PRIVATE_KEY`.
+- **Nightly rescan.** `.github/workflows/image-scan.yml` builds the published composition
+  (`build.mjs published`) and scans it every night, and checks `inventory.mjs outdated` for new
+  npm/Node advisories. When either finds something, it opens one pull request with a core refresh
+  (`update --core`). The rebuild also applies pending Debian security updates, and the PR goes through
+  the same gate. If the refresh changes nothing, it opens or updates the issue *Unresolved image
+  vulnerabilities* instead. It needs a GitHub App installed on the repository with *contents*,
+  *pull requests* and *issues* write access: variable `SECURITY_APP_CLIENT_ID`, secret
+  `SECURITY_APP_PRIVATE_KEY`.
 - **Pinned pipeline.** Every action in `.github/workflows` is pinned to a commit SHA (enforced by
   the zizmor *Workflow lint* job). Dependabot proposes new pins after a 7-day cooldown, for Actions
   only. Everything else stays with `tools/inventory.json`.
 
-Every pushed image gets a signed SLSA build provenance and a CycloneDX SBOM attestation, made with
-GitHub artifact attestations (Sigstore). To verify an image before you use it:
+Every Feature gets a signed SLSA build provenance attestation, the base image also a CycloneDX SBOM
+attestation, made with GitHub artifact attestations (Sigstore) by `features.yml`. To verify one before you use it:
 
 ```text
-gh attestation verify oci://docker.io/marxx/ai-dev-workflow:node-latest -R marxxxx/ai-dev-workflow
+gh attestation verify oci://ghcr.io/marxxxx/ai-dev-workflow/base:<tag> -R marxxxx/ai-dev-workflow
 ```
 
-The check passes only for an image this repository's CI built from a commit. To stay on an image
-you verified, pin its dated tag with `AGENT_IMAGE`.
+The check passes only for an artifact this repository's CI built from a commit.
 
 ## Features and base image
 
 The tools are also packaged as Dev Container Features, built from this repository and published to
-GHCR next to a base image. Consuming projects and the existing images are unaffected; the Dockerfile
-and compose files described elsewhere on this page stay as they are.
+GHCR next to a base image. The consuming-project container described below still uses the Docker Hub images.
 
 - `features/src/<id>/` holds the 14 Features (`toolstack`, `node-stack`, `dotnet-stack`,
   `claude-code`, `codex`, `opencode`, `superpowers`, `serena`, `playwright`, `context7`,
@@ -221,34 +196,24 @@ project, and with it the `agent-home` volume, stable.
 
 ## Working on this repo in a container
 
-This repository is the **generator**, not a consuming project — it has no `.adw/project.json`
-and no generated `.claude/.codex/.opencode` definitions. To work on it inside the agent image,
-use the repo-root `compose.ai-dev.yml`, which sets `AGENT_TOOLSTACK_ONLY=1`. That mode wires
+This repository is the **generator**, not a consuming project. To work on it inside the agent
+image, use its own `./adw.sh` / `.\adw.ps1` with `.adw/compose.yml`, which sets `AGENT_TOOLSTACK_ONLY=1`. That mode wires
 **only the tool stack** — the Claude Code / Codex / OpenCode harnesses, the managed Serena,
 Playwright and Context7 MCP servers, Superpowers, and the GitHub CLI — and skips all
 project-specific state (no `.adw/project.json` read, no `ado` server, no generated `agent-dev`
 skill).
 
-The default image is the published base `marxx/ai-dev-workflow:latest`; no local build is
-needed. Override `AGENT_IMAGE` to use a locally built or pinned tag.
+The image is the published `marxx/ai-dev-workflow:latest`; no local build is needed. Override
+`AGENT_IMAGE` in `.adw/.env` to pin a published tag.
 
-POSIX, from the repository root:
+From the repository root (PowerShell: `.\adw.ps1` with the same arguments):
 
 ```bash
-export PROJECT_ROOT="$(pwd)" HOST_UID="$(id -u)" HOST_GID="$(id -g)"
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow gh auth login   # one-time
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow claude --dangerously-skip-permissions
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow codex --yolo
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow opencode
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow bash
-```
-
-PowerShell:
-
-```powershell
-$env:PROJECT_ROOT = (Get-Location).Path
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow gh auth login   # one-time
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow claude --dangerously-skip-permissions
+./adw.sh gh auth login   # one-time
+./adw.sh claude --dangerously-skip-permissions
+./adw.sh codex --yolo
+./adw.sh opencode
+./adw.sh                 # bash
 ```
 
 The `agent-home` volume persists `/home/dev`, so the one-time `gh auth login` and each agent's
@@ -334,7 +299,6 @@ receives inline runtime overrides in OpenCode 2's native shape (`mcp.servers`, `
 portable and unchanged. Custom servers such as `dxdocs` remain available.
 
 ```text
-./adw.sh verify-agent-config.sh
 ./adw.sh codex mcp list
 ./adw.sh opencode debug config
 ```
@@ -393,7 +357,7 @@ docker compose --project-directory . -f .adw/compose.yml -f .adw/compose.certs.y
 ```
 
 The overlay ([`agent-src/container/compose.certs.yml`](../agent-src/container/compose.certs.yml))
-applies unchanged to the repo-root self-dev `compose.ai-dev.yml`. With `AGENT_DIND=1` the launchers
+applies unchanged to this repository's self-dev `.adw/compose.yml`. With `AGENT_DIND=1` the launchers
 also add the Docker daemon's [certs companion](#docker-inside-the-container-opt-in).
 
 On every start the entrypoint, still as root, splits each certificate into its own file
@@ -538,7 +502,7 @@ docker compose -p <name>-ai down   # stops the daemon (the name: in .adw/compose
 it with `down`. Its images, build cache and nested volumes persist per Compose project in the
 `<name>-ai_docker-data` volume; `docker volume rm` deletes them (`down --volumes` would also
 delete `agent-home`). The overlay works with Docker Desktop on Windows and with Docker Engine on
-Linux, and also applies to the repo-root self-dev `compose.ai-dev.yml`.
+Linux, and also applies to this repository's self-dev `.adw/compose.yml`.
 
 Projects set up with an earlier `init` get the two dind files by running `init` again
 (keep `.adw/project.json`, accept the container step). Existing files are left untouched, so the
@@ -590,22 +554,21 @@ Limits:
 ## Tool inventory, updates and verification
 
 `tools/inventory.json` is the single source for every pin: base image digest and its
-Node version, all Node CLIs and MCP servers, uv, `tea`, Azure CLI and its `azure-devops`
+Node version, all Node CLIs and MCP servers (they live in the Features), uv, `tea`, Azure CLI and its `azure-devops`
 extension, the Docker CLI packages and the dind image of the opt-in overlay, Serena/Superpowers
 revisions, the .NET SDK and `dotnet-ef`, and — outside the image — the `skills` CLI version and the
 commit of each third-party skill (`agentSkills`, today `show-me`) that `adw init`/`upgrade` install
-into consuming projects. `tools/package.json`, `tools/package-lock.json`, `tools/harness/*/package.json`
-with their lockfiles, `tools/image-inventory.json`, the `FROM`/`ARG` pins of `Dockerfile`, the `image:` line of `agent-src/container/compose.dind.yml` and
-`agent-src/config/skills.json` are derived from it; do not edit them by hand. The inventory is copied
-to `/opt/agent-tools/inventory.json` and every build verifies the installed versions
-against it (`tools/verify-versions.mjs`). OS packages still use apt repositories, so
+into consuming projects. The Feature pins and manifests (see [Derived files](#derived-files)), the
+`ARG` pins of `docker/base/Dockerfile`, the `image:` line of `agent-src/container/compose.dind.yml` and
+`agent-src/config/skills.json` are derived from it; do not edit them by hand. `verify-tools.sh` checks
+the installed versions in each test image against it. OS packages still use apt repositories, so
 this is a versioned tool runtime, not a claim of byte-identical rebuilds.
 
 ```text
 node docker/tools/inventory.mjs outdated     # newer upstream versions, advisories, refresh status (read-only)
 node docker/tools/inventory.mjs outdated --json
-node docker/tools/inventory.mjs update --harnesses   # harness CLIs and the pins outside the image
-node docker/tools/inventory.mjs update --core        # full core refresh
+node docker/tools/inventory.mjs update --harnesses   # harness Features, their e2e pins and the pins outside the image
+node docker/tools/inventory.mjs update --core        # full core refresh: the other Features, plus a build
 node docker/tools/inventory.mjs update               # both
 node docker/tools/inventory.mjs update --only @anthropic-ai/claude-code,@openai/codex
 node docker/tools/inventory.mjs sync         # re-derive after editing inventory.json by hand
@@ -619,7 +582,7 @@ node docker/tools/inventory.mjs check        # drift gate (CI and build.mjs)
   Serena's language server needs `lib/tsserver.js`, which native TypeScript 7 no
   longer ships. It must also be the version Serena pins tsserver to for untrusted
   projects (`DEFAULT_TYPESCRIPT_VERSION` in Serena's source):
-  `tools/serena-typescript.mjs` links it into Serena's home and fails the build on a
+  `features/src/serena/lib/serena-typescript.mjs` links it into Serena's home and fails the build on a
   mismatch.
 - `npmFollowDependency`: `playwright` always equals the exact version `@playwright/mcp`
   depends on, so the installed Chromium matches the MCP.
@@ -643,28 +606,28 @@ Update workflow:
 
 1. `node docker/tools/inventory.mjs update --harnesses`, or plain `update` (both groups) when a core refresh is due, then read the upstream release notes for
    the printed changes. Watch for changed agent CLI flags and config formats
-   (`launch-agent.mjs`, `verify-agent-config.sh`) and compare the ADO MCP tool list
+   (the harness Features' `install.sh` and `docker/tests/devcontainer-smoke.mjs`) and compare the ADO MCP tool list
    with `ADO_MCP_TOOLS` and the ticketing include.
-2. `npm ci --prefix docker/tools --ignore-scripts`, then `node docker/build.mjs`. The refresh date
+2. `npm ci --prefix docker/tools/build --ignore-scripts`, then `node docker/build.mjs`. The refresh date
    rebuilds the system packages, including unpinned ones such as `gh`; add `--no-cache` to force a
-   full rebuild.
+   full rebuild of the base.
 3. `npm test`, `bash docker/verify-runtime.sh`, `node docker/scan.mjs` (needs Trivy; CI runs it anyway), then the live acceptance below.
 4. Commit `tools/inventory.json` together with the derived files.
 
-Consuming projects pick up `:latest` on their next `docker compose run`; logins
-survive in the `agent-home` volume. To stay on a known build, or to roll back, set
-`AGENT_IMAGE` to a dated tag such as `ai-dev-workflow-node:2026.09.11` (published:
-`marxx/ai-dev-workflow:node-2026.09.11`). Old tags remain
-until removed with `docker image rm`. Do not add these dependencies to the
-zero-dependency generator or run the generator in the image.
+The local images are test images for this repository only; a consuming project's container cannot
+run them and keeps the published Docker Hub images (`marxx/ai-dev-workflow:<variant>-<date>`, chosen
+with `AGENT_IMAGE`). Do not add these dependencies to the zero-dependency generator or run the
+generator in the image.
 
-Linux CI builds all images and performs credential-free checks: local executables,
-MCP/browser startup, configuration precedence, preserved project files, mount
-boundaries, runtime ownership, persistence and startup failures. In the .NET image
-curl and Chromium must load `https://localhost` with the trusted development
-certificate, and Serena must resolve cross-project C# references on an offline-restored
-fixture with the network disabled, in a fresh and then a reused home volume. The runtime smoke suite runs against the base and the .NET image, uses
-disposable fixture projects and removes only its own Compose volumes.
+Linux CI builds the test images and performs credential-free checks (`verify-runtime.sh`): the
+docker unit tests, the Feature tests (`npm run test:features`), `verify-tools.sh` in each test image
+(local executables, pinned versions, MCP and browser startup, with the network disabled), a
+`devcontainer up`/`exec` smoke on a fixture project (`docker/tests/devcontainer-smoke.mjs`: MCP server
+lists, Superpowers, logins kept in the state volume, a second start that changes no configuration,
+the `node_modules` mask) and the Serena C# check. In the .NET image curl and Chromium must load
+`https://localhost` with the trusted development certificate, and Serena must resolve cross-project
+C# references on an offline-restored fixture (`docker/tests/semantic-csharp.mjs`) in a fresh and then a reused
+home volume. The suites use disposable fixture projects and remove only their own volumes.
 
 Live acceptance is recorded separately: complete Codex and Azure CLI device logins,
 recreate the container and verify retained authentication; start a real Codex
@@ -673,5 +636,4 @@ on a harmless read-only fixture task, use Serena and Playwright, and perform an 
 read from the primary agent and a subagent. Check Git
 remote access separately. Record actual results; an unperformed or blocked login,
 model call or application E2E run is not a passing automated check. `verify-runtime.sh`
-covers the dind overlay (`tests/dind-smoke.mjs`: build, Compose with project binds and
-`localhost` ports, Testcontainers, host boundary) on Linux. It needs network access.
+needs network access. The Docker-in-Docker Feature has its own tests under `features/test/docker-in-docker/`.

@@ -4,12 +4,12 @@ Running list of what is still open for #143. It collects what the execution of P
 and left for later. Update it as items are done, and delete it in the release PR once it is empty or
 every remaining item has an issue.
 
-## State (2026-12-08)
+## State (2026-12-10)
 
 | PR | Branch | State |
 |---|---|---|
-| 1 | `feat/143-1-features` | #149 open against `feat/143-devcontainer-features`. Reviewed task by task and as a whole branch; the deferred findings were verified on 2026-12-09 (fixes on the branch). `features.yml` green; `ci.yml`'s `Container runtime` fails only on the old image's node-tar CVE, which the core refresh #150 on main fixes. |
-| 2 | `feat/143-2-internal` | not started (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
+| 1 | `feat/143-1-features` | merged (#149) into `feat/143-devcontainer-features`; the first GHCR publish succeeded on 2026-12-10. |
+| 2 | `feat/143-2-internal` | implemented on `feat/143-2-internal`, not pushed; Harbor regression run pending (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
 | 3 | `feat/143-3-generator` | not started (`2026-12-08-devcontainer-features-3-generator.md`); read "Carry to Plan 3" below first |
 | 4 | `feat/143-4-adw-e2e` | not started (`2026-12-08-devcontainer-features-4-adw-e2e.md`); needs 1 and 3 |
 
@@ -17,10 +17,10 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
 
 ## Next steps, in order
 
-- [ ] #149: `ci.yml`'s `Container runtime` needs the core refresh #150 merged into main and main merged into the
+- [x] #149: `ci.yml`'s `Container runtime` needed the core refresh #150 merged into main and main merged into the
   integration branch (the old image's node-tar CVE; nothing of #149).
-- [ ] Merge #149 into the integration branch. That push runs the first publish to GHCR.
-- [ ] Check the first publish. What only it can show:
+- [x] Merge #149 into the integration branch. That push ran the first publish to GHCR (succeeded 2026-12-10).
+- [ ] Check the first publish. The run succeeded; still to confirm what only it can show:
   - `push-base` treats GHCR's `denied`/`unauthorized` for the not yet existing `base` package as missing; a token
     without access then fails at the push. A second push of an unchanged base should log "unchanged; not pushed"
     (registry cache, as for the variant images).
@@ -29,11 +29,19 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
   - Settled on 2026-12-09 with read-only API calls: the attestations API answers 404 for an unattested digest
     (`attestationPlan` accepts it), and `predicate_type=sbom` returns the `https://cyclonedx.org/bom` predicate that
     `actions/attest` writes, so no SBOM is attested twice.
-- [ ] Manual steps after the first publish (overview): make every new GHCR package public, then
-  `node docker/tools/inventory.mjs update --only publishedBase` + `check`, and commit on the integration branch.
-  The publish also pushes the collection metadata `ghcr.io/marxxxx/ai-dev-workflow:latest`; consumers do not need
-  it, so it can stay private.
-- [ ] Start Plan 2 and Plan 3 (they are independent), each on its own branch from the integration branch.
+- [x] Manual steps after the first publish: every GHCR package is public (anonymous pull checked 2026-12-11), and
+  `publishedBase` is pinned to `base@sha256:deba12d8…` (`2026.12.10`). The collection metadata
+  `ghcr.io/marxxxx/ai-dev-workflow:latest` can stay private. `node docker/build.mjs published` works once every
+  version in `features.json` is on GHCR, i.e. after the merge of a Feature change has run `features.yml`.
+- [ ] Plan 2 is implemented on `feat/143-2-internal` (not pushed). Before its PR merges:
+  - CVE-2026-128145 (.NET SDK 10.0.405's `dotnet-user-jwts`) is accepted in `docker/.trivyignore.yaml` until
+    2027-03-11; drop the entry when an SDK with the fixed Microsoft.Bcl.Cryptography is pinned.
+  - The node, dotnet and dind images were scanned locally only as a rootfs (disk space); CI runs the first
+    image-mode scan of them.
+  - Run the Harbor regression (`e2e-run` skill) on all three harnesses. Watch the seed hook: `adw-configure` runs
+    startup hooks with a 120 s timeout, and the seed waits for Gitea; if it times out, run the seed from
+    `adw-e2e-entrypoint.sh` directly.
+- [ ] Start Plan 3 on its own branch from the integration branch.
 
 ## Decisions taken during Plan 1
 
@@ -57,18 +65,6 @@ These were made without the maintainer. Veto any of them and the listed cost is 
 Also open to veto: `docker/.trivyignore.yaml` accepts CVE-2026-109461 (msal-node 5.6.0, azure-cli Feature)
 until 2027-03-01. Its statement that only the Entra login path is affected was not verified.
 
-## Carry to Plan 2 (internal switch)
-
-- Local Feature copies need their `installsAfter` rewritten. Every `installsAfter` names a GHCR id, which resolves
-  only after publication. `prepareFixture` copies to `.devcontainer/features/<id>` and references `./features/<id>`,
-  so toolstack-first and dotnet-stack-before-serena are not guaranteed (symptoms: "toolstack not installed" warnings,
-  a dotnet image without Roslyn; serena now logs the missing dotnet). Reuse `copyFeatures` of
-  `features/run-tests.mjs`: it copies to `.devcontainer/<id>` with `./<id>` refs, the layout the `_negative`
-  scenarios already build with.
-- Task 3 keeps `docker/tools/verify-browser.mjs` and `verify-dev-cert.mjs`, which resolve Playwright through
-  `/opt/agent-tools/package.json` (the old layout). In Feature-built images Playwright lives in
-  `/opt/agent-tools/playwright`; point them there (or reuse the `features/test/dotnet-stack` copy).
-
 ## Carry to Plan 3 (generator)
 
 - `localizeFeatures` (Task 9): the same `installsAfter` rewrite as in Plan 2; reuse `copyFeatures`.
@@ -84,11 +80,25 @@ until 2027-03-01. Its statement that only the Entra login path is affected was n
   target is not empty and sets its done flag even after a failed copy. Anything written to `~/.claude/` before
   postStart (the VS Code Claude extension, say) loses the old `.credentials.json`. Copy per file without overwriting,
   and set the flag only when every entry copied.
+- A login shell (`bash -l`) resets PATH (Debian `/etc/profile`), so the harness CLIs are not on PATH there: the
+  Features set PATH only through `containerEnv`. Check devcontainer `userEnvProbe` and VS Code terminals, and consider
+  a `/etc/profile.d` snippet in toolstack.
+- This repo's own `.adw/compose.yml` (dogfood container) still sets `AGENT_TOOLSTACK_ONLY` and masks
+  `docker/tools/node_modules`; migrate it with `upgrade`.
+- toolstack `install.sh` hardcodes the three home-link parents (`.local`, ...) it chowns. A new nested home entry
+  would bring back the root-owned parent bug: create every ancestor in the loop.
 - The proxy-env scenario covers a CONNECT-only proxy. A TLS-inspecting proxy with a company CA (both real consumers)
   is untested; Plan 3 brings the certificates Dockerfile, so the test belongs there.
 
+## Carry to Plan 4 (adw e2e)
+
+- `e2e/lib/llm.mjs` `containerFlags({ legacy })` keeps `adw e2e`'s compose flags (`HOST_UID`, `HOST_GID`,
+  `AGENT_TOOLSTACK_ONLY`) until `composeRunArgs` goes.
+
 ## Release PR
 
+- Stale code-scanning categories `container-image/{generic,node,dotnet}/` from the Docker Hub scans: close their
+  alerts.
 - User docs (`docker/README.md:157`) name the integration branch. Drop that wording when the branch goes.
 - Add a `paths:` filter to `.github/workflows/features.yml`, so it runs only when its inputs change (`features/**`,
   `docker/base/**`, `docker/build.mjs`, `docker/scan.mjs`, `docker/.trivyignore.yaml`, `docker/tools/**`,
@@ -104,6 +114,13 @@ open an issue when one starts to matter. Verified against the code on 2026-12-09
 fixed ones are listed at the end.
 
 **Behaviour**
+- The serena Feature leaves a 144 MB `/root/.cache/uv` in every image. Its `filelock` copy is a hardlink of the accepted
+  `opt/uv` path, so the scan gate passes only because image mode reads a hardlink once. Clean the uv cache in
+  `features/src/serena/install.sh` (bumps the version).
+- `docker/.trivyignore.yaml`: the azure-cli Python entries CVE-2026-69247, -69249, -118669, -97687, -97689 match
+  nothing in the Feature-built images; they expire 2027-01-04, let them lapse.
+- PATH repeats `/opt/agent-tools/node_modules/.bin` about 7 times after the entrypoint chain (each Feature's
+  `containerEnv` prepends it); cosmetic.
 - adw-configure rewrites Codex's `config.toml` through smol-toml and loses its comments. The old launcher
   behaves the same.
 - toolstack `install.sh` (build time only): `install -d` re-modes an existing home directory (0700 → 0755). It also

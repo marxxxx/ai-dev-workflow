@@ -8,21 +8,22 @@ import { FINDINGS, IGNOREFILE, fsScanArgs, scanImages, scanOutcome, scanPlan, wi
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 const valueOf = (args, flag) => args[args.indexOf(flag) + 1];
 
-test('scans the locally built images by default and the published ones with --repository', () => {
-  assert.deepEqual(scanImages({ tag: '2026.12.05' }), [
-    { stack: 'generic', ref: 'ai-dev-workflow:2026.12.05' },
-    { stack: 'node', ref: 'ai-dev-workflow-node:2026.12.05' },
-    { stack: 'dotnet', ref: 'ai-dev-workflow-dotnet:2026.12.05' },
-  ]);
-  assert.deepEqual(scanImages({ repository: 'marxx/ai-dev-workflow' }).map(image => image.ref), [
-    'marxx/ai-dev-workflow:latest', 'marxx/ai-dev-workflow:node-latest', 'marxx/ai-dev-workflow:dotnet-latest',
-  ]);
-  assert.throws(() => scanImages({ repository: 'Not A Repo' }), /repository/);
+test('scanImages local: base, the three test images and the dind scan image', () => {
+  assert.deepEqual(scanImages({ tag: 't' }).map(i => i.ref),
+    ['ai-dev-workflow-base:t', 'ai-dev-workflow:t', 'ai-dev-workflow-node:t', 'ai-dev-workflow-dotnet:t', 'ai-dev-workflow-dind:t']);
+  assert.deepEqual(scanImages({ tag: 't' }).map(i => i.name), ['base', 'generic', 'node', 'dotnet', 'dind']);
   assert.throws(() => scanImages({ tag: 'bad tag' }), /tag/);
 });
 
+test('scanImages published: the pinned base digest and the published composition', () => {
+  const base = `ghcr.io/o/r/base@sha256:${'b'.repeat(64)}`;
+  const images = scanImages({ published: true, featuresConfig: { base } });
+  assert.deepEqual(images, [{ name: 'base', ref: base }, { name: 'published', ref: 'ai-dev-workflow-published:latest' }]);
+  assert.throws(() => scanImages({ published: true, featuresConfig: { base: null } }), /base/);
+});
+
 test('scanImages with --image scans exactly that ref', () => {
-  assert.deepEqual(scanImages({ image: 'ai-dev-workflow-base:test' }), [{ stack: 'base', ref: 'ai-dev-workflow-base:test' }]);
+  assert.deepEqual(scanImages({ image: 'ai-dev-workflow-base:test' }), [{ name: 'base', ref: 'ai-dev-workflow-base:test' }]);
   assert.deepEqual(scanImages({ image: 'ghcr.io/o/r/base@sha256:' + 'a'.repeat(64), tag: 'ignored' }).map(image => image.ref), ['ghcr.io/o/r/base@sha256:' + 'a'.repeat(64)]);
   assert.throws(() => scanImages({ image: '--severity=LOW' }), /image/);
 });
@@ -41,7 +42,7 @@ test('fsScanArgs gates a source tree on fixable CRITICAL/HIGH vulnerabilities an
 });
 
 test('the gate fails only on fixable CRITICAL and HIGH vulnerabilities outside the accept list', () => {
-  const [{ gate }] = scanPlan({ images: [{ stack: 'node', ref: 'img:1' }] });
+  const [{ gate }] = scanPlan({ images: [{ name: 'node', ref: 'img:1' }] });
   assert.equal(gate[0], 'image');
   assert.equal(gate.at(-1), 'img:1');
   assert.equal(valueOf(gate, '--severity'), 'CRITICAL,HIGH');
@@ -52,7 +53,7 @@ test('the gate fails only on fixable CRITICAL and HIGH vulnerabilities outside t
 });
 
 test('the gate never reads a trivy.yaml from the working directory', () => {
-  const [{ gate, sarif }] = scanPlan({ images: [{ stack: 'node', ref: 'img:1' }], sarifDir: '/out' });
+  const [{ gate, sarif }] = scanPlan({ images: [{ name: 'node', ref: 'img:1' }], sarifDir: '/out' });
   for (const args of [gate, sarif.args]) assert.equal(valueOf(args, '--config'), '');
 });
 
@@ -62,13 +63,13 @@ test('the accept list ships next to the scanner', () => {
 });
 
 test('writes one SARIF report per variant, unfixed findings included, only when asked', () => {
-  assert.equal(scanPlan({ images: [{ stack: 'node', ref: 'img:1' }] })[0].sarif, undefined);
-  const plan = scanPlan({ images: scanImages({ repository: 'marxx/ai-dev-workflow' }), sarifDir: '/out' });
+  assert.equal(scanPlan({ images: [{ name: 'node', ref: 'img:1' }] })[0].sarif, undefined);
+  const plan = scanPlan({ images: scanImages({ tag: 'latest' }), sarifDir: '/out' });
   const [first, second] = plan.map(step => step.sarif);
   assert.equal(valueOf(first.args, '--format'), 'sarif');
-  assert.equal(valueOf(first.args, '--output'), path.join('/out', 'generic.sarif'));
-  assert.equal(first.file, path.join('/out', 'generic.sarif'));
-  assert.equal(second.file, path.join('/out', 'node.sarif'));
+  assert.equal(valueOf(first.args, '--output'), path.join('/out', 'base.sarif'));
+  assert.equal(first.file, path.join('/out', 'base.sarif'));
+  assert.equal(second.file, path.join('/out', 'generic.sarif'));
   assert.equal(valueOf(first.args, '--severity'), 'CRITICAL,HIGH');
   assert.ok(!first.args.includes('--ignore-unfixed'));
   assert.ok(!first.args.includes('--exit-code'));

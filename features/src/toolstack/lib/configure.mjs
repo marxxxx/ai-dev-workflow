@@ -2,15 +2,23 @@
 // installed harness through the harness's own CLI. The Features drop markers into features.d;
 // managed.json in the state volume records what adw registered, so only those entries are ever
 // replaced or removed, and nothing is written when nothing differs. It also does the rest of the
-// runtime setup (runtime.mjs): legacy-home import, Codex base config, startup hooks, advisories.
+// runtime setup (runtime.mjs): legacy-home import, Codex base config, startup hooks, advisories;
+// registerOnly (`adw-configure --register-only`) does the registration and the Codex base config only.
+//
+// Claude and Codex register into the config dir their CLIs use: $CLAUDE_CONFIG_DIR and $CODEX_HOME
+// when set (a Harbor ACP target gets its own), else ~/.claude.json and ~/.codex. managed.json keeps a
+// record per config dir (managedKey): the default dir under the harness name (`mcp.claude`,
+// `plugins.codex`), another one under `<harness>@<absolute dir>` (`mcp.claude@/logs/agent/sessions`).
+// So a run in one dir never reconciles against another dir's record, and a server the user added
+// under a managed name in that dir stays theirs.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findHostArtifacts } from './check-host-artifacts.mjs';
 import {
-  HarnessConfigError, atomicWrite, deepSort, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig,
-  writeCodexConfig,
+  HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, readClaudeServers,
+  readCodexConfig, readOpenCodeConfig, writeCodexConfig,
 } from './harness-config.mjs';
 import {
   CODEX_MARKETPLACE_NAME, claudeMarketplaces, codexMarketplaceRemove, installedPlugins, planPlugins, pluginCommands,
@@ -180,9 +188,16 @@ export function withCodexServerExtras(config, name, def) {
   return { ...config, mcp_servers: { ...config.mcp_servers, [name]: { ...server, ...Object.fromEntries(changes) } } };
 }
 
-function currentServers(harness, home) {
-  if (harness === 'claude') return readClaudeServers(home);
-  if (harness === 'codex') return readCodexConfig(home).mcp_servers ?? {};
+// The managed.json key of a harness's config dir (see the top of this file).
+export function managedKey(harness, home, env = {}) {
+  const file = { claude: claudeConfigFile, codex: codexConfigFile }[harness];
+  if (!file || file(home, env) === file(home)) return harness;
+  return `${harness}@${path.dirname(file(home, env))}`;
+}
+
+function currentServers(harness, home, env) {
+  if (harness === 'claude') return readClaudeServers(home, env);
+  if (harness === 'codex') return readCodexConfig(home, env).mcp_servers ?? {};
   return readOpenCodeConfig(home).value.mcp?.servers ?? {};
 }
 
@@ -200,32 +215,32 @@ function removeOpenCodeServer(home, name) {
   if (next !== text) atomicWrite(file, next);
 }
 
-function applyCodexExtras(home, desired, names) {
-  const config = readCodexConfig(home);
+function applyCodexExtras(home, env, desired, names) {
+  const config = readCodexConfig(home, env);
   const next = names.reduce((value, name) => withCodexServerExtras(value, name, desired[name]), config);
   if (next === config) return false;
-  writeCodexConfig(home, next);
+  writeCodexConfig(home, next, env);
   return true;
 }
 
-// Reconciles one harness; managed.mcp[harness] follows each action that succeeded.
-function reconcile(harness, { home, workspace, markers, managed, run, log, warnings }) {
+// Reconciles one harness; managed.mcp[key] follows each action that succeeded.
+function reconcile(harness, { key, home, env, workspace, markers, managed, run, log, warnings }) {
   const desired = desiredServers(markers, harness, { workspace, home });
-  const before = managed.mcp[harness] ?? {};
-  const plan = planMcp({ harness, desired, current: currentServers(harness, home), managed: before });
+  const before = managed.mcp[key] ?? {};
+  const plan = planMcp({ harness: key, desired, current: currentServers(harness, home, env), managed: before });
   warnings.push(...plan.warnings);
   const progress = { ...before };
-  managed.mcp[harness] = progress;
+  managed.mcp[key] = progress;
   for (const action of plan.actions) {
-    log(`${harness}: ${action.kind} MCP server ${action.name}`);
+    log(`${key}: ${action.kind} MCP server ${action.name}`);
     for (const argv of mcpCommands(harness, action)) runChecked(run, argv, `${harness} mcp ${argv[2]} ${action.name}`);
     if (harness === 'opencode' && action.kind === 'remove') removeOpenCodeServer(home, action.name);
     if (action.kind === 'remove') delete progress[action.name];
     else progress[action.name] = plan.managed[action.name];
   }
-  const extras = harness === 'codex' && applyCodexExtras(home, desired, Object.keys(plan.managed));
-  if (Object.keys(plan.managed).length) managed.mcp[harness] = plan.managed;
-  else delete managed.mcp[harness];
+  const extras = harness === 'codex' && applyCodexExtras(home, env, desired, Object.keys(plan.managed));
+  if (Object.keys(plan.managed).length) managed.mcp[key] = plan.managed;
+  else delete managed.mcp[key];
   return plan.actions.length > 0 || extras;
 }
 
@@ -243,31 +258,31 @@ function loadManaged(file) {
 }
 
 // The configured marketplace sources the plan needs; a stale Codex marketplace is removed first.
-function pluginMarketplaces(harness, { home, markers, run, log }) {
+function pluginMarketplaces(harness, { key, home, env, markers, run, log }) {
   if (harness === 'claude') return { marketplaces: claudeMarketplaces(run), changed: false };
   if (harness !== 'codex') return { marketplaces: {}, changed: false };
-  const source = readCodexConfig(home).marketplaces?.[CODEX_MARKETPLACE_NAME]?.source;
+  const source = readCodexConfig(home, env).marketplaces?.[CODEX_MARKETPLACE_NAME]?.source;
   if (!staleCodexMarketplace(source, markers, existsSync)) {
     return { marketplaces: source === undefined ? {} : { [CODEX_MARKETPLACE_NAME]: source }, changed: false };
   }
-  log(`codex: remove plugin marketplace ${CODEX_MARKETPLACE_NAME} (${source})`);
+  log(`${key}: remove plugin marketplace ${CODEX_MARKETPLACE_NAME} (${source})`);
   const argv = codexMarketplaceRemove();
   runChecked(run, argv, argv.join(' '));
   return { marketplaces: {}, changed: true };
 }
 
-// Reconciles the plugins of one harness; managed.plugins[harness] follows each action that succeeded.
-function reconcilePlugins(harness, { home, markers, managed, run, log, warnings }) {
-  const before = managed.plugins[harness] ?? {};
+// Reconciles the plugins of one harness; managed.plugins[key] follows each action that succeeded.
+function reconcilePlugins(harness, { key, home, env, markers, managed, run, log, warnings }) {
+  const before = managed.plugins[key] ?? {};
   if (!markers.some(marker => marker.plugin) && isEmpty(before)) return false;
-  const { marketplaces, changed } = pluginMarketplaces(harness, { home, markers, run, log });
-  const plan = planPlugins({ harness, markers, managed: before, installed: installedPlugins(harness, run, home), marketplaces });
+  const { marketplaces, changed } = pluginMarketplaces(harness, { key, home, env, markers, run, log });
+  const plan = planPlugins({ harness, markers, managed: before, installed: installedPlugins(harness, run, home, env), marketplaces });
   warnings.push(...plan.warnings);
   const progress = { ...before };
-  managed.plugins[harness] = progress;
+  managed.plugins[key] = progress;
   for (const action of plan.actions) {
     const { name } = action.plugin;
-    log(`${harness}: ${action.kind} plugin ${name}`);
+    log(`${key}: ${action.kind} plugin ${name}`);
     if (harness === 'opencode') {
       const { file, text } = readOpenCodeConfig(home);
       const next = withOpenCodePlugin(text, action.plugin.path, action.kind !== 'uninstall', `~/.config/opencode/${path.basename(file)}`);
@@ -278,16 +293,16 @@ function reconcilePlugins(harness, { home, markers, managed, run, log, warnings 
     if (action.kind === 'uninstall') delete progress[name];
     else progress[name] = action.plugin;
   }
-  if (Object.keys(plan.managed).length) managed.plugins[harness] = plan.managed;
-  else delete managed.plugins[harness];
+  if (Object.keys(plan.managed).length) managed.plugins[key] = plan.managed;
+  else delete managed.plugins[key];
   return changed || plan.actions.length > 0;
 }
 
-function applyCodexBaseConfig(home, workspace) {
-  const config = readCodexConfig(home);
+function applyCodexBaseConfig(home, env, workspace) {
+  const config = readCodexConfig(home, env);
   const next = codexBaseConfig(config, { workspace });
   if (next === config) return false;
-  writeCodexConfig(home, next);
+  writeCodexConfig(home, next, env);
   return true;
 }
 
@@ -316,17 +331,26 @@ function advisories({ workspace, run, commandExists, warnings }) {
   }
 }
 
-// Legacy import, Codex base config, MCP servers, plugins; managed.json follows what succeeded.
-function register({ home, state, workspace, markersDir, legacy, run, commandExists, log, warnings, failed }) {
+// Legacy import (unless registerOnly), Codex base config, MCP servers, plugins; managed.json follows what succeeded.
+function register({ home, env, state, workspace, markersDir, legacy, registerOnly, run, commandExists, log, warnings, failed }) {
   const managedFile = path.join(state, 'managed.json');
   const stored = loadManaged(managedFile);
   const managed = structuredClone(stored);
   let changed = false;
-  for (const entry of importLegacyHome({ legacy, stateHome: path.join(state, 'home'), managed, warn: warning => warnings.push(warning) })) {
-    log(`imported ${entry} from the old home`);
-  }
+  const imported = registerOnly ? []
+    : importLegacyHome({ legacy, stateHome: path.join(state, 'home'), managed, warn: warning => warnings.push(warning) });
+  for (const entry of imported) log(`imported ${entry} from the old home`);
   const markers = readMarkers(markersDir, warning => warnings.push(warning));
   const harnesses = HARNESSES.filter(harness => commandExists(harness));
+  // Asked to register into a config dir whose CLI is missing: say so instead of succeeding silently.
+  if (registerOnly) {
+    for (const [harness, name] of [['claude', 'CLAUDE_CONFIG_DIR'], ['codex', 'CODEX_HOME']]) {
+      if (env[name] && !harnesses.includes(harness)) {
+        failed.push(`${name} is set (${env[name]}), but ${harness} is not on PATH; nothing was registered there`);
+      }
+    }
+  }
+  const keys = Object.fromEntries(harnesses.map(harness => [harness, managedKey(harness, home, env)]));
   // A harness whose config cannot be read fails once; its later steps are skipped.
   const broken = new Set();
   const step = (harness, kind, action) => {
@@ -334,14 +358,15 @@ function register({ home, state, workspace, markersDir, legacy, run, commandExis
     try {
       if (action()) changed = true;
     } catch (error) {
-      failed.push(`${harness}: ${error.message}`);
+      failed.push(`${keys[harness]}: ${error.message}`);
       if (error instanceof HarnessConfigError) broken.add(harness);
-      if (isEmpty(managed[kind][harness])) delete managed[kind][harness];
+      if (isEmpty(managed[kind][keys[harness]])) delete managed[kind][keys[harness]];
     }
   };
-  if (harnesses.includes('codex')) step('codex', 'mcp', () => applyCodexBaseConfig(home, workspace));
-  for (const harness of harnesses) step(harness, 'mcp', () => reconcile(harness, { home, workspace, markers, managed, run, log, warnings }));
-  for (const harness of harnesses) step(harness, 'plugins', () => reconcilePlugins(harness, { home, markers, managed, run, log, warnings }));
+  const context = harness => ({ key: keys[harness], home, env, workspace, markers, managed, run, log, warnings });
+  if (harnesses.includes('codex')) step('codex', 'mcp', () => applyCodexBaseConfig(home, env, workspace));
+  for (const harness of harnesses) step(harness, 'mcp', () => reconcile(harness, context(harness)));
+  for (const harness of harnesses) step(harness, 'plugins', () => reconcilePlugins(harness, context(harness)));
   if (!isDeepStrictEqual(managed, stored)) {
     try {
       atomicWrite(managedFile, `${JSON.stringify(deepSort(managed), null, 2)}\n`);
@@ -353,16 +378,18 @@ function register({ home, state, workspace, markersDir, legacy, run, commandExis
   return changed;
 }
 
+// env: the CLAUDE_CONFIG_DIR and CODEX_HOME to register into (unset: the defaults below home).
 export function configure({
-  home, state = STATE_DIR, workspace, markersDir = MARKERS_DIR, legacy = LEGACY_HOME, startupDir = STARTUP_DIR,
-  run, commandExists, log = () => {},
+  home, env = {}, state = STATE_DIR, workspace, markersDir = MARKERS_DIR, legacy = LEGACY_HOME, startupDir = STARTUP_DIR,
+  registerOnly = false, run, commandExists, log = () => {},
 }) {
   const warnings = [];
   const failed = [];
   let changed = false;
   // An unreadable managed.json stops the registration only; hooks and advisories still run.
-  try { changed = register({ home, state, workspace, markersDir, legacy, run, commandExists, log, warnings, failed }); }
+  try { changed = register({ home, env, state, workspace, markersDir, legacy, registerOnly, run, commandExists, log, warnings, failed }); }
   catch (error) { failed.push(error.message); }
+  if (registerOnly) return { changed, warnings, failed };
   runStartupHooks(startupDir, run, message => warnings.push(message));
   advisories({ workspace, run, commandExists, warnings });
   return { changed, warnings, failed };

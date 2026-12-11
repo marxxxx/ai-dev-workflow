@@ -69,20 +69,37 @@ export function readToml(file, label = file) {
   catch (error) { throw new HarnessConfigError(`${label} is not valid TOML: ${error.message}`); }
 }
 
-export function readClaudeServers(home) {
-  const label = '~/.claude.json';
-  const config = expectObject(readJson(path.join(home, '.claude.json'), label) ?? {}, label);
-  return expectObject(config.mcpServers ?? {}, `${label} mcpServers`);
+// env holds CLAUDE_CONFIG_DIR and CODEX_HOME, which the CLIs honor: with CLAUDE_CONFIG_DIR set, Claude
+// Code keeps .claude.json (the user-scope MCP servers) and plugins/ in that directory; Codex keeps
+// config.toml in CODEX_HOME. Unset or empty means the default below home.
+export function claudeConfigFile(home, env = {}) {
+  return env.CLAUDE_CONFIG_DIR ? path.join(path.resolve(env.CLAUDE_CONFIG_DIR), '.claude.json') : path.join(home, '.claude.json');
 }
 
-const codexFile = home => path.join(home, '.codex', 'config.toml');
-
-export function readCodexConfig(home) {
-  return readToml(codexFile(home), '~/.codex/config.toml');
+export function codexConfigFile(home, env = {}) {
+  return path.join(env.CODEX_HOME ? path.resolve(env.CODEX_HOME) : path.join(home, '.codex'), 'config.toml');
 }
 
-export function writeCodexConfig(home, value) {
-  atomicWrite(codexFile(home), stringifyToml(value));
+// ~/… for a file below home, else the full path.
+function label(home, file) {
+  const relative = path.relative(home, file);
+  return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? `~/${relative}` : file;
+}
+
+export function readClaudeServers(home, env = {}) {
+  const file = claudeConfigFile(home, env);
+  const name = label(home, file);
+  const config = expectObject(readJson(file, name) ?? {}, name);
+  return expectObject(config.mcpServers ?? {}, `${name} mcpServers`);
+}
+
+export function readCodexConfig(home, env = {}) {
+  const file = codexConfigFile(home, env);
+  return readToml(file, label(home, file));
+}
+
+export function writeCodexConfig(home, value, env = {}) {
+  atomicWrite(codexConfigFile(home, env), stringifyToml(value));
 }
 
 // OpenCode 2 reads both; `opencode mcp add --global` writes to the one that exists, opencode.json first.

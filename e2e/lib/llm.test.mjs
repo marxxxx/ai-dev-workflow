@@ -193,13 +193,20 @@ test('dockerRunArgs: a fresh task container, provider env and auth by name, auth
   const build = dockerRunArgs({ image: 'img', uid: 1000, gid: 1001, envNames: ['OPENAI_API_KEY'], authMounts: ['/h/auth.json:/home/dev/.codex/auth.json'] });
   const args = build({ name: 'n', checkout: '/c', mounts: ['/d:/diff:ro'], argv: ARGV, env: { OPENCODE_CONFIG_CONTENT: '{}' } });
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'n']);
-  for (const e of ['HOST_UID=1000', 'HOST_GID=1001', 'E2E_VERIFY=1', 'AGENT_TOOLSTACK_ONLY=1', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', 'OPENAI_API_KEY',
+  for (const e of ['E2E_VERIFY=1', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', 'OPENAI_API_KEY',
     'OPENCODE_CONFIG_CONTENT={}']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   for (const v of ['/c:/workspace', '/d:/diff:ro', '/h/auth.json:/home/dev/.codex/auth.json:ro']) assert.equal(args[args.indexOf(v) - 1], '-v', v);
   assert.deepEqual(args.slice(-4), ['img', ...ARGV]);
   const ro = build({ name: 'n', checkout: '/c', readOnly: true, argv: ARGV });
   assert.equal(ro[ro.indexOf('/c:/workspace:ro') - 1], '-v', 'a read-only checkout');
   assert.ok(!ro.includes('/c:/workspace'));
+});
+
+test('dockerRunArgs: the host ids for the dev remap, no AGENT_TOOLSTACK_ONLY, entrypoint unchanged', () => {
+  const args = dockerRunArgs({ image: 'img', uid: 1002, gid: 1003 })({ name: 'n', checkout: '/c', argv: ['x'] });
+  for (const e of ['HOST_UID=1002', 'HOST_GID=1003']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
+  assert.ok(!args.join(' ').includes('AGENT_TOOLSTACK_ONLY'));
+  assert.ok(!args.includes('--entrypoint'));
 });
 
 test('composeRunArgs: the project\'s compose service, last before the argv; env by name only; auth files read-only', () => {

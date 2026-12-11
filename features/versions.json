@@ -52,7 +52,7 @@
     "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
   },
   "toolstack": {
-    "version": "1.0.0",
-    "hash": "sha256:a5cba54dd7e11b1188d02ef2d9fba341f5be1db91cba9d4a544f96d5835e7549"
+    "version": "1.0.3",
+    "hash": "sha256:422d4249f05f2ce674c1f5ff7c12edcc598632febf62fc31df532c2897be14ce"
   }
 }

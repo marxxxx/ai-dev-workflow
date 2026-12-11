@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import fs, {
   chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import {
-  NETWORK_ENV, configure, defHash, desiredServers, mcpCommands, planMcp, readMarkers, withCodexServerExtras,
+  NETWORK_ENV, configure, defHash, desiredServers, managedKey, mcpCommands, planMcp, readMarkers, withCodexServerExtras,
 } from './configure.mjs';
-import { readCodexConfig, readOpenCodeConfig, writeCodexConfig } from './harness-config.mjs';
+import { claudeConfigFile, readCodexConfig, readOpenCodeConfig, writeCodexConfig } from './harness-config.mjs';
 
 const ctx = { workspace: '/work', home: '/home/dev' };
 const playwright = {
@@ -57,16 +58,16 @@ function writeMarkers(dir, markers) {
 
 // Behaves as the harness CLIs do (established against claude, codex and opencode 2.4.4): claude
 // add-json is no upsert, codex mcp add replaces the whole entry, opencode mcp add upserts into the
-// global config and has no remove.
-function fakeHarnesses(home) {
+// global config and has no remove. env: the CLAUDE_CONFIG_DIR / CODEX_HOME the CLIs run with.
+function fakeHarnesses(home, env = {}) {
   const calls = [];
-  const claudeFile = path.join(home, '.claude.json');
+  const claudeFile = claudeConfigFile(home, env);
   const claudePlugins = { marketplaces: new Map(), installed: new Set() };
   const run = argv => {
     calls.push(argv);
     const [bin, group, sub, ...rest] = argv;
     if (bin === 'git') return fakeGit(home, argv);
-    if (group === 'plugin') return bin === 'claude' ? fakeClaudePlugin(claudePlugins, argv) : fakeCodexPlugin(home, argv);
+    if (group === 'plugin') return bin === 'claude' ? fakeClaudePlugin(claudePlugins, argv) : fakeCodexPlugin(home, argv, env);
     assert.equal(group, 'mcp');
     if (bin === 'claude') {
       const data = existsSync(claudeFile) ? JSON.parse(readFileSync(claudeFile, 'utf8')) : {};
@@ -78,9 +79,10 @@ function fakeHarnesses(home) {
       } else if (sub === 'remove') {
         delete data.mcpServers[rest[2]];
       }
+      mkdirSync(path.dirname(claudeFile), { recursive: true });
       writeFileSync(claudeFile, JSON.stringify(data));
     } else if (bin === 'codex') {
-      const config = readCodexConfig(home);
+      const config = readCodexConfig(home, env);
       config.mcp_servers ??= {};
       if (sub === 'add') {
         const [name, separator, command, ...args] = rest;
@@ -89,7 +91,7 @@ function fakeHarnesses(home) {
       } else if (sub === 'remove') {
         delete config.mcp_servers[rest[0]];
       }
-      writeCodexConfig(home, config);
+      writeCodexConfig(home, config, env);
     } else if (bin === 'opencode') {
       if (sub !== 'add') return { status: 1, stdout: '', stderr: `Unknown subcommand "${sub}" for "opencode mcp"` };
       const [name, global, ...tail] = rest;
@@ -148,10 +150,10 @@ function fakeClaudePlugin(state, argv) {
 // config.toml; a marketplace name that exists with another source must be removed first; while a
 // configured local source is missing, everything but the removes fails, and a plugin whose
 // marketplace was removed stays in config.toml but no longer shows in `plugin list`.
-function fakeCodexPlugin(home, argv) {
+function fakeCodexPlugin(home, argv, env) {
   const [, , sub, ...rest] = argv;
   assert.equal(rest.at(-1), '--json');
-  const config = readCodexConfig(home);
+  const config = readCodexConfig(home, env);
   config.plugins ??= {};
   config.marketplaces ??= {};
   const missing = Object.entries(config.marketplaces).find(([, entry]) => !existsSync(entry.source));
@@ -160,7 +162,9 @@ function fakeCodexPlugin(home, argv) {
     return fail(`Error: failed to load configured marketplace snapshot(s):\n- \`${missing[0]}\` at ${missing[1].source}: marketplace root does not contain a supported manifest`);
   }
   if (sub === 'list') {
-    const listed = Object.keys(config.plugins).filter(pluginId => config.marketplaces[pluginId.split('@')[1]]);
+    const scope = rest[0] === '--marketplace' ? rest[1] : undefined;
+    const listed = Object.keys(config.plugins).filter(pluginId => config.marketplaces[pluginId.split('@')[1]])
+      .filter(pluginId => scope === undefined || pluginId.split('@')[1] === scope);
     return ok(JSON.stringify({ installed: listed.map(pluginId => ({ pluginId })), available: [] }));
   }
   if (sub === 'marketplace') {
@@ -179,7 +183,7 @@ function fakeCodexPlugin(home, argv) {
   } else if (sub === 'remove') {
     delete config.plugins[rest[0]];
   }
-  writeCodexConfig(home, config);
+  writeCodexConfig(home, config, env);
   return ok();
 }
 
@@ -542,7 +546,7 @@ test('configure: the Codex marketplace of the old home is swapped for the static
   assert.deepEqual(r.failed, []);
   assert.deepEqual(fake.calls.filter(argv => argv[0] === 'codex' && argv[1] === 'plugin'), [
     ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
-    ['codex', 'plugin', 'list', '--json'],
+    ['codex', 'plugin', 'list', '--marketplace', 'agent-runtime', '--json'],
     ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
     ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
     ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
@@ -696,4 +700,153 @@ test('configure works without .adw/project.json and never reads it', t => {
   assert.ok(reads.mock.calls.length > 0);
   const read = reads.mock.calls.map(call => String(call.arguments[0]));
   assert.ok(!read.some(file => file.includes(path.join('.adw', 'project.json'))), read.join('\n'));
+});
+
+test('managedKey: the default config dir keeps the harness name, another one is named after its directory', () => {
+  const home = '/home/dev';
+  assert.equal(managedKey('claude', home, {}), 'claude');
+  assert.equal(managedKey('claude', home, { CLAUDE_CONFIG_DIR: '' }), 'claude');
+  assert.equal(managedKey('claude', home, { CLAUDE_CONFIG_DIR: '/logs/agent/sessions' }), 'claude@/logs/agent/sessions');
+  assert.equal(managedKey('codex', home, { CODEX_HOME: '/tmp/codex-acp-home' }), 'codex@/tmp/codex-acp-home');
+  assert.equal(managedKey('codex', home, { CODEX_HOME: '/home/dev/.codex' }), 'codex', 'the default dir named explicitly');
+  assert.equal(managedKey('codex', home, { CODEX_HOME: '/home/dev/.codex/' }), 'codex');
+  assert.equal(managedKey('opencode', home, { CLAUDE_CONFIG_DIR: '/x', CODEX_HOME: '/y' }), 'opencode');
+});
+
+test('configure with CLAUDE_CONFIG_DIR and CODEX_HOME registers there, keeps its own record, and leaves the default dirs alone', t => {
+  const { root, home, state, options } = setup(t, { harnesses: ['claude', 'codex'], markers: [playwright, superpowers] });
+  // A state file of an earlier version: the default keys only.
+  configure(options);
+  const defaultClaude = readFileSync(path.join(home, '.claude.json'), 'utf8');
+  const defaultCodex = readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8');
+  const before = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  const claudeDir = path.join(root, 'sessions');
+  const codexHome = path.join(root, 'codex-acp-home');
+  const env = { CLAUDE_CONFIG_DIR: claudeDir, CODEX_HOME: codexHome };
+  // Harbor writes its own settings first; they stay.
+  mkdirSync(codexHome);
+  writeFileSync(path.join(codexHome, 'config.toml'), 'model = "gpt"\ncli_auth_credentials_store = "file"\n');
+  const fake = fakeHarnesses(home, env);
+  const logs = [];
+  const r = configure({ ...options, env, run: fake.run, log: message => logs.push(message) });
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(path.join(claudeDir, '.claude.json'), 'utf8')).mcpServers), ['playwright']);
+  const codex = readCodexConfig(home, env);
+  assert.equal(codex.model, 'gpt');
+  assert.deepEqual(Object.keys(codex.mcp_servers), ['playwright']);
+  assert.deepEqual(codex.mcp_servers.playwright.env, { PLAYWRIGHT_BROWSERS_PATH: '/opt/ms-playwright' }, 'extras go to CODEX_HOME');
+  assert.equal(codex.projects['/work'].trust_level, 'trusted', 'base config goes to CODEX_HOME');
+  assert.ok(codex.plugins['superpowers@agent-runtime']);
+  assert.equal(readFileSync(path.join(home, '.claude.json'), 'utf8'), defaultClaude);
+  assert.equal(readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8'), defaultCodex);
+  assert.match(logs.join('\n'), new RegExp(`claude@${claudeDir}: add MCP server playwright`));
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.deepEqual(Object.keys(managed.mcp).sort(), ['claude', `claude@${claudeDir}`, 'codex', `codex@${codexHome}`]);
+  assert.deepEqual(Object.keys(managed.plugins).sort(), ['claude', `claude@${claudeDir}`, 'codex', `codex@${codexHome}`]);
+  for (const kind of ['mcp', 'plugins']) {
+    for (const key of ['claude', 'codex']) assert.deepEqual(managed[kind][key], before[kind][key], `${kind}.${key} unchanged`);
+  }
+  // Each dir is reconciled against its own record: an unchanged run in either dir writes nothing.
+  fake.calls.length = 0;
+  assert.equal(configure({ ...options, env, run: fake.run }).changed, false);
+  assert.deepEqual(writeCalls(fake.calls), []);
+  const again = fakeHarnesses(home);
+  again.calls.length = 0;
+  const unchanged = configure({ ...options, run: again.run });
+  assert.deepEqual(unchanged.failed, []);
+  assert.deepEqual(writeCalls(again.calls).filter(argv => argv[1] === 'mcp'), []);
+});
+
+test('configure: a server the user added under a managed name in another config dir is left alone', t => {
+  const { root, home, options } = setup(t, { harnesses: ['claude'], markers: [playwright] });
+  configure(options);
+  const claudeDir = path.join(root, 'sessions');
+  mkdirSync(claudeDir);
+  writeFileSync(path.join(claudeDir, '.claude.json'), JSON.stringify({ mcpServers: { playwright: { command: 'mine' } } }));
+  const env = { CLAUDE_CONFIG_DIR: claudeDir };
+  const fake = fakeHarnesses(home, env);
+  const r = configure({ ...options, env, run: fake.run });
+  assert.deepEqual(fake.calls, []);
+  assert.match(r.warnings.join('\n'), new RegExp(`claude@${claudeDir}: MCP server playwright exists and is not managed by adw; left as is`));
+  assert.deepEqual(JSON.parse(readFileSync(path.join(claudeDir, '.claude.json'), 'utf8')).mcpServers, { playwright: { command: 'mine' } });
+});
+
+test('configure: an invalid config file in CLAUDE_CONFIG_DIR names that file', t => {
+  const { root, home, options } = setup(t, { harnesses: ['claude'], markers: [playwright] });
+  const claudeDir = path.join(root, 'sessions');
+  mkdirSync(claudeDir);
+  writeFileSync(path.join(claudeDir, '.claude.json'), '{ broken');
+  const env = { CLAUDE_CONFIG_DIR: claudeDir };
+  const r = configure({ ...options, env, run: fakeHarnesses(home, env).run });
+  assert.equal(r.failed.length, 1);
+  assert.ok(r.failed[0].startsWith(`claude@${claudeDir}: ${claudeDir}/.claude.json is not valid JSON`), r.failed[0]);
+});
+
+test('configure registerOnly registers, but neither imports the old home nor runs the startup hooks or advisories', t => {
+  const { root, state, legacy, startupDir, fake, options } = setup(t, { harnesses: ['claude', 'git'], markers: [playwright, superpowers] });
+  mkdirSync(path.join(legacy, '.codex'), { recursive: true });
+  writeFileSync(path.join(legacy, '.codex', 'config.toml'), 'model = "old"\n');
+  mkdirSync(startupDir);
+  writeFileSync(path.join(startupDir, '50-e2e-seed'), '#!/bin/sh\nexit 0\n');
+  chmodSync(path.join(startupDir, '50-e2e-seed'), 0o755);
+  const workspace = path.join(root, 'project');
+  mkdirSync(path.join(workspace, 'node_modules', '@esbuild', 'win32-x64'), { recursive: true });
+  const hooks = [];
+  const run = argv => (argv[0].startsWith('/') ? (hooks.push(argv[0]), ok()) : fake.run(argv));
+  const r = configure({ ...options, workspace, run, registerOnly: true });
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.warnings, [], 'no advisories');
+  assert.deepEqual(hooks, []);
+  assert.ok(!fake.calls.some(argv => argv[0] === 'git'), 'no safe.directory');
+  assert.ok(fake.calls.some(argv => argv.join(' ') === 'claude plugin install superpowers@superpowers-dev --scope user'));
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.ok(managed.mcp.claude.playwright);
+  assert.equal(managed.legacyHomeImported, undefined);
+  assert.ok(!existsSync(path.join(state, 'home', '.codex')));
+});
+
+const BIN = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'adw-configure');
+
+function runBin(t, args, { managed } = {}) {
+  const root = temp(t, 'adw-configure-bin-');
+  const state = path.join(root, 'state');
+  mkdirSync(state);
+  if (managed !== undefined) writeFileSync(path.join(state, 'managed.json'), managed);
+  // No harness on PATH: only the arguments and managed.json are exercised.
+  return spawnSync(process.execPath, [BIN, ...args], {
+    encoding: 'utf8',
+    env: { HOME: root, PATH: path.join(root, 'empty-bin'), ADW_STATE: state, ADW_WORKSPACE: root },
+  });
+}
+
+test('adw-configure: a failure fails --register-only, never the container start', t => {
+  const plain = runBin(t, [], { managed: '{ broken' });
+  assert.equal(plain.status, 0);
+  assert.match(plain.stderr, /adw-configure: failed: .*managed\.json/);
+  const registerOnly = runBin(t, ['--register-only'], { managed: '{ broken' });
+  assert.equal(registerOnly.status, 1);
+  assert.match(registerOnly.stderr, /adw-configure: failed: .*managed\.json/);
+  assert.equal(runBin(t, ['--register-only']).status, 0);
+});
+
+test('adw-configure refuses an unknown argument', t => {
+  const result = runBin(t, ['--bogus']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--bogus/);
+  assert.match(result.stderr, /--register-only/);
+});
+
+test('configure registerOnly fails when CLAUDE_CONFIG_DIR or CODEX_HOME is set but its CLI is missing; a start only skips it', t => {
+  const { root, home, fake, options } = setup(t, { harnesses: ['opencode'], markers: [playwright] });
+  const env = { CLAUDE_CONFIG_DIR: path.join(root, 'sessions'), CODEX_HOME: path.join(root, 'codex-acp-home') };
+  const r = configure({ ...options, env, registerOnly: true, run: fakeHarnesses(home, env).run });
+  assert.deepEqual(r.failed, [
+    `CLAUDE_CONFIG_DIR is set (${env.CLAUDE_CONFIG_DIR}), but claude is not on PATH; nothing was registered there`,
+    `CODEX_HOME is set (${env.CODEX_HOME}), but codex is not on PATH; nothing was registered there`,
+  ]);
+  const start = configure({ ...options, env, run: fake.run });
+  assert.deepEqual(start.failed, []);
+  const unset = configure({ ...options, registerOnly: true, run: fake.run });
+  assert.deepEqual(unset.failed, []);
 });

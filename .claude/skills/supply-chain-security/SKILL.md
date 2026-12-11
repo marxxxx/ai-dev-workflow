@@ -1,6 +1,6 @@
 ---
 name: supply-chain-security
-description: Use when the ai-dev-workflow image scan (Trivy) fails in CI or on a security/core-refresh PR, the issue "Unresolved image vulnerabilities" appears, entries in docker/.trivyignore.yaml are about to expire, a Dependabot GitHub Actions PR arrives, a published marxx/ai-dev-workflow image is vulnerable, hijacked or compromised, or the maintainer asks about their supply-chain or security duties.
+description: Use when the ai-dev-workflow image scan (Trivy) fails in CI or on a security/core-refresh PR, the issue "Unresolved image vulnerabilities" appears, entries in docker/.trivyignore.yaml are about to expire, a Dependabot GitHub Actions PR arrives, a published ai-dev-workflow base image or Feature on GHCR is vulnerable, hijacked or compromised, or the maintainer asks about their supply-chain or security duties.
 ---
 
 # Supply-chain security
@@ -50,13 +50,13 @@ vulnerable code comes from, why it can't be fixed now, whether the agents reach 
 
 ## What the maintainer does themselves
 
-This account can't do these, so prepare the exact command and hand it over: Docker Hub retags and
-tag deletions, rotating secrets, repository settings and rulesets, the developer notice (draft it).
+This account can't do these, so prepare the exact command and hand it over: GHCR package-visibility changes, retags and
+package-version deletions, rotating secrets, repository settings and rulesets, the developer notice (draft it).
 
 ## Never
 
 - Bump expiry dates in bulk, or add an entry without `expired_at`. A deferral is still an unchecked exception.
 - Lower `GATE_SEVERITY` in `docker/scan.mjs`, or bypass the required checks.
-- Edit derived files (`docker/tools/package*.json`, Dockerfile `ARG`/`FROM` lines): use `inventory.mjs`.
+- Edit derived files (Feature `pins.env`/`package*.json`, `docker/base/Dockerfile` `ARG`/`FROM` lines): use `inventory.mjs`.
 - Roll back a pin with `inventory.mjs update`: it resolves npm's `latest`. Edit `inventory.json` by hand, then `sync`.
-- Merge into `main` during an incident before the fix: every merge republishes the current pins as `latest`.
+- Merge into `main` during an incident before the fix: every push to `main` runs `features.yml`, which publishes the base image when it changed and every Feature version not yet on GHCR.

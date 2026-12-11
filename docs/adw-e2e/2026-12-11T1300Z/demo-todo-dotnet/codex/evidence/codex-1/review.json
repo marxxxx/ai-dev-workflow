@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff, including PATCH presence/null semantics, the 400 validation cases, and the UTC overdue rule.",
+    "scope": "The diff adds a design doc under docs/ and an unrelated `.adw/project.json` `agentDev.discardPlan` setting. It also adds an unrequested 400 for an invalid `overdueOnly` value, though that is part of the approved spec.",
+    "tests": "Store, API and page tests cover boundaries, PATCH semantics, invalid inputs and the filter, and none were removed. The interactive checkbox toggle is only tested through Playwright, and some tests depend on the real UtcNow clock.",
+    "conventions": "The change follows the data-testid, TDD and no-new-package rules and keeps the existing error shape. AGENTS.md was not updated with the new test IDs.",
+    "architecture": "The overdue rule lives in one place on `Todo`, the store does the filtering, and the page keeps calling the shared store directly. The `HasDueDate` init-accessor trick is a bit awkward but contained.",
+    "codeQuality": "The code is compact and handles the edge cases, using `DateOnly` and a `today` value computed once per list call. `IsOverdue` reads the clock on every access, and the PATCH presence tracking is somewhat clever."
+  },
+  "error": null
+}

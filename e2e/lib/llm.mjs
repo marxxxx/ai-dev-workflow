@@ -172,12 +172,15 @@ const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
 // Named only: docker copies their values from its own environment, so they never reach argv.
 const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
 
-// E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh). AGENT_TOOLSTACK_ONLY=1
-// configures only the tool stack: a calibration checkout has no .adw/project.json, and a judge needs no ticketing.
+// E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh).
 // `env` is the command's own non-secret settings (ADW_OPENCODE_CONFIG); `authMounts` are `host:container` login files.
 // `readOnly` mounts the checkout read-only (the review judge).
-function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }) {
-  return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1', '-e', 'AGENT_TOOLSTACK_ONLY=1',
+// HOST_UID/HOST_GID map dev to the host's ids, so the host-owned checkout stays writable (the task image's entrypoint,
+// the old compose image's entrypoint). `legacy` adds AGENT_TOOLSTACK_ONLY=1, which the old compose image's wrapper reads;
+// Plan 4 (adw e2e on the devcontainer CLI) removes it together with composeRunArgs.
+function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env, legacy = false }) {
+  return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1',
+    ...(legacy ? ['-e', 'AGENT_TOOLSTACK_ONLY=1'] : []),
     ...[...AUTH_ENV, ...envNames].flatMap((k) => ['-e', k]), ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     '-v', `${checkout}:/workspace${readOnly ? ':ro' : ''}`, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
 }
@@ -192,7 +195,7 @@ export const composeRunArgs = ({ composeFile, certsFile = null, overrideFile = n
   authMounts = [] }) => ({ name, checkout, readOnly = false, mounts = [], argv, env = {} }) => ['compose',
   ...(projectDirectory ? ['--project-directory', projectDirectory] : []), '-f', composeFile,
   ...(certsFile ? ['-f', certsFile] : []), ...(overrideFile ? ['-f', overrideFile] : []), '-p', project,
-    'run', '--rm', '-T', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }), service, ...argv];
+    'run', '--rm', '-T', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env, legacy: true }), service, ...argv];
 
 // `run` has spawnSync's signature, `buildArgs` makes the docker argv for the container command. Returns the answer's JSON
 // object or throws an error labelled `<role> (<harness>)`. `onStdout` gets the raw output before it is judged,

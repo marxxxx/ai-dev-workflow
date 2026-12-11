@@ -32,7 +32,7 @@ const AUTH_ENV = {
   opencode: [],
 };
 
-// What docker/entrypoint.sh exports when the certs overlay installs a CA bundle; docker exec skips the entrypoint,
+// What the project image's entrypoint exports when the certs overlay installs a CA bundle; docker exec skips the entrypoint,
 // so the run sets them (container paths, no secrets) for every exec to inherit.
 const CA_ENV = ['NODE_EXTRA_CA_CERTS=/etc/ssl/agent-extra-ca.pem', 'SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt',
   'REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt'];

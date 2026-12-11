@@ -1,0 +1,8 @@
+85feae0 chore: discard completed plan and remember agent-dev preference
+2d2438c docs: record completed plan and verification results
+5403660 test: preserve existing todos when running browser checks
+45b9538 feat: show due dates and filter overdue todos in the list
+adcf23c feat: filter todos by overdue status through the API
+ed65378 feat: add validated todo due dates and live overdue status
+d80a6a6 docs: approve ticket 1 scope and outline implementation plan
+3f03513 docs: specify due dates and overdue filtering for ticket 1

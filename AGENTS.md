@@ -127,13 +127,17 @@ publishes to npm via trusted publishing (it skips versions already on npm).
 ## Container images (`docker/`)
 
 Hand-maintained, not generated. `docker/tools/inventory.json` is the single source for tool pins;
-`docker/tools/package.json`, its lockfile, `docker/tools/harness/*/package.json` and their lockfiles,
-`docker/tools/image-inventory.json`, `e2e/local/image/package.json` and its lockfile, the `FROM`/`ARG` pins of the one
-`docker/Dockerfile`, the `image:` line of
-`agent-src/container/compose.dind.yml`, `agent-src/config/skills.json` (`agentSkills`),
 `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
-`agent-src/config/features.json` and `docker/tools/build/` are derived — never
+`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile,
+the `ARG` pins of `docker/base/Dockerfile`, the `image:` line of `agent-src/container/compose.dind.yml`,
+`agent-src/config/skills.json` (`agentSkills`) and `agent-src/config/features.json` are derived — never
 hand-edit them (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
+
+`node docker/build.mjs` builds the base image from `docker/base/Dockerfile`, then the test images
+(`ai-dev-workflow[-node|-dotnet]`) from the Features with `devcontainer build`; `verify-runtime.sh` and
+`docker/scan.mjs` check them (`ai-dev-workflow-dind`, generic plus docker-in-docker, is only scanned),
+`build.mjs published` builds what GHCR serves. Nothing is published to
+Docker Hub any more.
 
 The Dev Container Features live in `features/` (`src/<id>/`, tests in `test/`, run through
 `node features/run-tests.mjs`) and their base image in `docker/base/`; both are published to GHCR by
@@ -141,16 +145,16 @@ The Dev Container Features live in `features/` (`src/<id>/`, tests in `test/`, r
 patch; `check` fails without it). `release.yml` gates on `node docker/tools/ghcr.mjs check-published`.
 
 Nothing is published unscanned: CI's `container` job runs `docker/scan.mjs` (Trivy) after
-`verify-runtime.sh` and fails on fixable CRITICAL/HIGH findings before the push. Accepted findings
+`verify-runtime.sh` and fails on fixable CRITICAL/HIGH findings; `features.yml` scans again before it publishes. Accepted findings
 go in `docker/.trivyignore.yaml`, each with a statement and an expiry. `image-scan.yml` rescans the
-published images nightly and opens a core-refresh PR. Every `uses:` is pinned to a commit SHA
+published composition nightly and opens a core-refresh PR. Every `uses:` is pinned to a commit SHA
 (zizmor enforces it). Dependabot (`.github/dependabot.yml`) bumps the Actions pins only; never add npm
 or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer duties, finding triage and incidents:
 `docs/supply-chain-security.md` (skill `supply-chain-security`).
 
 ## E2E self-test (`e2e/`)
 
-Hand-maintained, not generated. The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
+Hand-maintained, not generated. The Harbor tasks build `FROM` the local test images (`node docker/build.mjs` first). The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
 `agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all three harnesses and on
 every task in `config.tasks` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) with a
 simulated user and a throwaway Gitea; results land in

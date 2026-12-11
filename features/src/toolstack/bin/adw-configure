@@ -3,10 +3,13 @@
 // plugins of the installed Features with every installed harness and does the runtime setup.
 // Exits 0 even when a harness fails, so a broken user config never blocks the container start;
 // the failure names the file.
+// --register-only: only the registration (MCP servers, plugins, Codex base config), into the config
+// dirs of $CLAUDE_CONFIG_DIR / $CODEX_HOME, for a harness started with another one. Exits 1 on a failure.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { MARKERS_DIR, STATE_DIR, configure } from '../lib/configure.mjs';
 import { resolveWorkspace } from '../lib/runtime.mjs';
 
@@ -28,19 +31,32 @@ function run(argv) {
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr || result.error?.message || '' };
 }
 
+let registerOnly;
+try {
+  registerOnly = parseArgs({ options: { 'register-only': { type: 'boolean' } } }).values['register-only'] ?? false;
+} catch (error) {
+  console.error(`adw-configure: ${error.message}\nusage: adw-configure [--register-only]`);
+  process.exit(2);
+}
+
+let failed = false;
 try {
   const result = configure({
     home: homedir(),
+    env: { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME },
     state: process.env.ADW_STATE || STATE_DIR,
     workspace: resolveWorkspace({ env: process.env, run, cwd: process.cwd() }),
     markersDir: MARKERS_DIR,
+    registerOnly,
     run,
     commandExists,
     log: message => console.log(`adw-configure: ${message}`),
   });
   for (const warning of result.warnings) console.warn(`adw-configure: warning: ${warning}`);
   for (const failure of result.failed) console.error(`adw-configure: failed: ${failure}`);
+  failed = result.failed.length > 0;
 } catch (error) {
   console.error(`adw-configure: failed: ${error.message}`);
+  failed = true;
 }
-process.exitCode = 0;
+process.exitCode = registerOnly && failed ? 1 : 0;

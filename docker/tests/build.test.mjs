@@ -3,79 +3,107 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertPublished, assertRepository, basePlan, basePublishPlan, buildPlan, defaultTag, publishPlan, pushedDigest, remoteLookup, sameImage, VARIANTS } from '../build.mjs';
+import { assertPublished, assertRepository, basePlan, basePublishPlan, defaultTag, DEVCONTAINER_CLI, main, pushedDigest, remoteLookup, sameImage, testImagePlan,
+  VARIANTS } from '../build.mjs';
+import { PUBLISHED_COMPOSITION } from '../devcontainer-fixture.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
 
-test('builds every variant from the one Dockerfile with its stack', () => {
-  const plan = buildPlan({ tag: '2026.09.11', revision: 'abc123' });
-  assert.deepEqual(plan.map(s => s.image), ['ai-dev-workflow', 'ai-dev-workflow-node', 'ai-dev-workflow-dotnet']);
-  assert.deepEqual(VARIANTS.map(v => v.stack), ['generic', 'node', 'dotnet']);
-  for (const [i, stack] of ['generic', 'node', 'dotnet'].entries()) {
-    const args = plan[i].args;
-    assert.deepEqual(args.slice(0, 4), ['buildx', 'build', '-f', path.join(dockerDir, 'Dockerfile')]);
-    assert.equal(args[args.indexOf('--build-arg') + 1], `STACK=${stack}`);
-    for (const expected of [`${plan[i].image}:2026.09.11`, `${plan[i].image}:latest`, '--load', '--provenance=false', '--sbom=false',
-      'org.opencontainers.image.version=2026.09.11', 'org.opencontainers.image.revision=abc123']) assert.ok(args.includes(expected), expected);
-    assert.equal(args.at(-1), dockerDir);
-    assert.ok(!args.includes('--cache-from'));
-    assert.ok(!args.includes('--no-cache'));
-  }
+test('testImagePlan tags the date tag and latest, without --no-cache', () => {
+  const [cli, args] = testImagePlan({ tag: '2026.12.08', stack: 'node', workspace: '/w', cli: 'devcontainer' });
+  assert.equal(cli, 'devcontainer');
+  assert.deepEqual(args, ['build', '--workspace-folder', '/w', '--image-name', 'ai-dev-workflow-node:2026.12.08', '--image-name', 'ai-dev-workflow-node:latest']);
+  assert.deepEqual(VARIANTS.map(v => v.stack), ['generic', 'node', 'dotnet', 'dind']);
+  assert.equal(testImagePlan({ tag: 't', stack: 'dind', workspace: '/w' })[1][4], 'ai-dev-workflow-dind:t');
 });
 
-test('passes --no-cache to every build when requested', () => {
-  const plan = buildPlan({ tag: 't', revision: 'r', noCache: true });
-  assert.ok(plan.every(step => step.args.includes('--no-cache')));
+test('testImagePlan rejects bad tags and unknown stacks', () => {
+  assert.throws(() => testImagePlan({ tag: 'bad tag', stack: 'node', workspace: '/w' }), /tag/);
+  assert.throws(() => testImagePlan({ tag: 't', stack: 'go', workspace: '/w' }), /stack/);
+});
+
+test('main refuses to build when findDrift reports drift', () => {
+  const calls = [];
+  const status = main([], { findDrift: () => ['x'], spawn: (...call) => { calls.push(call); return { status: 0 }; } });
+  assert.equal(status, 1);
+  assert.deepEqual(calls, []);
+});
+
+test('main builds the base, then the test images and the dind scan image on it, and --no-cache only reaches the base', () => {
+  const calls = [];
+  const spawn = (command, args) => { calls.push([command, args]); return { status: 0 }; };
+  assert.equal(main(['--tag', 't', '--no-cache'], { findDrift: () => [], spawn }), 0);
+  assert.equal(calls.length, 5);
+  assert.equal(calls[0][0], 'docker');
+  assert.ok(calls[0][1].includes('--no-cache') && calls[0][1].includes('ai-dev-workflow-base:t'));
+  assert.deepEqual(calls.slice(1).map(([, args]) => args[args.indexOf('--image-name') + 1]),
+    ['ai-dev-workflow:t', 'ai-dev-workflow-node:t', 'ai-dev-workflow-dotnet:t', 'ai-dev-workflow-dind:t']);
+  for (const [, args] of calls.slice(1)) assert.ok(!args.includes('--no-cache'));
+});
+
+test('main rejects an unknown command instead of building everything', () => {
+  const calls = [];
+  const spawn = (...call) => { calls.push(call); return { status: 0 }; };
+  for (const args of [['push'], ['push', '--tag', 't'], ['--tag', 't', 'push'], ['base', 'extra']]) {
+    assert.throws(() => main(args, { findDrift: () => [], spawn }), /unknown command/, args.join(' '));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('main rejects --cache-from outside the base command instead of ignoring it', () => {
+  const calls = [];
+  const spawn = (...call) => { calls.push(call); return { status: 0 }; };
+  for (const args of [['--cache-from', 'ghcr.io/o/r/base'], ['published', '--cache-from', 'ghcr.io/o/r/base'],
+    ['push-base', '--repository', 'ghcr.io/o/r/base', '--cache-from', 'ghcr.io/o/r/base']]) {
+    assert.throws(() => main(args, { findDrift: () => [], spawn }), /--cache-from/, args.join(' '));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('main published builds the published composition from features.json, and nothing else', () => {
+  const base = `ghcr.io/x/base@sha256:${'c'.repeat(64)}`;
+  const featuresConfig = { registry: 'ghcr.io/x', base, features: Object.fromEntries(PUBLISHED_COMPOSITION.map(id => [id, '1.2.3'])) };
+  const calls = [];
+  let config;
+  let workspace;
+  const spawn = (command, args) => {
+    calls.push([command, args]);
+    workspace = args[args.indexOf('--workspace-folder') + 1];
+    config = JSON.parse(readFileSync(path.join(workspace, '.devcontainer/devcontainer.json'), 'utf8'));
+    return { status: 0 };
+  };
+  assert.equal(main(['published'], { findDrift: () => { throw new Error('no drift check'); }, spawn, featuresConfig }), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], DEVCONTAINER_CLI);
+  assert.deepEqual(calls[0][1], ['build', '--workspace-folder', workspace, '--image-name', 'ai-dev-workflow-published:latest']);
+  assert.equal(config.image, base);
+  assert.deepEqual(Object.keys(config.features), PUBLISHED_COMPOSITION.map(id => `ghcr.io/x/${id}:1.2.3`));
+  assert.ok(!existsSync(workspace), 'the throwaway workspace is removed');
+  assert.throws(() => main(['published'], { spawn, featuresConfig: { ...featuresConfig, base: null } }), /base/);
+});
+
+test('main stops at the first failing build', () => {
+  const calls = [];
+  assert.equal(main([], { findDrift: () => [], spawn: (...call) => { calls.push(call); return { status: 3 }; } }), 3);
+  assert.equal(calls.length, 1);
 });
 
 test('rejects tags Docker would not accept', () => {
   for (const tag of ['', 'bad tag', '-leading', 'x'.repeat(129)]) {
-    assert.throws(() => buildPlan({ tag, revision: 'r' }), /tag/);
+    assert.throws(() => basePlan({ tag, revision: 'r' }), /tag/);
   }
 });
 
-test('builds with the published image of the same variant as cache', () => {
-  const plan = buildPlan({ tag: 't', revision: 'r', cacheFrom: 'marxx/ai-dev-workflow' });
-  assert.equal(plan[1].args[plan[1].args.indexOf('--cache-from') + 1], 'type=registry,ref=marxx/ai-dev-workflow:node-latest');
-  assert.ok(plan.every(s => s.args[s.args.indexOf('--cache-to') + 1] === 'type=inline'));
-});
-
-test('rejects an invalid cache repository', () => {
-  assert.throws(() => buildPlan({ tag: 't', revision: 'r', cacheFrom: 'Marxx/x' }), /repository/);
-});
-
-test('the publish build pushes both tags and never passes --no-cache', () => {
-  const args = publishPlan({ tag: '2026.12.04', revision: 'r', repository: 'marxx/ai-dev-workflow', variant: VARIANTS[2] });
-  for (const expected of ['marxx/ai-dev-workflow:dotnet-2026.12.04', 'marxx/ai-dev-workflow:dotnet-latest', '--push', 'STACK=dotnet']) assert.ok(args.includes(expected), expected);
-  assert.ok(!args.includes('--no-cache') && !args.includes('--load'));
-});
-
-test('the publish build matches the local build apart from tags, output and cache', () => {
-  const strip = args => {
-    const out = [];
-    for (let i = 0; i < args.length; i++) {
-      if (['-t', '--cache-from', '--cache-to'].includes(args[i])) i++;
-      else if (!['--load', '--push'].includes(args[i])) out.push(args[i]);
-    }
-    return out;
-  };
-  const local = buildPlan({ tag: 't', revision: 'r' })[1].args;
-  const publish = publishPlan({ tag: 't', revision: 'r', repository: 'marxx/x', variant: VARIANTS[1] });
-  assert.deepEqual(strip(publish), strip(local));
-  assert.equal(publish[publish.indexOf('--cache-from') + 1], 'type=registry,ref=marxx/x:node-latest');
-  assert.equal(publish[publish.indexOf('--cache-to') + 1], 'type=inline');
-});
-
 test('accepts a registry host with port as repository', () => {
-  assert.ok(publishPlan({ tag: 't', revision: 'r', repository: 'localhost:5000/adw', variant: VARIANTS[0] }).includes('localhost:5000/adw:latest'));
-  assert.throws(() => publishPlan({ tag: 't', revision: 'r', repository: 'Marxx/x', variant: VARIANTS[0] }), /repository/);
+  assert.ok(basePublishPlan({ tag: 't', revision: 'r', repository: 'localhost:5000/adw' }).includes('localhost:5000/adw:latest'));
+  assert.throws(() => basePublishPlan({ tag: 't', revision: 'r', repository: 'Marxx/x' }), /repository/);
 });
 
 test('rejects invalid push repositories and tags', () => {
   for (const repository of ['', 'ai-dev-workflow', 'Marxx/ai-dev-workflow', 'marxx/ai dev']) {
-    assert.throws(() => publishPlan({ tag: '2026.09.11', repository, variant: VARIANTS[0] }), /repository/);
+    assert.throws(() => basePublishPlan({ tag: '2026.09.11', repository }), /repository/);
   }
-  assert.throws(() => publishPlan({ tag: 'bad tag', repository: 'marxx/ai-dev-workflow', variant: VARIANTS[0] }), /tag/);
+  assert.throws(() => basePublishPlan({ tag: 'bad tag', repository: 'marxx/ai-dev-workflow' }), /tag/);
 });
 
 const local = (config = {}, layers = ['sha256:a', 'sha256:b']) => ({
@@ -128,71 +156,12 @@ test('defaults the tag to the local build date', () => {
   assert.equal(defaultTag(new Date(2026, 8, 1, 23, 30)), '2026.09.01');
 });
 
-const dockerfile = () => readFileSync(path.join(dockerDir, 'Dockerfile'), 'utf8');
-
-test('the variant Dockerfiles are merged into the one Dockerfile', () => {
-  for (const file of ['Dockerfile.node', 'Dockerfile.dotnet']) assert.ok(!existsSync(path.join(dockerDir, file)), file);
-});
-
-test('the Dockerfile orders layers stable to volatile', () => {
-  const text = dockerfile();
-  const markers = [
-    / AS core$/m, /^FROM core AS stack-generic$/m, / AS stack-node$/m, / AS stack-dotnet$/m, /^FROM stack-\$\{STACK\}$/m,
-    /^COPY tools\/harness\/codex\//m, /^COPY tools\/harness\/claude\//m, /^COPY tools\/harness\/opencode\//m,
-    /^COPY tools\/image-inventory\.json /m, /^COPY launch-agent\.mjs /m,
-  ];
-  const indexes = markers.map(marker => {
-    const match = marker.exec(text);
-    assert.ok(match, `missing ${marker}`);
-    return match.index;
-  });
-  for (let i = 1; i < indexes.length; i++) assert.ok(indexes[i - 1] < indexes[i], `${markers[i - 1]} before ${markers[i]}`);
-  assert.match(text.slice(0, indexes[0]), /^ARG STACK=generic$/m);
-});
-
-// Dockerfile instructions without comments and blank lines, continuation lines joined.
-function instructions(text) {
-  const result = [];
-  let current = '';
-  for (const line of text.split('\n')) {
-    if (!current && (/^\s*#/.test(line) || !line.trim())) continue;
-    current += `${line}\n`;
-    if (!line.endsWith('\\')) {
-      result.push(current);
-      current = '';
-    }
-  }
-  if (current) result.push(current);
-  return result;
-}
-
-test('each pinned ARG is declared right before the step that uses it', () => {
-  const steps = instructions(dockerfile());
-  const firstFrom = steps.findIndex(step => step.startsWith('FROM '));
-  let checked = 0;
-  for (let i = firstFrom; i < steps.length; i++) {
-    const name = /^ARG ([A-Za-z_][A-Za-z0-9_]*)=/.exec(steps[i])?.[1];
-    if (!name) continue;
-    const next = steps.slice(i + 1).find(step => !step.startsWith('ARG '));
-    assert.ok(next, `ARG ${name} is never used`);
-    assert.ok(next.includes(`\${${name}}`) || new RegExp(`\\$${name}\\b`).test(next),
-      `ARG ${name} is not used by the step right after it:\n${next}`);
-    checked++;
-  }
-  assert.ok(checked >= 11, `only ${checked} pinned ARGs found`);
-});
-
 test('assertPublished fails when the pushed layers differ from the tested image', () => {
   const local = { RootFS: { Layers: ['sha256:a', 'sha256:b'] } };
   assert.doesNotThrow(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a', 'sha256:b'] } }, 'r:latest'));
   assert.throws(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a', 'sha256:c'] } }, 'r:latest'), /r:latest.*differ/);
   assert.throws(() => assertPublished(local, { rootfs: { diff_ids: ['sha256:a'] } }, 'r:latest'), /differ/);
   assert.throws(() => assertPublished(local, null, 'r:latest'), /differ/);
-});
-
-test('the Dockerfile uses no instruction the OCI config comparison in sameImage cannot see', () => {
-  const dockerfile = readFileSync(path.join(dockerDir, 'Dockerfile'), 'utf8');
-  assert.doesNotMatch(dockerfile, /^\s*(HEALTHCHECK|SHELL|ONBUILD)\b/im);
 });
 
 test('basePlan builds docker/base/Dockerfile with the date tag and latest', () => {
@@ -209,7 +178,7 @@ test('basePublishPlan pushes to the GHCR repository', () => {
 
 // Without the published layers as cache, every CI build of the base gives new layers (apt-get upgrade, useradd),
 // sameImage never matches and each push to main republishes the base under a new digest.
-test('the base builds take the published base as cache, as the variants do', () => {
+test('the base build and its push take the published base as cache', () => {
   const repository = 'ghcr.io/marxxxx/ai-dev-workflow/base';
   const cacheFlags = args => [args[args.indexOf('--cache-from') + 1], args[args.indexOf('--cache-to') + 1]];
   assert.deepEqual(cacheFlags(basePlan({ tag: 't', revision: 'r', cacheFrom: repository })), [`type=registry,ref=${repository}:latest`, 'type=inline']);

@@ -17,39 +17,10 @@ opencode_resolves() {
     if (problems.length) { console.error(problems.join("; "), JSON.stringify(sources, null, 2)); process.exit(1); }' "$out"
 }
 
-# Ported from docker/verify-agent-config.sh: the plugin registers its skills asynchronously, so a running
-# server (on the global config adw-configure wrote) is asked until brainstorming shows up. A free port each
-# run; a server that exits fails at once.
+# The probe is shared with docker/tests/devcontainer-smoke.mjs; it sits next to this script.
+probe="$(cd "$(dirname "$0")" && pwd)/opencode-skills.cjs"
 opencode_has_superpowers_skills() {
-  (cd /tmp && node - <<'NODE'
-const { spawn, spawnSync } = require('node:child_process');
-(async () => {
-  const port = await new Promise((resolve, reject) => {
-    const probe = require('node:net').createServer().once('error', reject);
-    probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
-  });
-  const env = { ...process.env, OPENCODE_PASSWORD: require('node:crypto').randomUUID() };
-  const server = spawn('opencode', ['serve', '--hostname', '127.0.0.1', '--port', String(port)],
-    { cwd: '/tmp', env, stdio: ['ignore', 'ignore', 'pipe'] });
-  let stderr = '';
-  let exited = null;
-  server.stderr.on('data', chunk => { stderr += chunk; });
-  server.on('exit', (code, signal) => { exited = signal ?? code; });
-  try {
-    let skills = [];
-    for (let attempt = 0; attempt < 30 && !skills.includes('brainstorming'); attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      if (exited !== null) throw new Error(`OpenCode server exited (${exited}): ${stderr.trim()}`);
-      const listed = spawnSync('opencode', ['--server', `http://127.0.0.1:${port}`, 'api', 'skill.list'], { cwd: '/tmp', env, encoding: 'utf8' });
-      if (listed.status === 0) skills = JSON.parse(listed.stdout).data.map(skill => skill.id);
-    }
-    if (!skills.includes('brainstorming')) throw new Error(`OpenCode did not register Superpowers skills: ${skills.join(', ')}`);
-  } finally {
-    server.kill();
-  }
-})().catch(error => { console.error(error); process.exit(1); });
-NODE
-  )
+  (cd /tmp && node "$probe")
 }
 
 # The text of `codex mcp get` folds env and env_vars into one masked "env:" line; --json tells them apart.
@@ -62,6 +33,24 @@ codex_forwards_key() {
       console.error(JSON.stringify(transport, null, 2)); process.exit(1);
     }' "$out"
 }
+
+# Harbor starts its ACP targets with their own CLAUDE_CONFIG_DIR / CODEX_HOME: --register-only registers there too,
+# and the keys already in that config.toml stay. Not below /tmp: there Codex warns about its helper binaries on stderr,
+# which codex_forwards_key reads along with the JSON.
+other_dirs="$(mktemp -d -p "$HOME")"
+register_into_other_dirs() {
+  mkdir -p "$other_dirs/codex"
+  printf 'model = "harbor"\n' >"$other_dirs/codex/config.toml"
+  CLAUDE_CONFIG_DIR="$other_dirs/claude" CODEX_HOME="$other_dirs/codex" adw-configure --register-only
+}
+other_dirs_registered() (
+  export CLAUDE_CONFIG_DIR="$other_dirs/claude" CODEX_HOME="$other_dirs/codex"
+  claude_lists serena playwright context7 && claude_has_superpowers && codex_forwards_key || return 1
+  grep -q '^model = "harbor"$' "$CODEX_HOME/config.toml" || { cat "$CODEX_HOME/config.toml"; return 1; }
+  codex plugin list --json | node -e '
+    const { installed } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    if (!installed.some(plugin => plugin.pluginId === "superpowers@agent-runtime" && plugin.enabled)) { console.error(installed); process.exit(1); }'
+)
 
 configured_files() {
   printf '%s\n' /var/lib/adw/state/managed.json "$HOME/.claude.json" "$HOME/.codex/config.toml" "$HOME"/.config/opencode/opencode.json*
@@ -85,6 +74,8 @@ check "codex mcp get context7 forwards CONTEXT7_API_KEY as env_vars" codex_forwa
 check "opencode resolves mcp.servers.playwright and plugins /opt/superpowers" opencode_resolves
 check "opencode loads the Superpowers skills (brainstorming)" opencode_has_superpowers_skills
 check "the CONTEXT7_API_KEY value is in no config" no_secret_in_configs
+check "adw-configure --register-only registers into \$CLAUDE_CONFIG_DIR and \$CODEX_HOME" register_into_other_dirs
+check "claude and codex list the servers and Superpowers in those dirs; Harbor's config.toml keys stay" other_dirs_registered
 check "a second adw-configure leaves managed.json and the harness configs untouched" second_start_writes_nothing
 
 reportResults

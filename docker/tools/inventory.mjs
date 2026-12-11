@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Container tool pins. tools/inventory.json is the single source of truth; this script
-// renders the derived pins (tools/package.json + lockfile, one per harness CLI, Dockerfile FROM/ARGs, the dind
-// overlay's image, the agent skills config adw installs into projects), checks
-// them for drift and resolves upstream updates. Host-side only; Node builtins only.
+// renders the derived pins (each Dev Container Feature's package.json + lockfile and pins.env, the base Dockerfile's
+// FROM/ARGs, the build tooling, the e2e ACP layer, the dind overlay's image, the agent skills config adw installs into
+// projects, features/versions.json and features.json), checks them for drift and resolves upstream updates.
+// Host-side only; Node builtins only.
 //
 //   node docker/tools/inventory.mjs check              exit 1 if a derived pin drifted
 //   node docker/tools/inventory.mjs sync               rewrite derived pins after editing inventory.json
 //   node docker/tools/inventory.mjs outdated [--json]  list available updates, advisories and whether the core refresh is due (network)
 //   node docker/tools/inventory.mjs update [--harnesses | --core | --only a,b]  apply updates, then sync (network)
 //
-// Harness CLIs move often and only touch their own layer; everything else in the image (the core) is refreshed
+// Harness CLIs move often and only touch their own Feature; everything else (the core) is refreshed
 // as a whole every updatePolicy.coreRefreshIntervalDays days, or earlier for a new advisory of at least
-// updatePolicy.auditMinSeverity (npm audit of the core lockfile, Node.js security releases). The last refresh is
-// recorded in inventory.json (coreRefresh) and rendered into the Dockerfile as ARG CORE_REFRESH.
+// updatePolicy.auditMinSeverity (npm audit of the non-harness Feature lockfiles, Node.js security releases). The last
+// refresh is recorded in inventory.json (coreRefresh) and rendered into base/Dockerfile as ARG CORE_REFRESH.
 //
 // Exit codes: 0 ok; 1 failure or drift; 2 usage; 3 `outdated --json` only: the core refresh is due.
 import { spawnSync } from 'node:child_process';
@@ -24,12 +25,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { manifestDigest } from './ghcr.mjs';
-import { HARNESSES, versionOf } from './verify-versions.mjs';
+
+// The harness CLIs; each gets a Feature of its own (FEATURE_HARNESS), so a bump of one never touches the others.
+export const HARNESSES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', opencode: '@opencode/cli' };
+
+// "npm:typescript@5.9.3" -> "5.9.3"; plain versions are returned unchanged.
+export function versionOf(spec) {
+  return spec.slice(spec.lastIndexOf('@') + 1);
+}
 
 const DOCKER_DIR = fileURLToPath(new URL('..', import.meta.url));
 const INVENTORY = 'tools/inventory.json';
-const PACKAGE_JSON = 'tools/package.json';
-const LOCKFILE = 'tools/package-lock.json';
 // An init template; the inventory pins its image line.
 const DIND_OVERLAY = '../agent-src/container/compose.dind.yml';
 // Read by adw init/upgrade, which install these skills into consuming projects with `npx skills`.
@@ -37,17 +43,6 @@ const SKILLS_CONFIG = '../agent-src/config/skills.json';
 // The ACP tooling adw e2e layers on a project's dev image (e2e/local/image), never part of the dev images.
 const E2E_PACKAGE_JSON = '../e2e/local/image/package.json';
 const E2E_LOCKFILE = '../e2e/local/image/package-lock.json';
-// What is baked into the images, without the pins that only change the host side (e2e, skills, dind, policy).
-const IMAGE_INVENTORY = 'tools/image-inventory.json';
-const IMAGE_INVENTORY_KEYS = ['baseImage', 'npmPackages', 'harnessNpmPackages', 'systemTools', 'sourceRevisions', 'derivedImages'];
-// Each harness CLI gets its own package.json + lockfile, so a bump of one never touches the others' layers.
-const harnessGroup = short => ({
-  id: `harness-${short}`,
-  harness: true,
-  packages: inventory => ({ [HARNESSES[short]]: inventory.harnessNpmPackages[HARNESSES[short]] }),
-  manifest: `tools/harness/${short}/package.json`,
-  lockfile: `tools/harness/${short}/package-lock.json`,
-});
 // The Dev Container Features (features/src/<id>/): each npm Feature has its own package.json + lockfile, and a
 // Feature with pins gets a pins.env that its install.sh reads. The ids are the registry names.
 export const FEATURES_DIR = fileURLToPath(new URL('../../features', import.meta.url));
@@ -99,34 +94,18 @@ const featureGroups = [
 ];
 // Each npm group and the package.json + lockfile derived from it. `harness` groups move with the harness updates.
 const NPM_GROUPS = [
-  { id: 'core', packages: inventory => inventory.npmPackages, manifest: PACKAGE_JSON, lockfile: LOCKFILE },
   { id: 'e2e', packages: inventory => inventory.e2eNpmPackages, manifest: E2E_PACKAGE_JSON, lockfile: E2E_LOCKFILE },
   { id: 'build', packages: inventory => inventory.buildNpmPackages, manifest: 'tools/build/package.json', lockfile: 'tools/build/package-lock.json' },
-  ...Object.keys(HARNESSES).map(harnessGroup),
   ...featureGroups,
 ];
 const BASE_DOCKERFILE = 'base/Dockerfile';
 const FEATURES_CONFIG = '../agent-src/config/features.json';
 const FEATURE_REGISTRY = 'ghcr.io/marxxxx/ai-dev-workflow';
-const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), ...Object.keys(FEATURE_PINS).map(featurePinsFile), IMAGE_INVENTORY, 'Dockerfile', BASE_DOCKERFILE, DIND_OVERLAY, SKILLS_CONFIG];
+const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), ...Object.keys(FEATURE_PINS).map(featurePinsFile), BASE_DOCKERFILE, DIND_OVERLAY, SKILLS_CONFIG];
 
 export const EXIT_REFRESH_DUE = 3;
 
 const DOCKERFILE_ARGS = {
-  Dockerfile: {
-    CORE_REFRESH: inventory => inventory.coreRefresh.date,
-    UV_VERSION: inventory => inventory.systemTools.uv,
-    SERENA_REVISION: inventory => inventory.sourceRevisions.serena,
-    SUPERPOWERS_REVISION: inventory => inventory.sourceRevisions.superpowers,
-    AZURE_CLI_VERSION: inventory => inventory.systemTools.azureCliDebianPackage,
-    AZURE_DEVOPS_EXTENSION_VERSION: inventory => inventory.systemTools.azureDevOpsCliExtension,
-    DOCKER_CLI_VERSION: inventory => inventory.systemTools.dockerCliDebianPackage,
-    DOCKER_BUILDX_VERSION: inventory => inventory.systemTools.dockerBuildxDebianPackage,
-    DOCKER_COMPOSE_VERSION: inventory => inventory.systemTools.dockerComposeDebianPackage,
-    TEA_VERSION: inventory => inventory.systemTools.tea,
-    DOTNET_SDK_VERSION: inventory => inventory.derivedImages.dotnetSdk,
-    DOTNET_EF_VERSION: inventory => inventory.derivedImages.dotnetEf,
-  },
   [BASE_DOCKERFILE]: {
     CORE_REFRESH: inventory => inventory.coreRefresh.date,
   },
@@ -140,7 +119,7 @@ const DOCKER_DEBIAN_PACKAGES = {
   dockerComposeDebianPackage: 'docker-compose-plugin',
 };
 
-// Tracked at the default branch HEAD, which is what the Dockerfile fetches by revision.
+// Tracked at the default branch HEAD, which is what the serena and superpowers Features fetch by revision.
 const SOURCE_REPOSITORIES = {
   serena: 'https://github.com/oraios/serena.git',
   superpowers: 'https://github.com/obra/superpowers.git',
@@ -165,10 +144,6 @@ function replaceLine(text, pattern, line, file) {
   return text.replace(pattern, () => line);
 }
 
-export function imageInventory(inventory) {
-  return Object.fromEntries(IMAGE_INVENTORY_KEYS.map(key => [key, inventory[key]]));
-}
-
 export function renderPinsEnv(id, inventory) {
   const lines = Object.entries(FEATURE_PINS[id]).map(([key, value]) => `${key}=${value(inventory)}`).sort();
   return `# Derived from docker/${INVENTORY}: edit that, then run node docker/tools/inventory.mjs sync.\n${lines.join('\n')}\n`;
@@ -185,17 +160,8 @@ export function renderDerivedFiles(inventory, current) {
     rendered[group.manifest] = toJson(value);
   }
   for (const id of Object.keys(FEATURE_PINS)) rendered[featurePinsFile(id)] = renderPinsEnv(id, inventory);
-  rendered[IMAGE_INVENTORY] = toJson({
-    $comment: `Derived from docker/${INVENTORY}: edit that, then run node docker/tools/inventory.mjs sync.`,
-    ...imageInventory(inventory),
-  });
   for (const [file, args] of Object.entries(DOCKERFILE_ARGS)) {
-    let text = current[file];
-    if (file === 'Dockerfile') {
-      text = replaceLine(text, /^FROM [^\r\n]* AS core$/m, `FROM ${inventory.baseImage.reference} AS core`, file);
-    } else if (file === BASE_DOCKERFILE) {
-      text = replaceLine(text, /^FROM \S+$/m, `FROM ${inventory.baseImage.reference}`, file);
-    }
+    let text = replaceLine(current[file], /^FROM \S+$/m, `FROM ${inventory.baseImage.reference}`, file);
     for (const [name, value] of Object.entries(args)) {
       text = replaceLine(text, new RegExp(`^ARG ${name}=[^\\r\\n]*`, 'm'), `ARG ${name}=${value(inventory)}`, file);
     }
@@ -355,12 +321,15 @@ function lockfileDrift(packages, lock, lockfile) {
   return drift;
 }
 
-function followerDrift(inventory, lock) {
+// A follower must equal the version its target depends on, in every Feature lockfile that installs the target.
+function followerDrift(inventory, dir) {
   const drift = [];
   for (const [follower, target] of Object.entries(inventory.updatePolicy?.npmFollowDependency ?? {})) {
-    const required = lock.packages?.[`node_modules/${target}`]?.dependencies?.[follower];
-    if (required !== inventory.npmPackages[follower]) {
-      drift.push(`${INVENTORY}: ${follower} ${inventory.npmPackages[follower]} must equal the version ${target} depends on (${required})`);
+    for (const group of featureGroups.filter(npmGroup => target in npmGroup.packages(inventory))) {
+      const required = readLockfile(dir, group).packages?.[`node_modules/${target}`]?.dependencies?.[follower];
+      if (required !== inventory.npmPackages[follower]) {
+        drift.push(`${INVENTORY}: ${follower} ${inventory.npmPackages[follower]} must equal the version ${target} depends on in ${group.lockfile} (${required})`);
+      }
     }
   }
   return drift;
@@ -374,7 +343,7 @@ export function findDrift(dir = DOCKER_DIR) {
     .filter(file => rendered[file] !== current[file])
     .map(file => `${file}: ${current[file] === '' ? 'missing' : firstDifference(current[file], rendered[file])}`);
   const locks = NPM_GROUPS.flatMap(group => lockfileDrift(group.packages(inventory), readLockfile(dir, group), group.lockfile));
-  return [...drift, ...locks, ...followerDrift(inventory, JSON.parse(read(dir, LOCKFILE))), ...featureVersionDrift(featuresDirOf(dir)), ...featuresConfigDrift(dir)];
+  return [...drift, ...locks, ...followerDrift(inventory, dir), ...featureVersionDrift(featuresDirOf(dir)), ...featuresConfigDrift(dir)];
 }
 
 // The base image's npm, not the host's: lockfiles always come from the pinned npm.
@@ -666,9 +635,8 @@ function reportDrift(drift) {
 
 const SEVERITY_RANK = { low: 0, moderate: 1, high: 2, critical: 3 };
 const DAY_MS = 86400000;
-// The lockfiles whose advisories decide the core refresh: the core one and every non-harness Feature's.
-const auditDirs = dir => [LOCKFILE, ...featureGroups.filter(group => !group.harness).map(group => group.lockfile)]
-  .map(lockfile => path.dirname(path.join(dir, lockfile)));
+// The lockfiles whose advisories decide the core refresh: every non-harness Feature's.
+const auditDirs = dir => featureGroups.filter(group => !group.harness).map(group => path.dirname(path.join(dir, group.lockfile)));
 async function auditAdvisories(sources, dir, minSeverity) {
   const found = new Map();
   for (const auditDir of auditDirs(dir)) {

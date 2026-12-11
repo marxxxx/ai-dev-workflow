@@ -2,7 +2,8 @@ name: CI
 
 # Validation gate for pull requests. Mark "Test", "Workflow lint" and "Container runtime (Linux)" as
 # required status checks in a ruleset for `main` so PRs cannot merge until the tests pass, the
-# workflows lint clean and the images pass the vulnerability scan (docker/scan.mjs).
+# workflows lint clean and the images pass the vulnerability scan (docker/scan.mjs). The test jobs
+# of features.yml are required checks too. This workflow builds, verifies and scans; it publishes nothing.
 # Every action is pinned to a commit SHA; Dependabot (.github/dependabot.yml) proposes new pins.
 on:
   pull_request:
@@ -67,20 +68,12 @@ jobs:
     name: Container runtime (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    # Builds (reusing the published layers), verifies and scans on every run; publishes to Docker Hub
-    # only from main, and only the variants that changed. A scan finding fails the job before the push.
-    # Needs the DOCKERHUB_TOKEN secret (Read & Write access token); the username
-    # and repository can be overridden with repository variables.
+    # Builds the test images from the Features, verifies and scans them. Publishing is features.yml's job.
     permissions:
       contents: read
       security-events: write
     concurrency:
       group: container-${{ github.ref }}
-    outputs:
-      pushed: ${{ steps.push.outputs.pushed }}
-    env:
-      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || 'marxx' }}
-      DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'marxx/ai-dev-workflow' }}
     steps:
       - name: Free runner disk space
         run: |
@@ -95,22 +88,22 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
-      - name: Install container test dependencies
-        run: npm ci --prefix docker/tools --ignore-scripts
+      - name: Install the devcontainer CLI (pinned) and the toolstack Feature's dependencies
+        run: |
+          npm ci --prefix docker/tools/build --ignore-scripts
+          npm ci --prefix features/src/toolstack --ignore-scripts
       - name: Check tool pins against the inventory
         run: node docker/tools/inventory.mjs check
       - name: Select image tag
         run: echo "IMAGE_TAG=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
+      # The docker driver: `devcontainer build` builds FROM the base image that build.mjs just loaded into the
+      # local image store, which a docker-container builder cannot see (it would pull it from Docker Hub).
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Log in to Docker Hub
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Build reusable tool images
-        run: node docker/build.mjs --tag "$IMAGE_TAG" --cache-from "$DOCKERHUB_REPOSITORY" ${{ inputs.no_cache && '--no-cache' || '' }}
+          driver: docker
+      - name: Build the test images from the Features
+        run: node docker/build.mjs --tag "$IMAGE_TAG" ${{ inputs.no_cache && '--no-cache' || '' }}
       - name: Verify offline tools and isolated runtime
         run: bash docker/verify-runtime.sh
       - name: Install Trivy
@@ -135,56 +128,3 @@ jobs:
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ runner.temp }}/sarif
-      - name: Push images to Docker Hub
-        id: push
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          node docker/build.mjs push --tag "$IMAGE_TAG" --repository "$DOCKERHUB_REPOSITORY" --digests-file "$RUNNER_TEMP/pushed.json"
-          echo "pushed=$(cat "$RUNNER_TEMP/pushed.json")" >> "$GITHUB_OUTPUT"
-
-  # Signed SLSA provenance and a CycloneDX SBOM for every image digest pushed above. Verify with
-  # gh attestation verify oci://docker.io/<repository>:<tag> -R <this repository>
-  attest:
-    name: Attest ${{ matrix.image.tag }}
-    needs: container
-    if: needs.container.outputs.pushed != '' && needs.container.outputs.pushed != '[]'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    strategy:
-      matrix:
-        image: ${{ fromJSON(needs.container.outputs.pushed) }}
-    env:
-      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || 'marxx' }}
-      SUBJECT: docker.io/${{ matrix.image.repository }}
-      DIGEST: ${{ matrix.image.digest }}
-    steps:
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Install Trivy
-        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-        with:
-          version: v0.77.0 # Trivy; same version in ci.yml and image-scan.yml
-          cache: true
-      - name: Generate the SBOM
-        run: trivy image --config '' --no-progress --format cyclonedx --output "$RUNNER_TEMP/sbom.cdx.json" "$SUBJECT@$DIGEST"
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ${{ env.SUBJECT }}
-          subject-digest: ${{ env.DIGEST }}
-          push-to-registry: true
-          create-storage-record: false
-      - name: Attest the SBOM
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ${{ env.SUBJECT }}
-          subject-digest: ${{ env.DIGEST }}
-          sbom-path: ${{ runner.temp }}/sbom.cdx.json
-          push-to-registry: true
-          create-storage-record: false

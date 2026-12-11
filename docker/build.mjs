@@ -1,26 +1,35 @@
 #!/usr/bin/env node
-// Builds every agent image from the one multi-stage Dockerfile (the variant selects its stack) and
-// tags each as <tag> and latest, and publishes the variants that changed into one registry repository
-// with the variant as tag prefix.
-//   node docker/build.mjs [--tag 2026.09.11] [--no-cache] [--cache-from marxx/ai-dev-workflow]
-//   node docker/build.mjs base [--tag t] [--no-cache]; push-base --repository ghcr.io/<owner>/<repo>/base [--tag t] [--digests-file f]
-//   node docker/build.mjs push --repository marxx/ai-dev-workflow [--tag 2026.09.11] [--digests-file pushed.json]
+// Builds the base image (docker/base/Dockerfile), then the three test images ai-dev-workflow[-node|-dotnet]
+// and the scan-only image ai-dev-workflow-dind with `devcontainer build` from the Dev Container Features in
+// features/src, each tagged <tag> and latest.
+//   node docker/build.mjs [--tag 2026.09.11] [--no-cache]   # --no-cache rebuilds only the base; the Feature layers rebuild on it
+//   node docker/build.mjs base [--tag t] [--no-cache] [--cache-from ghcr.io/<owner>/<repo>/base]
+//   node docker/build.mjs published                          # the widest published composition on the pinned base digest, as ai-dev-workflow-published:latest
+//   node docker/build.mjs push-base --repository ghcr.io/<owner>/<repo>/base [--tag t] [--digests-file f]
 // --digests-file records what was pushed, [{ variant, repository, tag, digest }], for CI to attest.
 // The core refresh date (ARG CORE_REFRESH) rebuilds the apt layers; --no-cache is an optional full rebuild.
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { prepareFixture, publishedFixture } from './devcontainer-fixture.mjs';
 import { findDrift } from './tools/inventory.mjs';
 
 const DOCKER_DIR = fileURLToPath(new URL('.', import.meta.url));
+const FEATURES_DIR = path.join(DOCKER_DIR, '..', 'features');
+export const DEVCONTAINER_CLI = path.join(DOCKER_DIR, 'tools/build/node_modules/.bin/devcontainer');
 export const VARIANTS = [
-  { image: 'ai-dev-workflow', stack: 'generic', tagPrefix: '' },
-  { image: 'ai-dev-workflow-node', stack: 'node', tagPrefix: 'node-' },
-  { image: 'ai-dev-workflow-dotnet', stack: 'dotnet', tagPrefix: 'dotnet-' },
+  { image: 'ai-dev-workflow', stack: 'generic' },
+  { image: 'ai-dev-workflow-node', stack: 'node' },
+  { image: 'ai-dev-workflow-dotnet', stack: 'dotnet' },
+  // Scanned, never run by verify-runtime.sh (docker-in-docker needs a privileged container).
+  { image: 'ai-dev-workflow-dind', stack: 'dind' },
 ];
 // The base image of the Dev Container Features: one Dockerfile of its own, no stack variants.
 export const BASE = { image: 'ai-dev-workflow-base', dockerfile: 'base/Dockerfile' };
+// The test image `node docker/build.mjs published` builds from the published base digest and Features.
+export const PUBLISHED_IMAGE = 'ai-dev-workflow-published';
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 const COMPONENT = '[a-z0-9]+(?:[._-][a-z0-9]+)*';
 // <namespace>/<name> on Docker Hub, or <host>:<port>/<path> on another registry.
@@ -41,47 +50,15 @@ export function defaultTag(date = new Date()) {
   return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())}`;
 }
 
-// The stages up to each stack are shared, so later variants reuse the earlier ones' cached layers.
-// cacheFrom (a repository) additionally reuses the layers of the published <prefix>latest image.
-function buildArgs({ tag, revision, variant, output, tags, cacheFrom, noCache = false }) {
-  return [
-    'buildx', 'build', '-f', path.join(DOCKER_DIR, 'Dockerfile'),
-    '--build-arg', `STACK=${variant.stack}`,
-    ...tags.flatMap(name => ['-t', name]),
-    '--label', `org.opencontainers.image.version=${tag}`,
-    '--label', `org.opencontainers.image.revision=${revision}`,
-    output, '--provenance=false', '--sbom=false',
-    ...(cacheFrom ? ['--cache-from', `type=registry,ref=${cacheFrom}:${variant.tagPrefix}latest`, '--cache-to', 'type=inline'] : []),
-    ...(noCache ? ['--no-cache'] : []),
-    DOCKER_DIR,
-  ];
-}
-
-export function buildPlan({ tag, revision, noCache = false, cacheFrom }) {
+// `devcontainer build` of the fixture workspace. No --no-cache: it implies --pull, which fails for the local-only base.
+export function testImagePlan({ tag, stack, workspace, cli = DEVCONTAINER_CLI }) {
   assertTag(tag);
-  if (cacheFrom !== undefined) assertRepository(cacheFrom);
-  return VARIANTS.map(variant => ({
-    image: variant.image,
-    args: buildArgs({
-      tag, revision, variant, noCache, cacheFrom,
-      output: '--load',
-      tags: [`${variant.image}:${tag}`, `${variant.image}:latest`],
-    }),
-  }));
+  const image = VARIANTS.find(variant => variant.stack === stack)?.image;
+  if (!image) throw new Error(`unknown stack "${stack}"`);
+  return [cli, ['build', '--workspace-folder', workspace, '--image-name', `${image}:${tag}`, '--image-name', `${image}:latest`]];
 }
 
-// The same build as buildPlan, so on the CI builder it is a fully cached re-run that pushes.
-export function publishPlan({ tag, revision, repository, variant }) {
-  assertTag(tag);
-  assertRepository(repository);
-  return buildArgs({
-    tag, revision, variant, cacheFrom: repository,
-    output: '--push',
-    tags: [`${repository}:${variant.tagPrefix}${tag}`, `${repository}:${variant.tagPrefix}latest`],
-  });
-}
-
-// cacheFrom (a repository) reuses the layers of its published :latest, as buildArgs does for the variants.
+// cacheFrom (a repository) reuses the layers of its published :latest.
 function baseArgs({ tag, revision, output, tags, cacheFrom, noCache = false }) {
   return [
     'buildx', 'build', '-f', path.join(DOCKER_DIR, BASE.dockerfile),
@@ -187,14 +164,28 @@ function option(args, name) {
   return index === -1 ? undefined : args[index + 1];
 }
 
-function docker(commands) {
-  for (const dockerArgs of commands) {
-    console.log(`\n> docker ${dockerArgs.join(' ')}`);
-    const result = spawnSync('docker', dockerArgs, { stdio: 'inherit' });
+const COMMANDS = ['base', 'published', 'push-base'];
+const VALUE_OPTIONS = ['--tag', '--repository', '--digests-file', '--cache-from'];
+
+// The command, or undefined for the default build; anything else positional is refused rather than built.
+function command(args) {
+  const positional = args.filter((arg, i) => !arg.startsWith('-') && !VALUE_OPTIONS.includes(args[i - 1]));
+  if (positional.length > 1 || (positional.length && !COMMANDS.includes(positional[0]))) {
+    throw new Error(`unknown command "${positional.join(' ')}" (expected nothing, ${COMMANDS.join(', ')})`);
+  }
+  return positional[0];
+}
+
+function run(commands, spawn = spawnSync) {
+  for (const [command, commandArgs] of commands) {
+    console.log(`\n> ${path.basename(command)} ${commandArgs.join(' ')}`);
+    const result = spawn(command, commandArgs, { stdio: 'inherit' });
     if (result.status !== 0) return result.status ?? 1;
   }
   return 0;
 }
+
+const docker = (commands, spawn) => run(commands.map(args => ['docker', args]), spawn);
 
 function capture(dockerArgs) {
   const result = spawnSync('docker', dockerArgs, { encoding: 'utf8' });
@@ -205,31 +196,6 @@ function localImage(ref) {
   const result = capture(['image', 'inspect', ref]);
   if (result.status !== 0) throw new Error(`could not inspect ${ref}: ${result.stderr.trim()}`);
   return JSON.parse(result.stdout)[0];
-}
-
-function push({ tag, repository, digestsFile }) {
-  const revision = gitRevision();
-  const pushedImages = [];
-  const plans = VARIANTS.map(variant => ({ variant, args: publishPlan({ tag, revision, repository, variant }) }));
-  for (const { variant, args } of plans) {
-    const remoteRef = `${repository}:${variant.tagPrefix}latest`;
-    const found = remoteLookup(capture(['buildx', 'imagetools', 'inspect', remoteRef, '--format', '{{json .Image}}']));
-    const local = localImage(`${variant.image}:${tag}`);
-    if (sameImage(local, found.config ?? null)) {
-      console.log(`${remoteRef} unchanged; not pushed`);
-      continue;
-    }
-    const status = docker([args]);
-    if (status !== 0) return status;
-    const pushedRef = `${repository}:${variant.tagPrefix}${tag}`;
-    const pushed = remoteLookup(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Image}}']));
-    assertPublished(local, pushed.config ?? null, pushedRef);
-    const digest = pushedDigest(capture(['buildx', 'imagetools', 'inspect', pushedRef, '--format', '{{json .Manifest}}']), pushedRef);
-    pushedImages.push({ variant: variant.stack, repository, tag: `${variant.tagPrefix}${tag}`, digest });
-    console.log(`Pushed ${repository}:${variant.tagPrefix}{${tag},latest} (${digest}).`);
-  }
-  if (digestsFile) writeFileSync(digestsFile, `${JSON.stringify(pushedImages)}\n`);
-  return 0;
 }
 
 function pushBase({ tag, repository, digestsFile }) {
@@ -267,22 +233,47 @@ function buildBase({ tag, noCache, cacheFrom }) {
   return status;
 }
 
-function main(args) {
+const loadFeaturesConfig = () => JSON.parse(readFileSync(path.join(DOCKER_DIR, '../agent-src/config/features.json'), 'utf8'));
+
+function buildPublished({ spawn, featuresConfig }) {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-build-'));
+  try {
+    const workspace = publishedFixture({ featuresConfig, tmp });
+    const status = run([[DEVCONTAINER_CLI, ['build', '--workspace-folder', workspace, '--image-name', `${PUBLISHED_IMAGE}:latest`]]], spawn);
+    if (status === 0) console.log(`\nBuilt ${PUBLISHED_IMAGE}:latest from the published base and Features.`);
+    return status;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+export function main(args, { findDrift: drifted = findDrift, spawn = spawnSync, featuresConfig } = {}) {
   const tag = option(args, '--tag') ?? defaultTag();
-  if (args[0] === 'push') return push({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
-  if (args[0] === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
-  if (args[0] === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
-  const plan = buildPlan({ tag, revision: gitRevision(), noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
-  const drift = findDrift();
+  const cmd = command(args);
+  if (cmd !== 'base' && args.includes('--cache-from')) throw new Error('--cache-from applies only to the base command');
+  if (cmd === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
+  if (cmd === 'published') return buildPublished({ spawn, featuresConfig: featuresConfig ?? loadFeaturesConfig() });
+  if (cmd === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
+  const drift = drifted();
   if (drift.length) {
     for (const line of drift) console.error(`drift: ${line}`);
-    console.error('Tool pins drifted from tools/inventory.json; run node docker/tools/inventory.mjs sync first.');
+    console.error('Tool pins, Feature versions or the base image drifted from tools/inventory.json; run node docker/tools/inventory.mjs sync first.');
     return 1;
   }
-  const status = docker(plan.map(step => step.args));
+  const basePlanArgs = basePlan({ tag, revision: gitRevision(), noCache: args.includes('--no-cache') });
+  let status = docker([basePlanArgs], spawn);
   if (status !== 0) return status;
-  console.log(`\nBuilt ${plan.map(step => `${step.image}:${tag}`).join(', ')} (also tagged latest).`);
-  console.log(`Pin a project to this build with AGENT_IMAGE=<image>:${tag}.`);
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-build-'));
+  try {
+    for (const variant of VARIANTS) {
+      const workspace = prepareFixture({ stack: variant.stack, baseImage: `${BASE.image}:${tag}`, featuresDir: FEATURES_DIR, tmp });
+      status = run([testImagePlan({ tag, stack: variant.stack, workspace })], spawn);
+      if (status !== 0) return status;
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  console.log(`\nBuilt ${VARIANTS.map(variant => `${variant.image}:${tag}`).join(', ')} (also tagged latest).`);
   return 0;
 }
 

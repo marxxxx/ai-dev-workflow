@@ -11,6 +11,11 @@ Installs:
 - `/opt/agent-tools/toolstack/`: `ccusage` and the parsers `adw-configure` needs, linked into
   `/opt/agent-tools/node_modules/.bin` (on `PATH`).
 
+`adw-configure` registers the MCP servers and plugins into `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` when they are set,
+else into `~/.claude.json`, `~/.claude/` and `~/.codex/`. For a harness started with another config dir,
+`CLAUDE_CONFIG_DIR=<dir> adw-configure --register-only` (or `CODEX_HOME=<dir>`) registers there too, without the startup
+hooks.
+
 State volume `adw-state-${devcontainerId}` at `/var/lib/adw/state` keeps the harness logins and settings across
 rebuilds. The home directory links into it (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`,
 `~/.local/share/opencode`, `~/.azure`, `~/.config/gh`, `~/.config/tea`).

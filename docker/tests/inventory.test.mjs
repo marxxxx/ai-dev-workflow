@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { manifestDigest } from '../tools/ghcr.mjs';
 import {
   applyChanges, findDrift, latestDebianVersion, latestVersion, lockfileCommand, lockfileStale, renderDerivedFiles,
-  imageInventory, resolveUpdates, renderPinsEnv, FEATURE_IDS, FEATURE_NPM, FEATURE_PINS, selectChanges, syncDerivedFiles,
+  HARNESSES, versionOf, resolveUpdates, renderPinsEnv, FEATURE_IDS, FEATURE_NPM, FEATURE_PINS, selectChanges, syncDerivedFiles,
   EXIT_REFRESH_DUE, pinGroup, npmAuditAdvisories, nodeSecurityAdvisories, coreRefreshStatus, outdatedReport,
   parseUpdateArgs, parseAuditOutput, runOutdated, runUpdate,
   featureHash, bumpPatch, syncFeatureVersions, featureVersionDrift, renderFeaturesConfig, readVersions, syncFeaturesConfig,
@@ -21,16 +21,14 @@ const skillsConfig = '../agent-src/config/skills.json';
 // The ACP layer adw e2e builds on a project's dev image (e2e/local/image), derived from e2eNpmPackages.
 const e2ePackage = '../e2e/local/image/package.json';
 const e2eLockfile = '../e2e/local/image/package-lock.json';
-const harnessFiles = ['claude', 'codex', 'opencode'].flatMap(short => [`tools/harness/${short}/package.json`, `tools/harness/${short}/package-lock.json`]);
 const harnessFeatures = ['claude-code', 'codex', 'opencode'];
 const featureFiles = [
   ...[...Object.keys(FEATURE_NPM), ...harnessFeatures].flatMap(id => [`../features/src/${id}/package.json`, `../features/src/${id}/package-lock.json`]),
   ...Object.keys(FEATURE_PINS).map(id => `../features/src/${id}/pins.env`),
 ];
 const featuresConfig = '../agent-src/config/features.json';
-const pinnedFiles = ['Dockerfile', featuresConfig, '../features/versions.json', 'base/Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
-  'tools/inventory.json', 'tools/package.json', 'tools/package-lock.json', 'tools/image-inventory.json', 'tools/build/package.json', 'tools/build/package-lock.json',
-  ...harnessFiles, ...featureFiles];
+const pinnedFiles = [featuresConfig, '../features/versions.json', 'base/Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
+  'tools/inventory.json', 'tools/build/package.json', 'tools/build/package-lock.json', ...featureFiles];
 
 function fixture(t) {
   const base = mkdtempSync(path.join(tmpdir(), 'agent-inventory-'));
@@ -64,51 +62,61 @@ test('reports each derived file that disagrees with the inventory', t => {
     inventory.npmPackages.yarn = '9.9.9';
   });
   const drift = findDrift(root).join('\n');
-  assert.match(drift, /Dockerfile.*UV_VERSION/);
-  assert.match(drift, /tools\/package\.json/);
-  assert.match(drift, /package-lock\.json/);
+  assert.match(drift, /features\/src\/serena\/pins\.env.*UV_VERSION/);
+  assert.match(drift, /features\/src\/node-stack\/package\.json/);
+  assert.match(drift, /features\/src\/node-stack\/package-lock\.json/);
 });
 
-test('harness CLIs are pinned in their own group, one lockfile each', () => {
+// The retired image's files (docker/Dockerfile, the core tools/package.json + lockfile, the harness ones,
+// tools/image-inventory.json) are absent from the fixture: nothing reads or derives them any more.
+test('findDrift no longer reads docker/Dockerfile or tools/package-lock.json', t => {
+  const root = fixture(t);
+  for (const file of ['Dockerfile', 'tools/package.json', 'tools/package-lock.json', 'tools/image-inventory.json', 'tools/harness']) {
+    assert.ok(!existsSync(path.join(root, file)), file);
+  }
+  assert.deepEqual(findDrift(root), []);
+  assert.deepEqual(syncDerivedFiles(root, { regenerateLockfile: false }), []);
+  assert.ok(!existsSync(path.join(root, 'Dockerfile')));
+});
+
+test('harness CLIs are pinned in their own group, one Feature lockfile each', () => {
   const inventory = JSON.parse(readFileSync(path.join(dockerDir, 'tools/inventory.json'), 'utf8'));
   assert.deepEqual(Object.keys(inventory.harnessNpmPackages).sort(), ['@anthropic-ai/claude-code', '@openai/codex', '@opencode/cli']);
+  assert.deepEqual(Object.values(HARNESSES).sort(), Object.keys(inventory.harnessNpmPackages).sort());
   for (const name of Object.keys(inventory.harnessNpmPackages)) assert.ok(!(name in inventory.npmPackages), name);
-  for (const short of ['claude', 'codex', 'opencode']) {
-    const manifest = JSON.parse(readFileSync(path.join(dockerDir, `tools/harness/${short}/package.json`), 'utf8'));
-    assert.equal(Object.keys(manifest.dependencies).length, 1, short);
+  for (const id of harnessFeatures) {
+    const manifest = JSON.parse(readFileSync(path.join(dockerDir, `../features/src/${id}/package.json`), 'utf8'));
+    assert.equal(Object.keys(manifest.dependencies).length, 1, id);
   }
+});
+
+test('versionOf strips an npm alias', () => {
+  assert.equal(versionOf('npm:typescript@5.9.3'), '5.9.3');
+  assert.equal(versionOf('2.1.0'), '2.1.0');
 });
 
 test('reports a harness lockfile that disagrees with the inventory', t => {
   const root = fixture(t);
   editJson(path.join(root, 'tools/inventory.json'), inventory => { inventory.harnessNpmPackages['@openai/codex'] = '9.9.9'; });
   const drift = findDrift(root).join('\n');
-  assert.match(drift, /tools\/harness\/codex\/package\.json/);
-  assert.match(drift, /tools\/harness\/codex\/package-lock\.json/);
+  assert.match(drift, /features\/src\/codex\/package\.json/);
+  assert.match(drift, /features\/src\/codex\/package-lock\.json/);
 });
 
-test('the image inventory holds only the pins baked into the image', () => {
-  const image = imageInventory(sampleInventory());
-  assert.deepEqual(Object.keys(image).sort(),
-    ['baseImage', 'derivedImages', 'harnessNpmPackages', 'npmPackages', 'sourceRevisions', 'systemTools']);
-  const committed = JSON.parse(readFileSync(path.join(dockerDir, 'tools/image-inventory.json'), 'utf8'));
-  assert.deepEqual(Object.keys(committed).filter(key => key !== '$comment').sort(), Object.keys(image).sort());
-  for (const key of ['e2eNpmPackages', 'agentSkills', 'updatePolicy', 'dindImage', 'coreRefresh']) assert.ok(!(key in committed), key);
-});
-
-test('an e2e or skill bump does not change the image inventory', t => {
+test('an e2e or skill bump changes no Feature file', t => {
   const root = fixture(t);
   const render = () => {
     const inventory = JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
     const current = Object.fromEntries(pinnedFiles.map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
-    return renderDerivedFiles(inventory, current)['tools/image-inventory.json'];
+    const rendered = renderDerivedFiles(inventory, current);
+    return Object.fromEntries(Object.entries(rendered).filter(([file]) => file.startsWith('../features/')));
   };
   const before = render();
   editJson(path.join(root, 'tools/inventory.json'), inventory => {
     inventory.e2eNpmPackages.acpx = '9.9.9';
     inventory.agentSkills.cli = '9.9.9';
   });
-  assert.equal(render(), before);
+  assert.deepEqual(render(), before);
 });
 
 test('the ACP packages are e2e-only pins', () => {
@@ -179,7 +187,7 @@ test('sync rewrites the skills config from the inventory', t => {
   assert.deepEqual(findDrift(root), []);
 });
 
-test('sync rewrites Dockerfile pins from the inventory', t => {
+test('sync rewrites the Feature pins, the base FROM and the dind overlay from the inventory', t => {
   const root = fixture(t);
   editJson(path.join(root, 'tools/inventory.json'), inventory => {
     inventory.baseImage.reference = 'node:24-bookworm-slim@sha256:abc';
@@ -193,15 +201,15 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
     inventory.dindImage.reference = 'docker:99-dind@sha256:def';
   });
   syncDerivedFiles(root, { regenerateLockfile: false });
-  const dockerfile = readFileSync(path.join(root, 'Dockerfile'), 'utf8');
-  assert.match(dockerfile, /^FROM node:24-bookworm-slim@sha256:abc AS core$/m);
-  assert.match(dockerfile, /^ARG UV_VERSION=9\.9\.9$/m);
-  assert.match(dockerfile, /^ARG AZURE_DEVOPS_EXTENSION_VERSION=8\.8\.8$/m);
-  assert.match(dockerfile, /^ARG TEA_VERSION=7\.7\.7$/m);
-  assert.match(dockerfile, new RegExp(`^ARG SERENA_REVISION=${'f'.repeat(40)}$`, 'm'));
-  assert.match(dockerfile, /^ARG DOTNET_SDK_VERSION=10\.0\.999$/m);
-  assert.match(dockerfile, /^ARG DOTNET_EF_VERSION=10\.0\.99$/m);
-  assert.match(dockerfile, /^ARG DOCKER_CLI_VERSION=5:99\.0\.0-1~debian\.12~bookworm$/m);
+  const pins = id => readFileSync(path.join(root, `../features/src/${id}/pins.env`), 'utf8');
+  assert.match(readFileSync(path.join(root, 'base/Dockerfile'), 'utf8'), /^FROM node:24-bookworm-slim@sha256:abc$/m);
+  assert.match(pins('serena'), /^UV_VERSION=9\.9\.9$/m);
+  assert.match(pins('serena'), new RegExp(`^SERENA_REVISION=${'f'.repeat(40)}$`, 'm'));
+  assert.match(pins('azure-cli'), /^AZURE_DEVOPS_EXTENSION_VERSION=8\.8\.8$/m);
+  assert.match(pins('tea'), /^TEA_VERSION=7\.7\.7$/m);
+  assert.match(pins('dotnet-stack'), /^DOTNET_SDK_VERSION=10\.0\.999$/m);
+  assert.match(pins('dotnet-stack'), /^DOTNET_EF_VERSION=10\.0\.99$/m);
+  assert.match(pins('docker-in-docker'), /^DOCKER_CLI_VERSION=5:99\.0\.0-1~debian\.12~bookworm$/m);
   const dind = readFileSync(path.join(root, dindOverlay), 'utf8');
   assert.match(dind, /^ {4}image: docker:99-dind@sha256:def$/m);
   syncFeaturesConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
@@ -211,15 +219,14 @@ test('sync rewrites Dockerfile pins from the inventory', t => {
 test('rendering fails closed when a pinned ARG is missing', t => {
   const root = fixture(t);
   const inventory = JSON.parse(readFileSync(path.join(root, 'tools/inventory.json'), 'utf8'));
-  const current = Object.fromEntries(['Dockerfile', 'base/Dockerfile', 'tools/package.json', e2ePackage, ...harnessFiles.filter(file => file.endsWith('package.json'))]
-    .map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
-  current.Dockerfile = current.Dockerfile.replace(/^ARG UV_VERSION=.*\n/m, '');
-  assert.throws(() => renderDerivedFiles(inventory, current), /UV_VERSION/);
+  const current = Object.fromEntries(pinnedFiles.map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
+  current['base/Dockerfile'] = current['base/Dockerfile'].replace(/^ARG CORE_REFRESH=.*\n/m, '');
+  assert.throws(() => renderDerivedFiles(inventory, current), /CORE_REFRESH/);
 });
 
 test('detects a playwright pin that diverges from the MCP dependency', t => {
   const root = fixture(t);
-  editJson(path.join(root, 'tools/package-lock.json'), lock => {
+  editJson(path.join(root, '../features/src/playwright/package-lock.json'), lock => {
     lock.packages['node_modules/@playwright/mcp'].dependencies.playwright = '0.0.1';
   });
   assert.match(findDrift(root).join('\n'), /playwright.*@playwright\/mcp/);
@@ -496,7 +503,7 @@ test('update --core records the refresh date and the advisories it could not fix
   assert.deepEqual(after.coreRefresh, { date: '2026-12-10', openAdvisories: ['GHSA-aaaa', 'npm-3'] });
   assert.deepEqual(after.harnessNpmPackages, before.harnessNpmPackages);
   assert.notEqual(after.systemTools.uv, before.systemTools.uv);
-  assert.match(readFileSync(path.join(root, 'Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2026-12-10$/m);
+  assert.match(readFileSync(path.join(root, 'base/Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2026-12-10$/m);
 });
 
 test('update --core stamps the date even when no pin changed', async t => {
@@ -532,12 +539,12 @@ test('rejects combined update selectors', () => {
   assert.deepEqual(parseUpdateArgs(['--only', 'a,b', '--json']), { group: 'only', only: ['a', 'b'], json: true });
 });
 
-test('sync renders the core refresh date into the Dockerfile', t => {
+test('sync renders the core refresh date into the base Dockerfile', t => {
   const root = fixture(t);
   editJson(path.join(root, 'tools/inventory.json'), inventory => { inventory.coreRefresh.date = '2030-01-02'; });
-  assert.match(findDrift(root).join('\n'), /Dockerfile.*CORE_REFRESH/);
+  assert.match(findDrift(root).join('\n'), /base\/Dockerfile.*CORE_REFRESH/);
   syncDerivedFiles(root, { regenerateLockfile: false });
-  assert.match(readFileSync(path.join(root, 'Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2030-01-02$/m);
+  assert.match(readFileSync(path.join(root, 'base/Dockerfile'), 'utf8'), /^ARG CORE_REFRESH=2030-01-02$/m);
   assert.deepEqual(findDrift(root), []);
 });
 
@@ -653,7 +660,7 @@ test('outdated audits every non-harness Feature lockfile', async () => {
   const sources = fakeSources({ npmAudit: async dir => { audited.push(path.relative(dockerDir, dir)); return { vulnerabilities: {} }; } });
   await runOutdated({ inventory: sampleInventory(), sources, today, json: true });
   assert.deepEqual(audited.sort(), ['../features/src/azure-cli', '../features/src/context7', '../features/src/node-stack', '../features/src/playwright',
-    '../features/src/serena', '../features/src/toolstack', 'tools'].sort());
+    '../features/src/serena', '../features/src/toolstack'].sort());
 });
 
 // A lockfile removed before regeneration is a from-scratch refresh (transitive dependencies move); the fixture's lockfiles all exist.
@@ -669,16 +676,15 @@ async function refreshedDirs(t, args) {
   return fresh.sort();
 }
 
-test('update --core refreshes the lockfiles of core, build and the non-harness Features from scratch', async t => {
+test('update --core regenerates the non-harness Feature lockfiles from scratch', async t => {
   assert.deepEqual(await refreshedDirs(t, ['--core']), [
     '../features/src/azure-cli', '../features/src/context7', '../features/src/node-stack', '../features/src/playwright',
-    '../features/src/serena', '../features/src/toolstack', 'tools', 'tools/build']);
+    '../features/src/serena', '../features/src/toolstack', 'tools/build']);
 });
 
-test('update --harnesses refreshes the lockfiles of the harnesses, the harness Features and e2e from scratch', async t => {
+test('update --harnesses regenerates the harness Feature and e2e lockfiles from scratch', async t => {
   assert.deepEqual(await refreshedDirs(t, ['--harnesses']), [
-    '../e2e/local/image', '../features/src/claude-code', '../features/src/codex', '../features/src/opencode',
-    'tools/harness/claude', 'tools/harness/codex', 'tools/harness/opencode']);
+    '../e2e/local/image', '../features/src/claude-code', '../features/src/codex', '../features/src/opencode']);
 });
 
 // Features fixtures: <root>/src/<id>/{devcontainer-feature.json,install.sh} plus <root>/versions.json.

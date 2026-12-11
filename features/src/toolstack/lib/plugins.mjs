@@ -143,17 +143,20 @@ function list(run, harness, sub = ['list']) {
   catch (error) { throw new Error(`${label} printed no JSON (${error.message})`); }
 }
 
-export function installedPlugins(harness, run, home) {
+// env: CODEX_HOME (as for readCodexConfig); the CLIs get it from their own environment.
+export function installedPlugins(harness, run, home, env = {}) {
   if (harness === 'claude') {
     const plugins = list(run, harness);
     return new Set(Array.isArray(plugins) ? plugins.map(plugin => plugin?.id).filter(Boolean) : []);
   }
   if (harness === 'codex') {
-    // config.toml keeps a plugin whose marketplace is gone; `plugin list` no longer shows it.
-    const { installed } = list(run, harness) ?? {};
+    // Scoped to adw's marketplace: with a login, an unscoped `plugin list` also fetches the remote curated
+    // marketplace, which took over two minutes. config.toml keeps a plugin whose marketplace is gone; `plugin list`
+    // no longer shows it.
+    const { installed } = list(run, harness, ['list', '--marketplace', CODEX_MARKETPLACE_NAME]) ?? {};
     return new Set([
       ...(Array.isArray(installed) ? installed.map(plugin => plugin?.pluginId).filter(Boolean) : []),
-      ...Object.keys(readCodexConfig(home).plugins ?? {}),
+      ...Object.keys(readCodexConfig(home, env).plugins ?? {}),
     ]);
   }
   if (harness === 'opencode') {

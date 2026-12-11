@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Host-side verification. Does not log in or perform authenticated API calls.
+# Host-side verification of the test images built by `node docker/build.mjs`. Does not log in or perform
+# authenticated API calls. The tool checks run offline; the devcontainer smoke needs network.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-node --test docker/tests/*.test.mjs docker/launch-agent.test.mjs
-for image in ai-dev-workflow ai-dev-workflow-node ai-dev-workflow-dotnet; do
-  docker run --rm --init --network none --shm-size 1g \
-    --user dev --entrypoint /usr/local/bin/verify-tools.sh "$image"
+node --test docker/tests/*.test.mjs
+npm run test:features
+for variant in base node dotnet; do
+  image=ai-dev-workflow
+  [[ "$variant" == base ]] || image="ai-dev-workflow-$variant"
+  docker run --rm --init --network none --shm-size 1g --user dev -v "$root/docker:/opt/adw-verify:ro" \
+    --entrypoint bash "$image" /opt/adw-verify/verify-tools.sh "$variant"
 done
-bash docker/tests/runtime-smoke.sh
-# Opt-in dind overlay: privileged sidecar, needs network for image pulls.
-node docker/tests/dind-smoke.mjs
-# The .NET image adds a startup hook (dev-certificate trust); run its startup path too.
-AGENT_IMAGE=ai-dev-workflow-dotnet bash docker/tests/runtime-smoke.sh
-# Serena C# through the normal entrypoint: offline, fresh home, pre-provisioned Roslyn.
+node docker/tests/devcontainer-smoke.mjs
+# Serena C# through the entrypoint and adw-configure: offline, fresh volumes, pre-provisioned Roslyn.
 AGENT_IMAGE=ai-dev-workflow-dotnet node docker/tests/semantic-csharp.mjs

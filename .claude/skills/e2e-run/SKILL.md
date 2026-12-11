@@ -18,6 +18,8 @@ overview says only what changed and what needs a look. Reference: `docs/adw-e2e/
   only. A full run of one harness takes about 1–2 h.
 - One harness per 5-hour limit window. For several harnesses, run the first and ask before the
   next one.
+- The Harbor tasks build `FROM` the local test images: run `node docker/build.mjs` first (once
+  `npm ci --prefix docker/tools/build --ignore-scripts` is done) and again after a Feature or base change.
 - `git status` clean: the run records the commit, and only results whose commit is on `main` are
   baselines.
 
