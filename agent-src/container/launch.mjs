@@ -1,8 +1,9 @@
 // @@BANNER@@
 // Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
 // ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild recreates the container.
-// The agent-src/container/launch.mjs template: the placeholders sit inside string literals only.
+// A changed .devcontainer/ recreates the container on the next start.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +13,8 @@ const CLI = '@devcontainers/cli@@@DEVCONTAINER_CLI@@';
 const ADW = '@@PACKAGE_SPEC@@';
 
 const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
+export const HASH_FILE = '.adw/.devcontainer.sha256';
+const CHANGED = 'The Dev Container config changed; recreating the container.';
 
 /** Whether `dir` is an existing absolute directory (what AGENT_CA_DIR must be). */
 export const isUsableCaDir = (dir) =>
@@ -28,8 +31,10 @@ export function syncCerts(caDir, destDir) {
     throw new Error(`AGENT_CA_DIR=${caDir} is not an existing absolute directory`);
   }
   fs.mkdirSync(destDir, { recursive: true });
+  // A symlinked certificate counts as its target (copyFileSync copies the target's bytes).
+  const isFile = (dir, e) => e.isFile() || (e.isSymbolicLink() && Boolean(fs.statSync(path.join(dir, e.name), { throwIfNoEntry: false })?.isFile()));
   const certs = (dir) => fs.readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isFile() && CERT_EXT.test(e.name)).map((e) => e.name);
+    .filter((e) => CERT_EXT.test(e.name) && isFile(dir, e)).map((e) => e.name);
   const source = certs(caDir);
   const copied = [];
   const removed = [];
@@ -48,6 +53,36 @@ export function syncCerts(caDir, destDir) {
   const keep = path.join(destDir, '.gitkeep');
   if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
   return { copied, removed };
+}
+
+/** Whether the project builds from the certificates Dockerfile (`.devcontainer/Dockerfile` with `COPY certs/`). */
+export function buildsWithCerts(root) {
+  const file = path.join(root, '.devcontainer', 'Dockerfile');
+  return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('COPY certs/');
+}
+
+/**
+ * SHA-256 over every file under `.devcontainer/` (sorted relative paths, each with its bytes;
+ * links followed), hex. A missing folder hashes as empty.
+ */
+export function configHash(root) {
+  const base = path.join(root, '.devcontainer');
+  const files = [];
+  const walk = (rel) => {
+    for (const name of fs.readdirSync(path.join(base, rel))) {
+      const r = rel ? `${rel}/${name}` : name;
+      const st = fs.statSync(path.join(base, r), { throwIfNoEntry: false });
+      if (st?.isDirectory()) walk(r);
+      else if (st?.isFile()) files.push(r);
+    }
+  };
+  if (fs.existsSync(base)) walk('');
+  const hash = crypto.createHash('sha256');
+  for (const rel of files.sort()) {
+    const bytes = fs.readFileSync(path.join(base, rel));
+    hash.update(`${rel}\0${bytes.length}\0`).update(bytes);
+  }
+  return hash.digest('hex');
 }
 
 /** Parse a `.adw/.env` file: comments, `export `, valid keys only, one pair of quotes, CR stripped. */
@@ -113,7 +148,9 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   }
   const full = loadEnv(root, env);
   if (full.AGENT_CA_DIR) {
-    if (isUsableCaDir(full.AGENT_CA_DIR)) syncCerts(full.AGENT_CA_DIR, path.join(root, '.devcontainer', 'certs'));
+    if (!buildsWithCerts(root)) {
+      log('AGENT_CA_DIR is set, but the Dev Container does not build from the certificates .devcontainer/Dockerfile; certificates are not copied. To switch them on, see .adw/README.md section 4.');
+    } else if (isUsableCaDir(full.AGENT_CA_DIR)) syncCerts(full.AGENT_CA_DIR, path.join(root, '.devcontainer', 'certs'));
     else log(`AGENT_CA_DIR=${full.AGENT_CA_DIR} is not an existing absolute directory; certificates are not copied.`);
   }
   const run = (npxArgs, stdio) => {
@@ -123,7 +160,17 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     return result.status ?? 1;
   };
   const rebuild = argv.length === 1 && argv[0] === 'rebuild';
-  const up = run(upArgs(root, { rebuild }), 'inherit');
+  const hashFile = path.join(root, HASH_FILE);
+  const hash = configHash(root);
+  const stored = fs.existsSync(hashFile) ? fs.readFileSync(hashFile, 'utf8').trim() : null;
+  const changed = stored !== null && stored !== hash;
+  if (changed && !rebuild) log(CHANGED);
+  // up prints its result as JSON: on stderr, so the command's stdout stays its own.
+  const up = run(upArgs(root, { rebuild: rebuild || changed }), ['inherit', 2, 'inherit']);
+  if (up === 0) {
+    fs.mkdirSync(path.dirname(hashFile), { recursive: true });
+    fs.writeFileSync(hashFile, `${hash}\n`);
+  }
   if (up !== 0 || rebuild) return up;
   return run(execArgs(root, argv), 'inherit');
 }

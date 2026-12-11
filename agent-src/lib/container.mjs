@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
-  CERTS_DIR,
+  CERTS_DIR, CONFIG_HASH_FILE,
 } from './constants.mjs';
 import { syncCerts, isUsableCaDir } from '../container/launch.mjs';
 
@@ -29,6 +29,9 @@ const HARDENING = [
   '--security-opt=no-new-privileges',
 ];
 const MAX_DEPTH = 5;
+
+/** The .gitignore lines of a Dev Container project besides .adw/.env: the certificates and the launcher's config hash. */
+export const DEVCONTAINER_IGNORES = [`${CERTS_DIR}/*`, `!${CERTS_DIR}/.gitkeep`, CONFIG_HASH_FILE];
 
 /**
  * Default stack for the project root. .NET wins when both are present: its image is what makes
@@ -220,7 +223,7 @@ export const DIND_WARNING = [
 
 /**
  * Write the Dev Container files into `projectRoot`, each only when missing, then make sure
- * `.adw/.env` and the certificates in `.devcontainer/certs/` are git-ignored and `adw.sh` keeps LF
+ * `.adw/.env`, the certificates in `.devcontainer/certs/` and the launcher's config hash are git-ignored and `adw.sh` keeps LF
  * endings. `opts.env` settings are added to `.adw/.env` unless it already assigns them. With `certs`
  * the folder always holds a `.gitkeep` (the Dockerfile's `COPY certs/` needs the folder), and a set
  * `env.AGENT_CA_DIR` is copied into it; an unusable directory is skipped (init warns about it).
@@ -249,7 +252,7 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
     const keep = path.join(dest, '.gitkeep');
     if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
   }
-  const ignored = [ENV_FILE, `${CERTS_DIR}/*`, `!${CERTS_DIR}/.gitkeep`].map((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
+  const ignored = [ENV_FILE, ...DEVCONTAINER_IGNORES].map((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
   if (ignored.some(Boolean)) written.push('.gitignore');
   if (ensureLine(path.join(projectRoot, '.gitattributes'), `${LAUNCHERS.sh} text eol=lf`)) written.push('.gitattributes');
   let envChanged = false;

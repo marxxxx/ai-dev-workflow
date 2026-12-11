@@ -5,6 +5,8 @@ import path from 'node:path';
 import { SRC_DIR, BANNER_PREFIX, DEVCONTAINER_FILE, LAUNCHERS, PACKAGE_SPEC, bannerText } from './constants.mjs';
 import { loadFeaturesConfig } from './container.mjs';
 
+// launch.mjs is also imported as a module (tests, container.mjs): its placeholders sit inside string
+// literals only, so the unrendered template stays valid JavaScript.
 const template = (name) => fs.readFileSync(path.join(SRC_DIR, 'container', name), 'utf8');
 
 /** Launcher outputs `{ path, content, mode? }`; none until the project has a devcontainer.json. */

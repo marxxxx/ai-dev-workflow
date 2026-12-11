@@ -254,7 +254,7 @@ test('writeContainerFiles writes the Dev Container files into an empty root and 
     const { written, skipped } = writeContainerFiles(root, { ...args, certs: true });
     assert.deepEqual(written, [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE, '.gitignore', '.gitattributes']);
     assert.deepEqual(skipped, []);
-    assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n');
+    assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n');
     assert.equal(fs.readFileSync(path.join(root, '.gitattributes'), 'utf8'), 'adw.sh text eol=lf\n');
     assert.ok(!fs.existsSync(path.join(root, 'adw.sh')), 'the launchers are not written here');
   } finally { cleanup(); }
@@ -265,7 +265,7 @@ test('writeContainerFiles never overwrites an existing devcontainer.json', () =>
   try {
     fs.mkdirSync(path.join(root, '.devcontainer'));
     fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '// mine\n{}\n');
-    fs.writeFileSync(path.join(root, '.gitignore'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n');
+    fs.writeFileSync(path.join(root, '.gitignore'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n');
     const { written, skipped } = writeContainerFiles(root, args);
     assert.equal(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), '// mine\n{}\n');
     assert.deepEqual(skipped, [DEVCONTAINER_FILE]);
