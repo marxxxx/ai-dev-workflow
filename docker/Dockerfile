@@ -26,12 +26,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # Docker CLI (with buildx and compose) has no daemon here; the opt-in dind overlay provides one.
 # Vendor/apt repository contents remain mutable; inventory.json does not claim byte-identical builds.
 ARG AZURE_CLI_VERSION=2.94.1-1~bookworm
-ARG DOCKER_CLI_VERSION=5:29.10.1-1~debian.12~bookworm
+ARG DOCKER_CLI_VERSION=5:29.10.2-1~debian.12~bookworm
 ARG DOCKER_BUILDX_VERSION=0.39.1-1~debian.12~bookworm
 ARG DOCKER_COMPOSE_VERSION=5.8.1-1~debian.12~bookworm
 # Bumped by `inventory.mjs update --core`: a new value invalidates this layer and everything after it.
 # The upgrade applies the Debian security fixes released since the pinned base image was built.
-ARG CORE_REFRESH=2026-12-10
+ARG CORE_REFRESH=2026-12-11
 RUN set -eux; \
     echo "core refresh ${CORE_REFRESH}"; \
     apt-get update; \
