@@ -160,7 +160,10 @@ export function renderDevcontainerFiles({
 }) {
   const masks = stack === 'node' ? (projectDir ? nodeModulesTargets(projectDir) : ['/workspace/node_modules']) : [];
   const config = devcontainerConfig({ name, stack, harnesses, backend, dind, certs, masks, features });
-  const values = { CONFIG: JSON.stringify(config, null, 2), GITEA_LOGIN: giteaLogin, ORIGIN: INIT_ORIGIN };
+  const values = {
+    CONFIG: JSON.stringify(config, null, 2), GITEA_LOGIN: giteaLogin, ORIGIN: INIT_ORIGIN,
+    CERTS_DOCKERFILE: readTemplate('Dockerfile').trimEnd().replace(/^(?=.)/gm, '   '), // for the README
+  };
   values.TICKETING = fill(readTemplate(`ticketing/${backend}.md`), values).trimEnd();
 
   const files = [

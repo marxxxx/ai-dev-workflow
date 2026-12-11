@@ -86,7 +86,7 @@ and logged in — see [Gitea backend setup](docs/gitea-backend-setup.md).
 |---|---|
 | `generate` (default) | Render all platform files to the project root |
 | `check` | Render in memory and diff against disk; exit 1 on drift (CI / pre-commit gate) |
-| `upgrade` | The command for every version bump. First moves the files of the pre-v0.40 layout into `.adw/` and renames the launchers, listing each, then moves a Docker Compose container setup to a Dev Container. Deletes the files the pre-v0.23 workflow generated and strips obsolete keys from `.adw/project.json`, then `generate`s, then installs or updates the pinned [show-me](#reviewing-specs-and-plans-with-show-me) skill (unless `"skills": { "show-me": false }`). Only deletes files carrying the generator's banner for a removed unit; other skills and subagents are never touched. A failed skill install is a warning with the manual command, never an error. `--dry-run` lists the changes without writing anything. See [Updating](#updating). |
+| `upgrade` | The command for every version bump. First moves the files of the pre-v0.40 layout into `.adw/` and deletes the old launchers (the generator writes `adw.sh` / `adw.ps1`), listing each, then moves a Docker Compose container setup to a Dev Container. Deletes the files the pre-v0.23 workflow generated and strips obsolete keys from `.adw/project.json`, then `generate`s, then installs or updates the pinned [show-me](#reviewing-specs-and-plans-with-show-me) skill (unless `"skills": { "show-me": false }`). Only deletes files carrying the generator's banner for a removed unit; other skills and subagents are never touched. A failed skill install is a warning with the manual command, never an error. `--dry-run` lists the changes without writing anything. See [Updating](#updating). |
 | `init` | Interactive onboarding: prompts for project name, repository, ticketing backend (for azure-devops, the org/project and process template, pre-filling the state mapping; for gitea, the `tea` login profile), asks whether to install the [show-me](#reviewing-specs-and-plans-with-show-me) skill (default yes; runs `npx skills add`), then writes `.adw/project.json`. It prints the [tooling](#tooling) for you to install, and points you to create `AGENTS.md` with your coding agent's native `/init`. Falls back to a template scaffold when stdin is not a TTY. Never overwrites without confirmation. |
 | `e2e` | `adw e2e <base-commit\|.> <ticket> [harness]`: replay `agent-dev` on one of your tickets in a throwaway clone and score the result. See [E2E on your project](#e2e-on-your-project). |
 
@@ -298,7 +298,7 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
-**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `adw e2e` does not support the Dev Container setup yet.
+**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `adw e2e` does not support the Dev Container setup yet. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept.
 
 **Upgrading to v0.44.1.** `architecture` gives a boundary and a node different ids, so diagrams whose
 cluster is named after one of its modules render again. `upgrade` does it.
@@ -528,7 +528,7 @@ ticketing backend, then prints the exact next steps. It also asks whether to add
 git-ignored `.adw/.env`; a `.devcontainer/Dockerfile` then trusts them). `devcontainer.json` and the README are
 project-owned; `upgrade` only moves the Feature and base image pins in `devcontainer.json`. Run the generator on
 the host; the container does not install or run it. The launchers start the container with the pinned Dev
-Container CLI (they need Node on the host), and VS Code opens the same container with
+Container CLI (they need Node.js 24 or later on the host), and VS Code opens the same container with
 *Dev Containers: Reopen in Container*.
 
 ```bash
@@ -586,7 +586,9 @@ See [`docker/README.md`](docker/README.md) → *Working on this repo in a contai
 
 Behind a TLS-inspecting corporate proxy, set `AGENT_CA_DIR` and the proxy variables in the
 project's git-ignored `.adw/.env`; the launchers copy the certificates into `.devcontainer/certs/`, which the
-`.devcontainer/Dockerfile` that `init` writes trusts before the Features install (rebuild with `./adw.sh rebuild`). See
+`.devcontainer/Dockerfile` that `init` writes trusts before the Features install (to switch certificates on
+later, see the project's `.adw/README.md` section 4). A changed `.devcontainer/` recreates the container on
+the next start. See
 [`docker/README.md`](docker/README.md) → *Corporate TLS inspection*.
 
 **End-to-end self-test.** `node e2e/run.mjs run` exercises the whole workflow in Claude Code, Codex

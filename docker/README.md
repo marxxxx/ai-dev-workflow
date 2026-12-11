@@ -176,12 +176,15 @@ Run the project's host-side generation first, then from the project root:
 ./adw.sh                                         # bash in the container
 ./adw.sh codex login --device-auth               # one-time logins ...
 ./adw.sh claude --dangerously-skip-permissions   # ... then work
-./adw.sh rebuild                                 # recreate the container after editing .devcontainer/
+./adw.sh rebuild                                 # recreate the container now
 ```
 
 PowerShell uses `.\adw.ps1` with the same arguments. The launcher starts the container with the pinned
-`@devcontainers/cli` (`up --workspace-folder <project root>`) and then runs the command in it (`exec`), so it
-needs Node on the host. It loads the optional git-ignored `.adw/.env` (per-machine settings such as
+`@devcontainers/cli` (`up --workspace-folder <project root>`, its output on stderr) and then runs the command
+in it (`exec`), so it needs Node.js 24 or later on the host. When a file under `.devcontainer/` changed since
+the last successful start (an edit, new certificates, pins that `upgrade` moved), it recreates the container
+(`up --remove-existing-container`); volumes are kept. The hash it compares lives in the git-ignored
+`.adw/.devcontainer.sha256`. It loads the optional git-ignored `.adw/.env` (per-machine settings such as
 `AGENT_CA_DIR` and proxy variables; never overriding the environment). Arguments pass through
 unchanged; in PowerShell quote a bare `--` as `'--'`, which PowerShell otherwise consumes. VS Code opens the same
 container with **Dev Containers: Reopen in Container**.
@@ -337,18 +340,21 @@ you give it a certificate directory; by hand:
 1. Put the company root certificates in one host directory. Accepted files (top level
    only) are `*.crt`, `*.pem`, `*.cer` and `*.cert`, as PEM or DER; a PEM bundle with
    several certificates is fine.
-2. Set `AGENT_CA_DIR` to that directory's absolute path in the project's `.adw/.env`. On every start
+2. Make `.devcontainer/devcontainer.json` build from `.devcontainer/Dockerfile` (`init` writes both when you
+   configure certificates; its `build.args.BASE_IMAGE` is the pinned base; to switch certificates on later,
+   follow the project's `.adw/README.md` section 4).
+3. Set `AGENT_CA_DIR` to that directory's absolute path in the project's `.adw/.env`. On every start
    `adw.sh`/`adw.ps1` copy the files into `.devcontainer/certs/` (removing those that are gone from the
-   directory); a value that is not an existing absolute directory is reported and skipped.
-3. Make `.devcontainer/devcontainer.json` build from `.devcontainer/Dockerfile` (`init` writes both when you
-   configure certificates; its `build.args.BASE_IMAGE` is the pinned base). The Dockerfile splits each
+   directory), but only while `.devcontainer/Dockerfile` copies `certs/`; otherwise they warn and copy nothing.
+   A value that is not an existing absolute directory is reported and skipped. The Dockerfile splits each
    certificate into its own file, converts DER, runs `update-ca-certificates` and sets `NODE_EXTRA_CA_CERTS`,
    `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` to the system bundle, all before the Features install.
 4. Set the proxy variables in your shell or `.adw/.env` (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`; both upper- and
    lowercase are passed through because Go, Node, curl/git and Python read different ones). They reach the
    build and the container by `${localEnv:...}` reference. Keep `localhost,127.0.0.1,::1` in `NO_PROXY`, or the
    agent's own E2E traffic to the app under test is routed through the corporate proxy.
-5. Rebuild with `./adw.sh rebuild` after the certificates change; the trust is part of the image.
+5. A changed certificate changes `.devcontainer/`, so the next start recreates the container; the trust is
+   part of the image.
 
 The certificates in `.devcontainer/certs/` are git-ignored (the folder keeps a `.gitkeep`); to share one
 public root certificate with your team, add it with `git add -f`.
@@ -414,10 +420,12 @@ the project for artifacts that *no* volume masks (an unmasked `node_modules` hol
 or in-tree `bin`/`obj` without a redirect) and prints what to add: the missing `mounts` entry for the first
 case, the `dotnet-stack` Feature or an `ArtifactsPath` for the second. That check is advisory and never fails the start.
 
-`.devcontainer/devcontainer.json` is yours to edit: add Features, publish ports (`forwardPorts`), pass
+`.devcontainer/devcontainer.json` is yours to edit: add Features, publish ports on the host (`appPort`, which
+the devcontainer CLI behind `./adw.sh` publishes; `forwardPorts` only reaches VS Code), pass
 credentials through `containerEnv` (`${localEnv:NAME}`, never the value). Keep the `/workspace` mount, the
 `dev` user and the adw Features: the runtime depends on them. The `runArgs` capability and `security-opt`
-settings are what let the entrypoint drop privileges, so extend the file rather than trimming it.
+settings are what let the entrypoint drop privileges, so extend the file rather than trimming it (docker-in-docker
+is the exception, see below).
 
 ## Consuming-project E2E integration
 
@@ -426,7 +434,7 @@ Linux dependency volumes belong to the consuming project. The project owns the s
 lifecycle (its own Compose file on the host, or the docker-in-docker Feature); the agent starts its backend/frontend processes, waits for
 readiness and drives them through Playwright at container-local URLs. Document those
 commands in that project's `AGENTS.md`. Host browser access requires explicit port
-publication (`forwardPorts` or `appPort` in `devcontainer.json`) and suitable listen addresses.
+publication (`appPort` in `devcontainer.json`; `forwardPorts` works only in VS Code) and suitable listen addresses.
 
 ### HTTPS on localhost (.NET)
 
@@ -450,7 +458,9 @@ The container has the Docker CLI with the `buildx` and `compose` plugins, but no
 [`docker-in-docker` Feature](../features/src/docker-in-docker/README.md) adds one: a pinned `dockerd` that runs
 in the container itself. `init` adds the Feature when you enable the Docker daemon; add it by hand to the
 `features` of `.devcontainer/devcontainer.json` (`ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:<version>`) and
-rebuild with `./adw.sh rebuild`. Remove it to turn the daemon off again.
+remove the hardening from `runArgs` (`--cap-drop=ALL`, the `--cap-add=…` entries and
+`--security-opt=no-new-privileges`), which a Docker daemon cannot run with, as `init` does; the next `./adw.sh`
+recreates the container. Remove it to turn the daemon off again.
 
 The daemon starts with the container (its entrypoint runs `dockerd` and waits up to 30 s until it answers).
 Its images, build cache and nested volumes persist in the volume `adw-dind-<devcontainerId>` and survive
@@ -471,7 +481,7 @@ What works as on a host:
   Compose file inside the project, or `-v /workspace/...`, resolves to the project files. Absolute paths
   outside `/workspace`, such as `/var/wt/data`, are created *inside the container*, never on the host.
 - **Published ports on `localhost`**: `docker run -p 5000:80`, Compose `ports:` and Playwright all use
-  `http://localhost:5000`. To reach a port from the host, forward it (`forwardPorts`).
+  `http://localhost:5000`. To reach a port from the host, publish it with `appPort` in `devcontainer.json`.
 - **Testcontainers**: the Feature sets `TESTCONTAINERS_HOST_OVERRIDE=localhost`; the daemon uses the default
   `/var/run/docker.sock`, so no other project configuration is needed.
 
