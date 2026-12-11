@@ -13,7 +13,7 @@ language-agnostic — consuming projects need not be Node projects.
 
 This repo dogfoods its own dev container: it has an `.adw/project.json`, the generated launchers `adw.sh`,
 `adw.ps1` and `.adw/launch.mjs`, and a project-owned `.devcontainer/`. The generated agent units (`.claude/`,
-`.codex/`, `.opencode/`, `.agents/`) are not committed here; run the generator against a consuming project with
+`.codex/`, `.opencode/`, `.agents/`) are not committed here (`.gitignore` lists them); run the generator against a consuming project with
 `--root`.
 
 ## Commands
@@ -88,7 +88,9 @@ pipeline: **config → tokens → units → renderers → outputs**.
   checked by the pipeline. The same module syncs `AGENT_CA_DIR` into `.devcontainer/certs/`.
 - **`launchers.mjs`** + `container/{adw.sh,adw.ps1,launch.mjs}` — the launchers are **generated** (banner, written by
   `generate`/`init`/`upgrade` once the project has a `devcontainer.json`, checked by `check`): `adw.sh`/`adw.ps1` hand over to `.adw/launch.mjs`, which runs the
-  pinned `@devcontainers/cli` (`up`, then `exec`; `rebuild`). A launcher of the user's own that lacks the banner is
+  pinned `@devcontainers/cli` (`up` with its output on stderr, then `exec`; `rebuild`). A changed `.devcontainer/` (hash in
+  the git-ignored `.adw/.devcontainer.sha256`) recreates the container; `AGENT_CA_DIR` is synced only while
+  `.devcontainer/Dockerfile` copies `certs/`. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
   kept as `<file>.orig`, never overwritten.
 - **`pins.mjs`** — the one edit `upgrade` makes to the project-owned `devcontainer.json`: it moves the
   `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and the base image digest to this version's
