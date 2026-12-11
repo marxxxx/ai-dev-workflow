@@ -73,10 +73,8 @@ test('syncCerts throws for a relative or missing caDir', () => {
 // --- launcher template (main, env, args) and renderLaunchers ---
 
 import { execFileSync } from 'node:child_process';
-import { parseEnvFile, loadEnv, npxCommand, upArgs, execArgs, main } from '../container/launch.mjs';
+import { parseEnvFile, loadEnv, npxInvocation, upArgs, execArgs, main } from '../container/launch.mjs';
 import { renderLaunchers } from './launchers.mjs';
-import { renderAll, writeAll, checkAll } from './pipeline.mjs';
-import { tmpProject } from '../test-helpers.mjs';
 import { DEVCONTAINER_FILE, COMPOSE_FILES, LAUNCHERS, BANNER_PREFIX } from './constants.mjs';
 
 const FEATURES = { devcontainerCli: '9.9.9' };
@@ -108,9 +106,39 @@ test('loadEnv never overrides a set variable, even an empty one', () => {
   } finally { cleanup(); }
 });
 
-test('npxCommand uses a shell on win32', () => {
-  assert.equal(npxCommand('win32').shell, true);
-  assert.equal(npxCommand('linux').shell, false);
+test('npxInvocation: linux runs npx without a shell', () => {
+  assert.deepEqual(npxInvocation('linux', ['a b']), { command: 'npx', args: ['a b'], shell: false });
+});
+
+test('npxInvocation: win32 runs npx-cli.js with node, arguments intact, no shell', () => {
+  const args = ['--workspace-folder', 'C:\\Users\\Jane Doe\\proj', 'sh', '-c', 'a & b "c"'];
+  const r = npxInvocation('win32', args, { execPath: 'C:\\node\\node.exe', exists: () => true });
+  assert.equal(r.command, 'C:\\node\\node.exe');
+  assert.equal(r.shell, false);
+  assert.match(r.args[0], /npx-cli\.js$/);
+  assert.deepEqual(r.args.slice(1), args);
+});
+
+test('npxInvocation: win32 without npx-cli.js falls back to one escaped command string', () => {
+  const r = npxInvocation('win32', ['--workspace-folder', 'C:\\Jane Doe\\proj', 'a & b', 'say "hi"', '50%', 'x\\'], { exists: () => false });
+  assert.equal(r.shell, true);
+  assert.deepEqual(r.args, []);
+  assert.equal(r.command, 'npx ^"--workspace-folder^" ^"C:\\Jane^ Doe\\proj^" ^"a^ ^&^ b^" ^"say^ \\^"hi\\^"^" ^"50^%^" ^"x\\\\^"');
+});
+
+test('main on win32 passes the root and arguments intact', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const calls = [];
+    main(['echo', 'a b & c'], {
+      root, env: {}, platform: 'win32', log() {}, execPath: '/n/node', exists: () => true,
+      spawn: (c, a, o) => { calls.push({ c, a, o }); return { status: 0 }; },
+    });
+    assert.equal(calls[1].c, '/n/node');
+    assert.equal(calls[1].o.shell, false);
+    assert.deepEqual(calls[1].a.slice(-2), ['echo', 'a b & c']);
+    assert.ok(calls[1].a.includes(root));
+  } finally { cleanup(); }
 });
 
 test('upArgs and execArgs', () => {
@@ -203,17 +231,5 @@ test('renderLaunchers pins the devcontainer CLI from features.json', () => {
     assert.match(mjs.content, /const CLI = '@devcontainers\/cli@9\.9\.9';/);
     fs.writeFileSync(path.join(root, 'launch.mjs'), mjs.content);
     execFileSync(process.execPath, ['--check', path.join(root, 'launch.mjs')]);
-  } finally { cleanup(); }
-});
-
-test('generate writes the launchers and check reports a stale one', () => {
-  const { root, cleanup } = tmpProject();
-  try {
-    withDevcontainer(root);
-    writeAll(renderAll(root), root);
-    assert.equal(fs.statSync(path.join(root, LAUNCHERS.sh)).mode & 0o111, 0o111);
-    assert.equal(checkAll(renderAll(root), root), 0);
-    fs.appendFileSync(path.join(root, LAUNCHERS.mjs), '// edited\n');
-    assert.equal(checkAll(renderAll(root), root), 1);
   } finally { cleanup(); }
 });

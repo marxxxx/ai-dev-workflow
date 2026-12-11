@@ -81,8 +81,23 @@ export function loadEnv(root, env) {
   return merged;
 }
 
-/** npx is a `.cmd` shim on Windows and needs a shell there. */
-export const npxCommand = (platform) => ({ command: 'npx', shell: platform === 'win32' });
+/** One argument escaped for cmd.exe (cross-spawn's rules): quotes and backslashes, then metacharacters. */
+export function cmdQuote(arg) {
+  const quoted = `"${String(arg).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+  return quoted.replace(/([()\][%!^"`<>&|;, *?])/g, '^$1');
+}
+
+/**
+ * How to run `npx <args>`. On Windows npx is a `.cmd` shim, and a shell would only concatenate the
+ * arguments: run npm's npx-cli.js with the current node when it is there, else one escaped command string.
+ * Returns `{ command, args, shell }` for spawn.
+ */
+export function npxInvocation(platform, args, { execPath = process.execPath, exists = fs.existsSync } = {}) {
+  if (platform !== 'win32') return { command: 'npx', args, shell: false };
+  const cli = path.join(path.dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  if (exists(cli)) return { command: execPath, args: [cli, ...args], shell: false };
+  return { command: `npx ${args.map(cmdQuote).join(' ')}`, args: [], shell: true };
+}
 
 export const upArgs = (root, { rebuild = false } = {}) =>
   ['--yes', CLI, 'up', '--workspace-folder', root, ...(rebuild ? ['--remove-existing-container'] : [])];
@@ -91,7 +106,7 @@ export const execArgs = (root, argv) =>
   ['--yes', CLI, 'exec', '--workspace-folder', root, ...(argv.length ? argv : ['bash'])];
 
 /** Run the launcher; returns the exit status. */
-export function main(argv, { root, env, spawn = spawnSync, platform = process.platform, log = console.error }) {
+export function main(argv, { root, env, spawn = spawnSync, platform = process.platform, log = console.error, execPath, exists }) {
   if (fs.existsSync(path.join(root, '.adw', 'compose.yml'))) {
     log(`Old compose setup found: run npx ${ADW} upgrade`);
     return 1;
@@ -101,10 +116,10 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     if (isUsableCaDir(full.AGENT_CA_DIR)) syncCerts(full.AGENT_CA_DIR, path.join(root, '.devcontainer', 'certs'));
     else log(`AGENT_CA_DIR=${full.AGENT_CA_DIR} is not an existing absolute directory; certificates are not copied.`);
   }
-  const { command, shell } = npxCommand(platform);
-  const run = (args, stdio) => {
+  const run = (npxArgs, stdio) => {
+    const { command, args, shell } = npxInvocation(platform, npxArgs, { execPath, exists });
     const result = spawn(command, args, { cwd: root, env: full, shell, stdio });
-    if (result.error) log(`Could not run ${command}: ${result.error.message}`);
+    if (result.error) log(`Could not run npx: ${result.error.message}`);
     return result.status ?? 1;
   };
   const rebuild = argv.length === 1 && argv[0] === 'rebuild';
@@ -113,7 +128,16 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   return run(execArgs(root, argv), 'inherit');
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   process.exitCode = main(process.argv.slice(2), { root, env: process.env });
 }
