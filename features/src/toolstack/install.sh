@@ -39,11 +39,11 @@ ln -sfn "$ADW/bin/adw-configure" /usr/local/bin/adw-configure
 # Debian's /etc/profile resets PATH, so a login shell (bash -l) would lose the Feature's containerEnv
 # prepends: put them back there, once.
 cat > /etc/profile.d/adw-path.sh <<'PROFILE'
-for dir in /opt/agent-tools/node_modules/.bin /usr/local/share/adw/bin; do
-  case ":$PATH:" in *":$dir:"*) ;; *) PATH="$dir:$PATH" ;; esac
+for _adw_dir in /opt/agent-tools/node_modules/.bin /usr/local/share/adw/bin; do
+  case ":$PATH:" in *":$_adw_dir:"*) ;; *) PATH="$_adw_dir:$PATH" ;; esac
 done
 export PATH
-unset dir
+unset _adw_dir
 PROFILE
 chmod 0644 /etc/profile.d/adw-path.sh
 for file in "$FEATURE_DIR"/lib/*.mjs; do

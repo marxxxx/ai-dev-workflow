@@ -39,11 +39,11 @@ install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/dotnet-stack.env"
 # Debian's /etc/profile resets PATH, so a login shell (bash -l) would lose the Feature's containerEnv
 # prepends: put them back there, once.
 cat > /etc/profile.d/adw-dotnet-path.sh <<'PROFILE'
-for dir in /opt/dotnet-tools; do
-  case ":$PATH:" in *":$dir:"*) ;; *) PATH="$dir:$PATH" ;; esac
+for _adw_dir in /opt/dotnet-tools; do
+  case ":$PATH:" in *":$_adw_dir:"*) ;; *) PATH="$_adw_dir:$PATH" ;; esac
 done
 export PATH
-unset dir
+unset _adw_dir
 PROFILE
 chmod 0644 /etc/profile.d/adw-dotnet-path.sh
 

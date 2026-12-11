@@ -24,7 +24,7 @@ import {
   CODEX_MARKETPLACE_NAME, claudeMarketplaces, codexMarketplaceRemove, installedPlugins, planPlugins, pluginCommands,
   pluginProblem, staleCodexMarketplace, withOpenCodePlugin,
 } from './plugins.mjs';
-import { LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks } from './runtime.mjs';
+import { HOME_ENTRIES, LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks } from './runtime.mjs';
 import { workspaceMounts } from './workspace-mounts.mjs';
 
 export const MARKERS_DIR = '/usr/local/share/adw/features.d';
@@ -339,7 +339,10 @@ function register({ home, env, state, workspace, markersDir, legacy, registerOnl
   let changed = false;
   const imported = registerOnly ? []
     : importLegacyHome({ legacy, stateHome: path.join(state, 'home'), managed, warn: warning => warnings.push(warning) });
-  for (const entry of imported) log(`imported ${entry} from the old home`);
+  for (const entry of HOME_ENTRIES) {
+    const count = imported.filter(file => file === entry || file.startsWith(`${entry}/`)).length;
+    if (count) log(`imported ${entry} (${count} file${count === 1 ? '' : 's'}) from the old home`);
+  }
   const markers = readMarkers(markersDir, warning => warnings.push(warning));
   const harnesses = HARNESSES.filter(harness => commandExists(harness));
   // Asked to register into a config dir whose CLI is missing: say so instead of succeeding silently.

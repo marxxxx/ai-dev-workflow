@@ -1,6 +1,6 @@
 {
   "id": "toolstack",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "name": "ADW toolstack",
   "description": "Agent toolstack base: persistent state volume, root entrypoint, adw-configure. Mandatory entry for the harness and MCP Features.",
   "containerEnv": {

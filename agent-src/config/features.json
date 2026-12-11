@@ -9,7 +9,7 @@
     "codex": "1.0.0",
     "context7": "1.0.0",
     "docker-in-docker": "1.0.0",
-    "dotnet-stack": "1.0.1",
+    "dotnet-stack": "1.0.2",
     "github-cli": "1.0.0",
     "node-stack": "1.0.0",
     "opencode": "1.0.0",
@@ -17,6 +17,6 @@
     "serena": "1.0.0",
     "superpowers": "1.0.0",
     "tea": "1.0.0",
-    "toolstack": "1.0.4"
+    "toolstack": "1.0.5"
   }
 }

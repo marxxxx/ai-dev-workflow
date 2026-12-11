@@ -217,3 +217,11 @@ fixed ones are listed at the end.
 - `inventory.mjs check` reports a `versions.json` entry without its Feature, and `sync` removes it.
 - CVE-2026-109461 is accepted for `azure-cli/package-lock.json` only; the `purls` scope had extended the image's own
   entry for the same CVE to 2027-03-01.
+
+## Task 6 findings (2026-12-11)
+
+- Login-shell PATH: reproduced with `docker run --user dev ai-dev-workflow:latest bash -lc 'command -v claude adw-configure'`
+  (Debian's `/etc/profile` resets PATH; only `/usr/local/bin/adw-configure` was found). Not checked under
+  `devcontainer exec` (whether `userEnvProbe` already restores PATH) or in a VS Code integrated terminal. The
+  `/etc/profile.d` snippets are harmless if it does. The dotnet-stack Feature scenario was not run during this
+  change, so its login-shell check in `features/test/dotnet-stack/test.sh` is unexecuted: run it before a release.
