@@ -569,10 +569,14 @@ test('upgrade bumps the pins textually; --dry-run only reports', () => {
     const real = runWithNpxLog(root, ['upgrade', '--root', root]);
     assert.equal(real.status, 0, real.stderr);
     assert.match(real.stdout, /Bumped \.devcontainer\/devcontainer\.json: /);
+    assert.match(real.stdout, /The next \.\/adw\.sh recreates the container with the new pins/);
+    assert.doesNotMatch(dry.stdout, /recreates the container/);
     const after = fs.readFileSync(file, 'utf8');
     assert.ok(after.includes('// mine') && after.includes('{}, },\n}\n'), 'comments and trailing commas survive');
     assert.ok(!after.includes(OLD_BASE) && !after.includes('toolstack:0.0.1'));
-    assert.doesNotMatch(runWithNpxLog(root, ['upgrade', '--root', root]).stdout, /Bumped/);
+    const idle = runWithNpxLog(root, ['upgrade', '--root', root]).stdout;
+    assert.doesNotMatch(idle, /Bumped/);
+    assert.doesNotMatch(idle, /recreates the container/);
   } finally {
     cleanup();
   }
@@ -725,7 +729,8 @@ test('upgrade with an unknown element writes the new files, keeps the old ones a
     assert.equal(readRel(root, '.adw/.env'), OLD_ENV, 'the old launcher still reads .adw/.env');
     assert.equal(readRel(root, '.adw/README.md'), OLD_README);
     assert.doesNotMatch(stdout, /Commented out|Replaced/);
-    assert.match(stderr, /could not be migrated completely/);
+    assert.match(stderr, /could not be migrated completely: \.adw\/compose\*\.yml, the old launchers, \.adw\/\.env and \.adw\/README\.md stay as they are/);
+    assert.doesNotMatch(stderr, /removed with the old root layout/);
     assert.match(stderr, /^ {2}1\. services\.ai-dev-workflow\.privileged: not part of the adw template/m);
     assert.match(stderr, /update them by hand:\n {2}- README\.md\n/);
     assert.match(stderr, /then delete \.adw\/compose\*\.yml and run upgrade again/);
@@ -736,6 +741,7 @@ test('upgrade with an unknown element writes the new files, keeps the old ones a
     const again = runUpgrade(root, [], { FAKE_DOCKER_CONFIG: config });
     assert.equal(again.status, 1);
     assert.match(again.stderr, /\.devcontainer\/devcontainer\.json already exists next to the old compose setup: finish the remaining items, then delete \.adw\/compose\*\.yml and run upgrade again/);
+    assert.match(again.stderr, /If \.devcontainer\/devcontainer\.json is not from adw, move it aside and run upgrade again\./);
     assert.match(again.stderr, /^ {2}1\. services\.ai-dev-workflow\.privileged/m);
     assert.deepEqual(snapshotTree(root), before);
 
@@ -828,6 +834,24 @@ test('the old root layout chain: ai-dev.sh + compose.ai-dev.yml → .adw → Dev
     assert.match(readRel(root, 'adw.sh'), /DO NOT EDIT/);
     assert.doesNotMatch(stdout, /README\.md is yours/, 'the README migrateLayout rendered is already current');
     assert.equal(runCli(['check', '--root', root]).status, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('the old root layout with a partial compose migration says the root launcher is gone and how to start meanwhile', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    seedOldLayout(root);
+    fs.writeFileSync(path.join(root, 'compose.ai-dev.yml'), 'name: fixture-ai\n');
+    const config = unknownConfig(root);
+    const { status, stderr } = runUpgrade(root, [], { FAKE_DOCKER_CONFIG: config });
+    fs.rmSync(config);
+    assert.equal(status, 1);
+    assert.ok(existsRel(root, '.adw/compose.yml') && !existsRel(root, 'ai-dev.sh'));
+    assert.match(stderr, /could not be migrated completely: \.adw\/compose\*\.yml and \.adw\/\.env stay as they are; the new files above are written\./);
+    assert.match(stderr, /ai-dev\.sh was removed with the old root layout \(it named the root compose files\); until you finish, start the old setup with: PROJECT_ROOT="\$PWD" docker compose --project-directory \. -f \.adw\/compose\.yml run --rm ai-dev-workflow/);
+    assert.doesNotMatch(stderr, /the old launchers/);
   } finally {
     cleanup();
   }

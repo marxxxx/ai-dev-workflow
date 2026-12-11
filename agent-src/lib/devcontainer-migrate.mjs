@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig, maskSlug, nodeModulesTargets,
+  DEVCONTAINER_IGNORES, HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig, maskSlug, nodeModulesTargets,
   renderContainerTemplate, renderDevcontainerFiles,
 } from './container.mjs';
 import {
@@ -1064,7 +1064,7 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
   const dindFile = inactive(COMPOSE_FILES.dind, COMPOSE_FILES.dindCerts);
   if (dindFile && !c.dind) {
     const feature = `${features.registry}/docker-in-docker:${features.features['docker-in-docker']}`;
-    notes.push(`${dindFile} was not active for you (AGENT_DIND is not 1), so the Dev Container has no docker-in-docker Feature; if your team used it, add "${feature}": {} to "features" in ${DEVCONTAINER_FILE}`);
+    notes.push(`${dindFile} was not active for you (AGENT_DIND is not 1), so the Dev Container has no docker-in-docker Feature; if your team used it, add "${feature}": {} to "features" in ${DEVCONTAINER_FILE} and remove the hardening from "runArgs" (--cap-drop=ALL, the --cap-add=… entries and --security-opt=no-new-privileges), which a Docker daemon cannot run with`);
   }
   const certsFile = inactive(COMPOSE_FILES.certs, COMPOSE_FILES.dindCerts);
   if (certsFile && !c.certs) {
@@ -1086,8 +1086,8 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
   };
   for (const f of t.files) write(f.path, f.content);
 
-  // Certificates: the Dockerfile copies .devcontainer/certs/, so the folder exists with a .gitkeep
-  // and stays out of git; AGENT_CA_DIR is copied into it as the launcher will on every start.
+  // Certificates: the Dockerfile copies .devcontainer/certs/, so the folder exists with a .gitkeep;
+  // AGENT_CA_DIR is copied into it as the launcher will on every start.
   if (c.certs) {
     const certsDir = abs(CERTS_DIR);
     if (isUsableCaDir(full.AGENT_CA_DIR)) {
@@ -1097,12 +1097,12 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
       result.notes.push(`AGENT_CA_DIR=${full.AGENT_CA_DIR} is not an existing absolute directory; no certificates were copied to ${CERTS_DIR}/`);
     }
     if (!fs.existsSync(path.join(certsDir, '.gitkeep'))) write(`${CERTS_DIR}/.gitkeep`, '');
-    const gitignore = abs('.gitignore');
-    const lines = [`${CERTS_DIR}/*`, `!${CERTS_DIR}/.gitkeep`];
-    const current = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8').split(/\r?\n/).map((l) => l.trim()) : [];
-    result.ignored = lines.filter((l) => !current.includes(l));
-    if (!dryRun) for (const l of result.ignored) ensureLine(gitignore, l);
   }
+  // As init does: certificates stay out of git even when switched on later, and so does the launcher's config hash.
+  const gitignore = abs('.gitignore');
+  const current = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8').split(/\r?\n/).map((l) => l.trim()) : [];
+  result.ignored = DEVCONTAINER_IGNORES.filter((l) => !current.includes(l));
+  if (!dryRun) for (const l of result.ignored) ensureLine(gitignore, l);
 
   if (result.status === 'migrated') {
     const readme = currentReadme(root, proj, features);

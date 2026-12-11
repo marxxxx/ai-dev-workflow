@@ -184,13 +184,17 @@ function upgrade(projectRoot, dryRun) {
   }
   const compose = migrateCompose(projectRoot, { dryRun });
   if (compose.status === 'none') reportRetired(compose, dryRun);
-  else if (!reportCompose(compose, dryRun)) return 1;
+  else if (!reportCompose(compose, dryRun, changes)) return 1;
   if (dryRun && compose.status === 'migrated') {
     console.log('Dry run: the remaining upgrade steps are listed once the compose setup is migrated.');
     return 0;
   }
-  for (const { file, changes } of bumpProjectPins(projectRoot, { dryRun })) {
-    console.log(`${dryRun ? 'Would bump' : 'Bumped'} ${file}: ${changes.map((c) => `${c.from} → ${c.to}`).join(', ')}`);
+  const bumped = bumpProjectPins(projectRoot, { dryRun });
+  for (const { file, changes: pins } of bumped) {
+    console.log(`${dryRun ? 'Would bump' : 'Bumped'} ${file}: ${pins.map((c) => `${c.from} → ${c.to}`).join(', ')}`);
+  }
+  if (bumped.length && !dryRun) {
+    console.log(`The next ./${LAUNCHERS.sh} recreates the container with the new pins; logins and caches on volumes are kept.`);
   }
   let outputs;
   try {
@@ -234,17 +238,21 @@ function printComposeFollowUps({ notes, docs }, print) {
   }
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+const listOf = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+
 /**
  * Print what the compose migration did (or, with `dryRun`, would do). Returns whether upgrade goes
  * on: false for `partial` and `conflict`, after the task list (exit 1, nothing rendered).
+ * `layout` holds the changes of the old root layout migration that ran just before.
  */
-function reportCompose(r, dryRun) {
+function reportCompose(r, dryRun, layout = []) {
   if (r.taken.length) {
     console.error(`The old compose setup was not migrated: ${r.taken.join(', ')} already ${r.taken.length > 1 ? 'exist' : 'exists'}. Move ${r.taken.length > 1 ? 'them' : 'it'} aside, then run upgrade again; nothing was written.`);
     return false;
   }
   if (r.status === 'conflict') {
-    console.error(`${DEVCONTAINER_FILE} already exists next to the old compose setup: finish the remaining items, then delete .adw/compose*.yml and run upgrade again.`);
+    console.error(`${DEVCONTAINER_FILE} already exists next to the old compose setup: finish the remaining items, then delete .adw/compose*.yml and run upgrade again. If ${DEVCONTAINER_FILE} is not from adw, move it aside and run upgrade again.`);
     printTasks(r);
     return false;
   }
@@ -268,7 +276,14 @@ function reportCompose(r, dryRun) {
   // The deletion itself happens once the outputs rendered (upgrade prints it then).
   if (dryRun) for (const rel of r.deleted) console.log(`  Would delete ${rel}${rel.startsWith('.adw/') ? '' : ' (the launchers are generated now)'}`);
   if (r.status === 'migrated') return true;
-  console.error(`The old compose setup ${dryRun ? 'would not be' : 'could not be'} migrated completely: .adw/compose*.yml, the old launchers, ${ENV_FILE} and ${README_FILE} stay as they are${dryRun ? '' : '; the new files above are written'}.`);
+  // The old root layout migration already deleted its launchers and rendered the new README.
+  const rootLaunchers = layout.filter((c) => c.kind === 'delete').map((c) => c.from);
+  const readmeRendered = layout.some((c) => c.kind === 'rewrite' && c.to === README_FILE);
+  const stay = ['.adw/compose*.yml', ...(rootLaunchers.length ? [] : ['the old launchers']), ENV_FILE, ...(readmeRendered ? [] : [README_FILE])];
+  console.error(`The old compose setup ${dryRun ? 'would not be' : 'could not be'} migrated completely: ${listOf(stay)} stay as they are${dryRun ? '' : '; the new files above are written'}.`);
+  if (rootLaunchers.length) {
+    console.error(`${listOf(rootLaunchers)} ${rootLaunchers.length > 1 ? 'were' : 'was'} removed with the old root layout (${rootLaunchers.length > 1 ? 'they' : 'it'} named the root compose files); until you finish, start the old setup with: PROJECT_ROOT="$PWD" docker compose --project-directory . -f .adw/compose.yml run --rm ai-dev-workflow`);
+  }
   printTasks(r);
   return false;
 }

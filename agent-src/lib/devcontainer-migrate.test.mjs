@@ -839,7 +839,7 @@ test('migrateCompose: a dry run classifies, plans and writes nothing', () => wit
   const r = migrateCompose(root, { dryRun: true, run, env: {}, features });
   assert.equal(r.status, 'migrated');
   assert.deepEqual(r.written, [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, '.devcontainer/certs/.gitkeep', '.adw/README.md']);
-  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep']);
+  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep', '.adw/.devcontainer.sha256']);
   assert.deepEqual(r.deleted, ['.adw/compose.yml', 'adw.sh']);
   assert.deepEqual(r.envKeys, ['AGENT_DIND']);
   assert.deepEqual(r.unknown, []);
@@ -940,6 +940,9 @@ test('migrateCompose: an overlay that exists but was not active gets a note', ()
   assert.equal(r.status, 'migrated');
   const notes = r.notes.join('\n');
   assert.match(notes, /\.adw\/compose\.dind\.yml was not active for you \(AGENT_DIND is not 1\), so the Dev Container has no docker-in-docker Feature; .*docker-in-docker:1\.0\.0/);
+  assert.match(notes, /docker-in-docker:1\.0\.0": \{\} to "features" in \.devcontainer\/devcontainer\.json and remove the hardening from "runArgs" \(--cap-drop=ALL, the --cap-add=… entries and --security-opt=no-new-privileges\)/);
+  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep', '.adw/.devcontainer.sha256'], 'certificates are ignored even without them');
+  assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n');
   assert.match(notes, /\.adw\/compose\.certs\.yml was not active for you \(AGENT_CA_DIR unset\), .*set AGENT_CA_DIR and see \.adw\/README\.md section 4/);
   const active = migrateCompose(root, { dryRun: true, run: templateRun(root), env: { AGENT_DIND: '1', AGENT_CA_DIR: '/nonexistent' }, features });
   assert.doesNotMatch(active.notes.join('\n'), /was not active/);
