@@ -314,3 +314,8 @@ vulnerabilities:
       - "azure-cli/package-lock.json"
     statement: "The azure-cli Feature installs @azure-devops/mcp 2.11.1 (latest), which depends on msal-node ^5.5.0; the fix is in msal-node 7.1.0, outside that range. The flaw needs an authorization-code login against an attacker-controlled authority; the MCP server signs in against Microsoft Entra only (not verified in its code, so this is a time-boxed acceptance). Re-check when a newer @azure-devops/mcp allows msal-node 7.x."
     expired_at: 2027-03-01
+  - id: CVE-2026-128145
+    paths:
+      - "usr/share/dotnet/sdk/10.0.405/DotnetTools/dotnet-user-jwts/10.0.16-servicing.26569.110/tools/net10.0/any/dotnet-user-jwts.deps.json"
+    statement: "The .NET SDK 10.0.405 (latest) bundles Microsoft.Bcl.Cryptography 10.0.2 in its dotnet-user-jwts tool; no SDK release ships the fixed package yet. Only reachable when a project runs `dotnet user-jwts` to create local development tokens. Scoped to this SDK build, so the next SDK pin drops out of the entry."
+    expired_at: 2027-03-11
