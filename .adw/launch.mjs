@@ -1,0 +1,143 @@
+// DO NOT EDIT — generated from @strobl_dev/adw@0.44.1
+// Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
+// ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild recreates the container.
+// The agent-src/container/launch.mjs template: the placeholders sit inside string literals only.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const CLI = '@devcontainers/cli@0.92.0';
+const ADW = '@strobl_dev/adw@0.44.1';
+
+const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
+
+/** Whether `dir` is an existing absolute directory (what AGENT_CA_DIR must be). */
+export const isUsableCaDir = (dir) =>
+  Boolean(dir) && path.isAbsolute(dir) && Boolean(fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory());
+
+/**
+ * Mirror the certificate files (*.crt, *.pem, *.cer, *.cert, any case, top level) of `caDir` into
+ * `destDir`: copy what is new or changed, remove what is gone from `caDir`. Other files in `destDir`
+ * (.gitkeep) stay; `.gitkeep` is created when missing. Throws when `caDir` is not an existing
+ * absolute directory.
+ */
+export function syncCerts(caDir, destDir) {
+  if (!isUsableCaDir(caDir)) {
+    throw new Error(`AGENT_CA_DIR=${caDir} is not an existing absolute directory`);
+  }
+  fs.mkdirSync(destDir, { recursive: true });
+  const certs = (dir) => fs.readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && CERT_EXT.test(e.name)).map((e) => e.name);
+  const source = certs(caDir);
+  const copied = [];
+  const removed = [];
+  for (const name of source) {
+    const from = path.join(caDir, name);
+    const to = path.join(destDir, name);
+    if (fs.existsSync(to) && fs.readFileSync(from).equals(fs.readFileSync(to))) continue;
+    fs.copyFileSync(from, to);
+    copied.push(name);
+  }
+  for (const name of certs(destDir)) {
+    if (source.includes(name)) continue;
+    fs.rmSync(path.join(destDir, name));
+    removed.push(name);
+  }
+  const keep = path.join(destDir, '.gitkeep');
+  if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
+  return { copied, removed };
+}
+
+/** Parse a `.adw/.env` file: comments, `export `, valid keys only, one pair of quotes, CR stripped. */
+export function parseEnvFile(text) {
+  const out = {};
+  for (const raw of text.split('\n')) {
+    let line = raw.replace(/\r/g, '');
+    if (line === '' || line.startsWith('#')) continue;
+    if (line.startsWith('export ')) line = line.slice(7);
+    const eq = line.indexOf('=');
+    if (eq < 1) continue;
+    const key = line.slice(0, eq);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = line.slice(eq + 1);
+    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/** `env` plus the `.adw/.env` values; a variable that is already set (even empty) is never overridden. */
+export function loadEnv(root, env) {
+  const file = path.join(root, '.adw', '.env');
+  const merged = { ...env };
+  if (!fs.existsSync(file)) return merged;
+  for (const [key, value] of Object.entries(parseEnvFile(fs.readFileSync(file, 'utf8')))) {
+    if (!(key in merged)) merged[key] = value;
+  }
+  return merged;
+}
+
+/** One argument escaped for cmd.exe (cross-spawn's rules): quotes and backslashes, then metacharacters. */
+export function cmdQuote(arg) {
+  const quoted = `"${String(arg).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+  return quoted.replace(/([()\][%!^"`<>&|;, *?])/g, '^$1');
+}
+
+/**
+ * How to run `npx <args>`. On Windows npx is a `.cmd` shim, and a shell would only concatenate the
+ * arguments: run npm's npx-cli.js with the current node when it is there, else one escaped command string.
+ * Returns `{ command, args, shell }` for spawn.
+ */
+export function npxInvocation(platform, args, { execPath = process.execPath, exists = fs.existsSync } = {}) {
+  if (platform !== 'win32') return { command: 'npx', args, shell: false };
+  const cli = path.join(path.dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  if (exists(cli)) return { command: execPath, args: [cli, ...args], shell: false };
+  return { command: `npx ${args.map(cmdQuote).join(' ')}`, args: [], shell: true };
+}
+
+export const upArgs = (root, { rebuild = false } = {}) =>
+  ['--yes', CLI, 'up', '--workspace-folder', root, ...(rebuild ? ['--remove-existing-container'] : [])];
+
+export const execArgs = (root, argv) =>
+  ['--yes', CLI, 'exec', '--workspace-folder', root, ...(argv.length ? argv : ['bash'])];
+
+/** Run the launcher; returns the exit status. */
+export function main(argv, { root, env, spawn = spawnSync, platform = process.platform, log = console.error, execPath, exists }) {
+  if (fs.existsSync(path.join(root, '.adw', 'compose.yml'))) {
+    log(`Old compose setup found: run npx ${ADW} upgrade`);
+    return 1;
+  }
+  const full = loadEnv(root, env);
+  if (full.AGENT_CA_DIR) {
+    if (isUsableCaDir(full.AGENT_CA_DIR)) syncCerts(full.AGENT_CA_DIR, path.join(root, '.devcontainer', 'certs'));
+    else log(`AGENT_CA_DIR=${full.AGENT_CA_DIR} is not an existing absolute directory; certificates are not copied.`);
+  }
+  const run = (npxArgs, stdio) => {
+    const { command, args, shell } = npxInvocation(platform, npxArgs, { execPath, exists });
+    const result = spawn(command, args, { cwd: root, env: full, shell, stdio });
+    if (result.error) log(`Could not run npx: ${result.error.message}`);
+    return result.status ?? 1;
+  };
+  const rebuild = argv.length === 1 && argv[0] === 'rebuild';
+  const up = run(upArgs(root, { rebuild }), 'inherit');
+  if (up !== 0 || rebuild) return up;
+  return run(execArgs(root, argv), 'inherit');
+}
+
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
+  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+  process.exitCode = main(process.argv.slice(2), { root, env: process.env });
+}
