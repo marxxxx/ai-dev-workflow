@@ -19,10 +19,11 @@ the generator cut-over:
 |---|---|---|---|---|
 | 1 | `feat/143-1-features` | `2026-12-08-devcontainer-features-1-features.md` | — | nothing |
 | 2 | `feat/143-2-internal` | `2026-12-08-devcontainer-features-2-internal-switch.md` | 1 | nothing |
-| 3 | `feat/143-3-generator` | `2026-12-08-devcontainer-features-3-generator.md` | 1 | everything (on release) |
-| 4 | `feat/143-4-adw-e2e` | `2026-12-08-devcontainer-features-4-adw-e2e.md` | 1, 3 | `adw e2e` |
+| 3 | `feat/143-3-generator` | `2026-12-08-devcontainer-features-3-generator.md` | 1, 2 | everything (on release) |
+| 4 | `feat/143-4-adw-e2e` | `2026-12-08-devcontainer-features-4-adw-e2e.md` | 1, 2, 3 | `adw e2e` |
 
-PR 2 and PR 3 are independent of each other and can run in parallel once PR 1 is merged.
+The PRs land in order. PR 3 was planned as independent of PR 2, but PR 2 carries the `publishedBase` pin and the
+`devcontainer-fixture`/`devcontainer-smoke` code that PR 3 builds on (checked 2026-12-11).
 
 **Integration branch:** `feat/143-devcontainer-features` (it already carries the spec commits).
 Every PR branches from it and targets it. Nothing reaches `main` until all four are merged and the
