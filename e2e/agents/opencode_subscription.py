@@ -60,8 +60,11 @@ class OpenCodeSubscription(OpenCode):
     @override
     async def acp_install(self, environment: BaseEnvironment) -> None:
         await super().acp_install(environment)
-        if not (target := await self._image_binary_target(environment)).startswith(IMAGE_HARNESS):
-            raise RuntimeError(f"{IMAGE_BINARY} resolves to {target!r}, not into {IMAGE_HARNESS}")
+        # Harbor's acp_command starts a bare `opencode` from the agent's PATH, and its acp_install has just re-linked
+        # /usr/local/bin/opencode to whatever the nvm-sourced PATH finds: check the binary that will actually run.
+        result = await self.exec_as_agent(environment, command='readlink -f "$(command -v opencode)"')
+        if not (target := (result.stdout or "").strip()).startswith(IMAGE_HARNESS):
+            raise RuntimeError(f"opencode on the agent's PATH resolves to {target!r}, not into {IMAGE_HARNESS}")
         provider, model_id = self.model_name.split("/", 1)
         credentials = [c for c in json.loads(Path(os.environ["OPENCODE_CREDENTIALS_PATH"]).read_text())
                        if c["integrationID"] == provider]
