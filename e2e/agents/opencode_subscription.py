@@ -6,6 +6,7 @@
 - Keeps the image's OpenCode (/opt/agent-tools, configured by adw-configure with the MCP servers and the
   superpowers plugin). Harbor's OpenCode, unlike its Claude Code and Codex, always npm-installs opencode
   under nvm, so the agent would run without them (#63).
+- Runs adw-configure --register-only after Harbor's acp_install, which rewrites ~/.config/opencode/opencode.json.
 """
 
 import json
@@ -74,6 +75,10 @@ class OpenCodeSubscription(OpenCode):
             f"{IMAGE_BINARY} --standalone auth import {CREDENTIALS_PATH}; rc=$?; rm -f {CREDENTIALS_PATH}; exit $rc"))
         config = {"model": self.model_name, "providers": {provider: {"models": {model_id: {}}}}}
         await self._upload_json(environment, config, CONFIG_PATH)
+        # Harbor's acp_install overwrites ~/.config/opencode/opencode.json (model and provider), dropping the MCP
+        # servers and the superpowers plugin adw-configure registered at container start: register them again.
+        # A failure (non-zero exit) fails the install.
+        await self.exec_as_agent(environment, command="ADW_WORKSPACE=/workspace adw-configure --register-only")
 
     @override
     def acp_command(self) -> list[str]:
