@@ -30,13 +30,19 @@ export const PROJECT_FILE = '.adw/project.json';
 export const CUSTOM_DIR = '.adw/custom';
 export const ENV_FILE = '.adw/.env';
 export const README_FILE = '.adw/README.md';
+// Legacy Compose file names, read by the migration only.
 export const COMPOSE_FILES = {
   base: '.adw/compose.yml',
   certs: '.adw/compose.certs.yml',
   dind: '.adw/compose.dind.yml',
   dindCerts: '.adw/compose.dind-certs.yml',
 };
-export const LAUNCHERS = { sh: 'adw.sh', ps1: 'adw.ps1' };
+export const DEVCONTAINER_DIR = '.devcontainer';
+export const DEVCONTAINER_FILE = '.devcontainer/devcontainer.json';
+export const DEVCONTAINER_DOCKERFILE = '.devcontainer/Dockerfile';
+export const DEVCONTAINER_COMPOSE = '.devcontainer/compose.yml';
+export const CERTS_DIR = '.devcontainer/certs';
+export const LAUNCHERS = { sh: 'adw.sh', ps1: 'adw.ps1', mjs: '.adw/launch.mjs' };
 
 // The npx spec for the azure-devops MCP server, used by both the .mcp.json and the Codex
 // config.toml renderers. Pinned to a major: v2 renamed every v1 tool (wit_get_work_item →

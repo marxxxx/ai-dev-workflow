@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
+import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
 import { detectTestCommand, e2eChanges, makePrompter, ownComposeRun, projectVolume, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
 import { composeProject } from './session.mjs';
@@ -43,7 +43,7 @@ test('stepContainerFiles: writes the files on yes and git-ignores .adw/.env', as
   putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
   const prompter = createScriptedPrompter({ setup: { container: 'y' }, container: { enabled: 'y', stack: 'node' } });
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
-  assert.ok(existsSync(path.join(root, COMPOSE_FILES.base)));
+  assert.ok(existsSync(path.join(root, DEVCONTAINER_FILE)));
   assert.match(readFileSync(path.join(root, '.gitignore'), 'utf8'), /\.adw\/\.env/);
   rmSync(root, { recursive: true });
 });

@@ -45,7 +45,7 @@ function snapshot(root, dir = root, out = {}) {
   return out;
 }
 
-test('migrateLayout moves every old file unchanged and rewrites launchers and README', () => {
+test('migrateLayout moves every old file unchanged, deletes the old launchers and rewrites the README', () => {
   const { root, abs, read, exists, cleanup } = fixture(fullOld());
   try {
     const r = migrateLayout(root);
@@ -57,14 +57,13 @@ test('migrateLayout moves every old file unchanged and rewrites launchers and RE
     for (const old of ['ai-project.json', 'compose.ai-dev.yml', '.env.ai-dev', 'agent-custom', 'ai-dev.sh', 'ai-dev.ps1', 'AI-DEV.md']) {
       assert.ok(!exists(old), old);
     }
-    assert.ok(read('.adw/README.md').includes('shop-ai_agent-home') && read('.adw/README.md').includes('--name srv'));
-    assert.ok(read('adw.sh').includes('.adw/compose.yml'));
-    assert.ok(exists('adw.ps1'));
-    if (process.platform !== 'win32') assert.equal(fs.statSync(abs('adw.sh')).mode & 0o777, 0o755);
+    assert.ok(read('.adw/README.md').includes('Reopen in Container') && read('.adw/README.md').includes('--name srv'));
+    assert.ok(!exists('adw.sh') && !exists('adw.ps1'), 'the pipeline generates the launchers, not the migration');
     assert.deepEqual(read('.gitignore').split('\n').filter(Boolean), ['.env.ai-dev', '.adw/.env']);
     assert.equal(read('.gitattributes'), 'adw.sh text eol=lf\n');
     assert.deepEqual(r.conflicts, []);
-    assert.ok(r.changes.some((c) => c.from === 'ai-dev.sh' && c.to === 'adw.sh' && c.kind === 'rewrite'));
+    assert.ok(r.changes.some((c) => c.from === 'ai-dev.sh' && c.kind === 'delete'));
+    assert.ok(r.changes.some((c) => c.from === 'AI-DEV.md' && c.to === '.adw/README.md' && c.kind === 'rewrite'));
     assert.ok(r.changes.some((c) => c.from === 'compose.ai-dev.yml' && c.kind === 'move'));
     assert.deepEqual(r.edits, ['Added .adw/.env to .gitignore', 'Replaced ai-dev.sh with adw.sh in .gitattributes']);
   } finally { cleanup(); }
@@ -107,13 +106,22 @@ test('migrateLayout leaves both files on a conflict and still moves the rest', (
   } finally { cleanup(); }
 });
 
-test('migrateLayout reports a rewrite conflict and keeps both launchers', () => {
-  const { root, read, cleanup } = fixture({ 'ai-project.json': gitea(), 'ai-dev.sh': 'old\n', 'adw.sh': 'mine\n' });
+test('migrateLayout reports a README rewrite conflict and keeps both files', () => {
+  const { root, read, cleanup } = fixture({ 'ai-project.json': gitea(), 'AI-DEV.md': 'old\n', '.adw/README.md': 'mine\n' });
   try {
     const r = migrateLayout(root);
-    assert.deepEqual(r.conflicts, [{ from: 'ai-dev.sh', to: 'adw.sh' }]);
-    assert.equal(read('ai-dev.sh'), 'old\n');
-    assert.equal(read('adw.sh'), 'mine\n');
+    assert.deepEqual(r.conflicts, [{ from: 'AI-DEV.md', to: '.adw/README.md' }]);
+    assert.equal(read('AI-DEV.md'), 'old\n');
+    assert.equal(read('.adw/README.md'), 'mine\n');
+  } finally { cleanup(); }
+});
+
+test('migrateLayout --dry-run keeps the old launchers and reports their deletion', () => {
+  const { root, exists, cleanup } = fixture({ 'ai-project.json': gitea(), 'ai-dev.sh': 'old\n', 'ai-dev.ps1': 'old\n' });
+  try {
+    const r = migrateLayout(root, { dryRun: true });
+    assert.deepEqual(r.changes.filter((c) => c.kind === 'delete').map((c) => c.from), ['ai-dev.sh', 'ai-dev.ps1']);
+    assert.ok(exists('ai-dev.sh') && exists('ai-dev.ps1'));
   } finally { cleanup(); }
 });
 
@@ -155,7 +163,7 @@ test('migrateLayout dryRun reports the .gitignore it would create', () => {
 });
 
 test('migrateLayout throws before moving anything when the project file is not valid JSON', () => {
-  const { root, cleanup } = fixture({ 'ai-project.json': '{ nope', 'ai-dev.sh': 'old\n', 'agent-custom/a.md': 'a' });
+  const { root, cleanup } = fixture({ 'ai-project.json': '{ nope', 'AI-DEV.md': 'old\n', 'agent-custom/a.md': 'a' });
   try {
     const before = snapshot(root);
     assert.throws(() => migrateLayout(root), /ai-project\.json is not valid JSON/);
@@ -178,18 +186,6 @@ test('migrateLayout adds .adw/.env to a CRLF .gitignore once', () => {
     migrateLayout(root);
     migrateLayout(root);
     assert.equal(read('.gitignore').split(/\r?\n/).filter((l) => l === '.adw/.env').length, 1);
-  } finally { cleanup(); }
-});
-
-test('migrateLayout README slug falls back without a -ai name', () => {
-  const { root, read, cleanup } = fixture({
-    'ai-project.json': JSON.stringify({ project: { name: 'My Shop' }, ticketing: { backend: 'file' } }),
-    'compose.ai-dev.yml': 'name: custom\n',
-    'AI-DEV.md': 'old\n',
-  });
-  try {
-    migrateLayout(root);
-    assert.ok(read('.adw/README.md').includes('my-shop-ai_agent-home'));
   } finally { cleanup(); }
 });
 

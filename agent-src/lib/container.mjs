@@ -1,31 +1,33 @@
-// Dev-container setup written by `init`: stack detection, the Compose project slug and the
-// rendering of the project-owned container files from agent-src/container/. These files are
-// written once and then belong to the project; the generator pipeline never renders or checks them.
+// Dev-container setup written by `init`: stack detection and the rendering of the project-owned
+// Dev Container files (devcontainer.json, the certificates Dockerfile, the README) from
+// agent-src/container/. These files are written once and then belong to the project; the generator
+// pipeline never renders or checks them.
 //
 // Templates use `@@KEY@@` placeholders (plain string replacement, separate from `{{token}}`).
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, COMPOSE_FILES, LAUNCHERS } from './constants.mjs';
+import {
+  SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
+  CERTS_DIR,
+} from './constants.mjs';
 
 const TEMPLATE_DIR = path.join(SRC_DIR, 'container');
+const FEATURES_CONFIG = path.join(SRC_DIR, 'config', 'features.json');
 
 export const STACKS = ['node', 'dotnet', 'generic'];
+export const HARNESSES = ['claude', 'codex', 'opencode'];
+export const HARNESS_FEATURE = { claude: 'claude-code', codex: 'codex', opencode: 'opencode' };
+export const BACKEND_FEATURE = { github: 'github-cli', gitea: 'tea', 'azure-devops': 'azure-cli', file: null };
+export const STACK_FEATURE = { node: 'node-stack', dotnet: 'dotnet-stack', generic: null };
 
-const IMAGES = {
-  node: 'marxx/ai-dev-workflow:node-latest',
-  dotnet: 'marxx/ai-dev-workflow:dotnet-latest',
-  generic: 'marxx/ai-dev-workflow:latest',
-};
-
-// Replacements for the two line-sized placeholders in compose.yml (node only).
-const NODE_MOUNT = [
-  '      # Container-only node_modules: masks the host install (see the note below).',
-  '      - type: volume',
-  '        source: deps-node-modules',
-  '        target: /workspace/node_modules',
-].join('\n');
-const NODE_VOLUME = '  deps-node-modules:';
+const PROXY_VARS = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];
+const HARDENING = [
+  '--cap-drop=ALL',
+  ...['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SETUID', 'SETGID'].map((c) => `--cap-add=${c}`),
+  '--security-opt=no-new-privileges',
+];
+const MAX_DEPTH = 5;
 
 /**
  * Default stack for the project root. .NET wins when both are present: its image is what makes
@@ -38,17 +40,79 @@ export function detectStack(projectRoot) {
   return 'generic';
 }
 
+/** The published Feature pins of agent-src/config/features.json; throws when no base image is pinned. */
+export function loadFeaturesConfig(file = FEATURES_CONFIG) {
+  const { registry, base, devcontainerCli, features } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!base) throw new Error('agent-src/config/features.json pins no published base image');
+  return { registry, base, devcontainerCli, features };
+}
+
+/** Feature ids of a setup, in devcontainer.json order. */
+export function featureIds({ stack, harnesses = HARNESSES, backend, dind }) {
+  return [
+    'toolstack',
+    ...HARNESSES.filter((h) => harnesses.includes(h)).map((h) => HARNESS_FEATURE[h]),
+    'superpowers', 'serena', 'playwright', 'context7',
+    BACKEND_FEATURE[backend],
+    STACK_FEATURE[stack],
+    dind ? 'docker-in-docker' : null,
+  ].filter(Boolean);
+}
+
 /**
- * Compose project-name slug: lowercase, runs of chars outside [a-z0-9_-] → '-', trimmed so it
- * starts with [a-z0-9] as Compose requires. The first candidate that leaves anything wins; the
- * shared 'project' default is the last resort, since projects with the same slug share a home volume.
+ * `/workspace/<dir>/node_modules` for the project root and every directory up to depth 5 that
+ * holds a package.json, sorted. Never looks inside node_modules or .git.
  */
-export function composeSlug(...candidates) {
-  for (const name of candidates) {
-    const slug = String(name).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '');
-    if (slug) return slug;
+export function nodeModulesTargets(projectRoot) {
+  const targets = ['/workspace/node_modules'];
+  const queue = [{ rel: '', depth: 0 }];
+  while (queue.length) {
+    const { rel, depth } = queue.shift();
+    const entries = fs.readdirSync(path.join(projectRoot, rel), { withFileTypes: true });
+    if (rel && entries.some((e) => e.name === 'package.json' && e.isFile())) targets.push(`/workspace/${rel}/node_modules`);
+    if (depth + 1 > MAX_DEPTH) continue;
+    for (const e of entries) {
+      if (e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git') {
+        queue.push({ rel: rel ? `${rel}/${e.name}` : e.name, depth: depth + 1 });
+      }
+    }
   }
-  return 'project';
+  return targets.sort();
+}
+
+// apps/web/node_modules -> adw-nm-${devcontainerId}-apps-web, the root one -> ...-root. The same rule as
+// volumeName in features/src/toolstack/lib/check-host-artifacts.mjs (container.test.mjs pins them together),
+// so a generated mask and the mask that advice prints look alike.
+function maskSource(target) {
+  const parent = path.posix.dirname(path.posix.relative('/workspace', target));
+  const slug = parent === '.' ? 'root' : parent.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `adw-nm-\${devcontainerId}-${slug || 'root'}`;
+}
+
+/** The devcontainer.json content of a setup as an object. `masks` are container paths to hold a named volume. */
+export function devcontainerConfig({
+  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, masks = [], features = loadFeaturesConfig(),
+}) {
+  const proxy = Object.fromEntries(PROXY_VARS.map((v) => [v, `\${localEnv:${v}}`]));
+  const config = { name };
+  if (certs) config.build = { dockerfile: 'Dockerfile', args: { BASE_IMAGE: features.base, ...proxy } };
+  else config.image = features.base;
+  config.features = Object.fromEntries(featureIds({ stack, harnesses, backend, dind })
+    .map((id) => [`${features.registry}/${id}:${features.features[id]}`, {}]));
+  Object.assign(config, {
+    remoteUser: 'dev',
+    init: true,
+    workspaceMount: 'source=\${localWorkspaceFolder},target=/workspace,type=bind',
+    workspaceFolder: '/workspace',
+    containerEnv: {
+      CONTEXT7_API_KEY: '\${localEnv:CONTEXT7_API_KEY}',
+      AZURE_TENANT_ID: '\${localEnv:AZURE_TENANT_ID}',
+      ...proxy,
+    },
+    runArgs: [...(dind ? [] : HARDENING), '--shm-size=1g'],
+    mounts: masks.map((target) => ({ source: maskSource(target), target, type: 'volume' })),
+  });
+  return config;
 }
 
 const readTemplate = (rel) => fs.readFileSync(path.join(TEMPLATE_DIR, rel), 'utf8');
@@ -61,32 +125,24 @@ function fill(text, values) {
 }
 
 /**
- * The container files for a project, relative to its root, in write order. `slug` overrides the
- * Compose slug derived from `name` and the project directory. Throws when a template still
- * carries a placeholder after rendering.
+ * The Dev Container files for a project, relative to its root, in write order: devcontainer.json,
+ * the Dockerfile (only with `certs`) and the README. Throws when a template still carries a
+ * placeholder after rendering.
  */
-export function renderContainerFiles({ name, stack, backend, giteaLogin = '', projectDir = '', slug: givenSlug }) {
-  const slug = givenSlug || composeSlug(name, path.basename(projectDir));
-  const node = stack === 'node';
-  const values = {
-    SLUG: slug,
-    IMAGE: IMAGES[stack],
-    NODE_MOUNT: node ? NODE_MOUNT : '',
-    NODE_VOLUME: node ? NODE_VOLUME : '',
-    GITEA_LOGIN: giteaLogin,
-  };
+export function renderDevcontainerFiles({
+  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, giteaLogin = '', projectDir = '',
+  features = loadFeaturesConfig(),
+}) {
+  const masks = stack === 'node' ? (projectDir ? nodeModulesTargets(projectDir) : ['/workspace/node_modules']) : [];
+  const config = devcontainerConfig({ name, stack, harnesses, backend, dind, certs, masks, features });
+  const values = { CONFIG: JSON.stringify(config, null, 2), GITEA_LOGIN: giteaLogin };
   values.TICKETING = fill(readTemplate(`ticketing/${backend}.md`), values).trimEnd();
 
-  // Launchers stay at the project root; every other file lives in .adw/ under its template name.
   const files = [
-    { path: COMPOSE_FILES.base },
-    { path: COMPOSE_FILES.certs },
-    { path: COMPOSE_FILES.dind },
-    { path: COMPOSE_FILES.dindCerts },
-    { path: LAUNCHERS.sh, mode: 0o755 },
-    { path: LAUNCHERS.ps1 },
-    { path: README_FILE },
-  ].map((f) => ({ ...f, content: fill(readTemplate(path.posix.basename(f.path)), values) }));
+    { path: DEVCONTAINER_FILE, template: 'devcontainer.json' },
+    ...(certs ? [{ path: DEVCONTAINER_DOCKERFILE, template: 'Dockerfile' }] : []),
+    { path: README_FILE, template: 'README.md' },
+  ].map(({ template, ...f }) => ({ ...f, content: fill(readTemplate(template), values) }));
 
   for (const f of files) {
     const left = f.content.match(/@@[A-Z_]+@@/);
@@ -138,32 +194,34 @@ export function replaceLine(file, oldLine, newLine) {
 
 /** Printed by `init` when the Docker daemon overlay is enabled. */
 export const DIND_WARNING = [
-  'WARNING: the Docker overlay (AGENT_DIND=1) reduces isolation.',
+  'WARNING: the docker-in-docker Feature in .devcontainer/devcontainer.json reduces isolation.',
   '  It runs a privileged Docker daemon next to the agent, and every agent in the container can',
   '  reach its socket. That is root-equivalent: on Linux the agent can become root on the host; on',
   '  Windows/macOS it can become root in the Docker Desktop VM, which reaches your drives.',
-  '  Enable it only where that is acceptable. Remove AGENT_DIND from .adw/.env to turn it off.',
+  '  Enable it only where that is acceptable. Remove the Feature from .devcontainer/devcontainer.json to turn it off.',
 ].join('\n');
 
 /**
- * Write the container files into `projectRoot`, each only when missing, then make sure
- * `.adw/.env` is git-ignored and `adw.sh` keeps LF endings. `opts.env` settings are added to
- * `.adw/.env` unless it already assigns them. Returns the relative paths written, those left
- * untouched and the setting keys kept as they were.
+ * Write the Dev Container files into `projectRoot`, each only when missing, then make sure
+ * `.adw/.env` and `.devcontainer/certs/` are git-ignored and `adw.sh` keeps LF endings. `opts.env`
+ * settings are added to `.adw/.env` unless it already assigns them. Returns the relative paths
+ * written, those left untouched and the setting keys kept as they were.
  */
 export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
   const written = [];
   const skipped = [];
   const kept = [];
   fs.mkdirSync(path.join(projectRoot, ADW_DIR), { recursive: true });
-  for (const f of renderContainerFiles({ ...opts, projectDir: projectRoot })) {
+  fs.mkdirSync(path.join(projectRoot, DEVCONTAINER_DIR), { recursive: true });
+  for (const f of renderDevcontainerFiles({ ...opts, projectDir: projectRoot })) {
     const dest = path.join(projectRoot, f.path);
     if (fs.existsSync(dest)) { skipped.push(f.path); continue; }
     fs.writeFileSync(dest, f.content);
     if (f.mode) fs.chmodSync(dest, f.mode);
     written.push(f.path);
   }
-  if (ensureLine(path.join(projectRoot, '.gitignore'), ENV_FILE)) written.push('.gitignore');
+  const ignored = [ENV_FILE, `${CERTS_DIR}/`].map((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
+  if (ignored.some(Boolean)) written.push('.gitignore');
   if (ensureLine(path.join(projectRoot, '.gitattributes'), `${LAUNCHERS.sh} text eol=lf`)) written.push('.gitattributes');
   let envChanged = false;
   for (const [key, value] of Object.entries(env)) {
@@ -172,51 +230,6 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
   }
   if (envChanged) written.push(ENV_FILE);
   return { written, skipped, kept };
-}
-
-/**
- * Fixes the project-owned container files need and `upgrade` cannot apply: v0.29.0 and earlier
- * dropped all capabilities without keeping KILL in .adw/compose.yml, so the root init (tini)
- * cannot forward signals to the dev user's processes and stops the container on the first one
- * (a resize).
- */
-export function containerWarnings(projectRoot) {
-  return [killWarning(projectRoot), pullWarning(projectRoot)].filter(Boolean);
-}
-
-// .adw/compose.yml without comments, or null when there is none.
-function composeYaml(projectRoot) {
-  const file = path.join(projectRoot, COMPOSE_FILES.base);
-  if (!fs.existsSync(file)) return null;
-  return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.replace(/(^|\s)#.*$/, '')).join('\n');
-}
-
-// v0.40.1 and earlier launchers only pulled ai-dev-workflow. A project image that .adw/compose.yml builds (build:)
-// is in no registry: the pull fails on every start and the image never gets a newer base image.
-const OLD_PULL = { [LAUNCHERS.sh]: /compose pull ai-dev-workflow/, [LAUNCHERS.ps1]: /'pull', 'ai-dev-workflow'/ };
-function pullWarning(projectRoot) {
-  const yaml = composeYaml(projectRoot);
-  if (!yaml || !/^\s+build:/m.test(yaml)) return null;
-  const old = Object.entries(OLD_PULL).filter(([name, pull]) => {
-    const file = path.join(projectRoot, name);
-    if (!fs.existsSync(file)) return false;
-    const text = fs.readFileSync(file, 'utf8');
-    return pull.test(text) && !/build.{0,6}--pull/.test(text);
-  }).map(([name]) => name);
-  if (!old.length) return null;
-  return `Note: ${old.join(', ')} only pull${old.length === 1 ? 's' : ''} the ai-dev-workflow image, which ${COMPOSE_FILES.base} builds `
-    + '(build:): the pull fails on every start and the image keeps its old base image. Rebuild it with `build --pull` '
-    + `instead: delete ${old.join(' and ')} and run \`adw init\` (keep .adw/project.json, set up the dev container); it writes `
-    + `the current launcher${old.length === 1 ? '' : 's'} and leaves every existing file untouched.`;
-}
-
-function killWarning(projectRoot) {
-  const yaml = composeYaml(projectRoot);
-  if (!yaml) return null;
-  const dropsAll = /cap_drop:\s*(?:\[[^\]]*|(?:\s*-\s*\S+)*\s*-\s*)["']?ALL\b/.test(yaml);
-  if (!dropsAll || /\b(?:CAP_)?KILL\b/.test(yaml)) return null;
-  return `Note: ${COMPOSE_FILES.base} lacks the KILL capability, so the container stops when tini cannot `
-    + 'forward a signal ("Operation not permitted"). Add `- KILL` under cap_add of the ai-dev-workflow service.';
 }
 
 // One-line ticketing login per backend for the next-steps printout; `file` has none.
@@ -233,8 +246,9 @@ export function nextSteps({ backend, version }) {
     './adw.sh claude  (log in once; or: ./adw.sh codex login --device-auth / ./adw.sh opencode auth login)',
     TICKETING_LOGIN[backend],
     'Create AGENTS.md: ./adw.sh claude, then /init (add an "End-to-end testing" section for agent-dev\'s e2e check)',
-    'Commit .adw/, adw.sh, adw.ps1 and the generated dirs.',
+    'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs.',
     'Start working: ./adw.sh claude --dangerously-skip-permissions, then ask for agent-dev on a ticket.',
+    'VS Code: run "Dev Containers: Reopen in Container" to work in the same container.',
   ].filter(Boolean);
   return [
     'Next steps:',

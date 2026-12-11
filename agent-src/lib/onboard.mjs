@@ -233,6 +233,8 @@ export function setUpContainer(projectRoot, { stack, env }, config) {
     stack,
     backend,
     giteaLogin: config.ticketing?.gitea?.login || '',
+    dind: env.AGENT_DIND === '1',
+    certs: 'AGENT_CA_DIR' in env,
     env,
   });
   for (const f of written) console.log(`Wrote ${f}`);

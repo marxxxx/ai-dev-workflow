@@ -135,9 +135,9 @@ test('cmdInit with container.enabled y writes the container files for the chosen
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')), { ...buildProjectConfig(GITHUB_ANSWERS), skills: { 'show-me': false } },
       'container answers are not stored in .adw/project.json');
-    assert.ok(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8').includes('marxx/ai-dev-workflow:dotnet-latest'));
+    assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes('/dotnet-stack:'));
     assert.ok(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('gh auth setup-git'));
-    for (const f of ['.adw/compose.certs.yml', 'adw.sh', 'adw.ps1', '.gitignore', '.gitattributes']) {
+    for (const f of ['.devcontainer/devcontainer.json', '.gitignore', '.gitattributes']) {
       assert.ok(fs.existsSync(path.join(root, f)), f);
     }
   } finally {
@@ -203,7 +203,7 @@ test('cmdInit container stack defaults to the detected one', async () => {
     fs.writeFileSync(path.join(root, 'package.json'), '{}');
     const answers = { ...FILE_ANSWERS, container: { enabled: 'y' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.ok(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8').includes('marxx/ai-dev-workflow:node-latest'));
+    assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes('/node-stack:'));
   } finally {
     cleanup();
   }
@@ -219,7 +219,7 @@ test('cmdInit with declined overwrite still writes container files from the exis
     const answers = { container: { enabled: 'y', stack: 'generic' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
     assert.equal(fs.readFileSync(dest, 'utf8'), existing);
-    assert.match(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8'), /^name: gitea-demo-ai$/m);
+    assert.match(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'), /"name": "Gitea Demo"/);
     assert.ok(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('myserver'));
   } finally {
     cleanup();
@@ -233,8 +233,7 @@ test('cmdInit with declined overwrite and an incomplete .adw/project.json falls 
     fs.writeFileSync(path.join(root, PROJECT_FILE), '{"keep":true}');
     const answers = { container: { enabled: 'y', stack: 'generic' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    const slug = path.basename(root).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-    assert.ok(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8').includes(`name: ${slug}-ai`));
+    assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes(`"name": ${JSON.stringify(path.basename(root))}`));
     assert.ok(!fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('gh auth'));
   } finally {
     cleanup();

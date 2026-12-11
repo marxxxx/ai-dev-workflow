@@ -388,22 +388,6 @@ test('generate and check point at upgrade when show-me is missing, without faili
   }
 });
 
-test('upgrade, generate and check name a .adw/compose.yml without KILL, without failing', () => {
-  const { root, cleanup } = tmpProject();
-  try {
-    fs.mkdirSync(path.join(root, '.adw'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.adw/compose.yml'),
-      'services:\n  ai-dev-workflow:\n    cap_drop:\n      - ALL\n    cap_add:\n      - SETUID\n      - SETGID\n');
-    for (const args of [['upgrade', '--dry-run'], ['generate'], ['check']]) {
-      const { status, stderr } = runCli([...args, '--root', root]);
-      assert.equal(status, 0, `${args[0]}: ${stderr}`);
-      assert.match(stderr, /\.adw\/compose\.yml lacks the KILL capability/, args[0]);
-    }
-  } finally {
-    cleanup();
-  }
-});
-
 // The pre-.adw layout: config and container files at the project root.
 function seedOldLayout(root, { launcher = true } = {}) {
   fs.writeFileSync(path.join(root, 'ai-project.json'), JSON.stringify(MINIMAL_PROJECT, null, 2) + '\n');
@@ -466,7 +450,7 @@ test('upgrade moves the old layout, prints each change, then generates', () => {
     const { status, stdout, stderr } = runCli(['upgrade', '--root', root]);
     assert.equal(status, 0, stderr);
     assert.match(stdout, /Moved ai-project\.json → \.adw\/project\.json/);
-    assert.match(stdout, /Rewrote ai-dev\.sh → adw\.sh/);
+    assert.match(stdout, /Deleted ai-dev\.sh/);
     assert.match(stdout, /Added \.adw\/\.env to \.gitignore/);
     assert.match(stdout, /Replaced ai-dev\.sh with adw\.sh in \.gitattributes/);
     assert.match(stdout, /See \.adw\/README\.md for the container setup\./);

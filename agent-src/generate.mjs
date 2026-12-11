@@ -44,7 +44,6 @@ import { renderAll, writeAll, checkAll } from './lib/pipeline.mjs';
 import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from './lib/upgrade.mjs';
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
-import { containerWarnings } from './lib/container.mjs';
 
 // ---------------------------------------------------------------------------
 // Aggregated public API — re-exported so importers keep using `generate.mjs`.
@@ -126,10 +125,9 @@ function main() {
     process.exit(1);
   }
   const status = command === 'check' ? checkAll(outputs, projectRoot) : (writeAll(outputs, projectRoot), 0);
-  // Missing skills and container fixes are not drift: point at them, keep the exit status.
+  // Missing skills are not drift: point at them, keep the exit status.
   const project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
   for (const line of skillWarnings(projectRoot, project)) console.warn(line);
-  for (const line of containerWarnings(projectRoot)) console.warn(line);
   process.exit(status);
 }
 
@@ -143,6 +141,7 @@ function upgrade(projectRoot, dryRun) {
   const { changes, conflicts, edits } = migrateLayout(projectRoot, { dryRun });
   // Print what was done before any conflict stops the run: the moves already happened.
   for (const { from, to, kind } of changes) {
+    if (kind === 'delete') { console.log(`${dryRun ? 'Would delete' : 'Deleted'} ${from} (the launchers are generated now)`); continue; }
     const verb = kind === 'rewrite' ? (dryRun ? 'Would rewrite' : 'Rewrote') : (dryRun ? 'Would move' : 'Moved');
     console.log(`${verb} ${from} → ${to}`);
   }
@@ -176,8 +175,6 @@ function upgrade(projectRoot, dryRun) {
   if (deleted.length === 0 && removed.length === 0) console.log('Nothing obsolete found.');
   if (!dryRun) writeAll(outputs, projectRoot);
   reportSkills(syncSkills(projectRoot, { dryRun }), { dryRun });
-  // The container files are project-owned: name the fixes, never apply them.
-  for (const line of containerWarnings(projectRoot)) console.warn(line);
   if (dryRun) console.log(`Dry run: would generate ${outputs.length} file(s); nothing was written.`);
   return 0;
 }

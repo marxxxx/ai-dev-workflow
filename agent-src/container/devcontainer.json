@@ -1,0 +1,6 @@
+// Dev Container for the coding agents (Claude Code, Codex, OpenCode) of this project.
+// Written once by `adw init`; this file is yours to edit. `adw upgrade` only moves the version
+// pins of the ghcr.io/marxxxx/ai-dev-workflow/* Features and the base image digest.
+// Start it with ./adw.sh (or VS Code: "Dev Containers: Reopen in Container"); see .adw/README.md.
+// Secrets are never written here: ${localEnv:NAME} reads them from your shell when the container starts.
+@@CONFIG@@
