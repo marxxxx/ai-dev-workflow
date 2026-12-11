@@ -329,3 +329,8 @@ vulnerabilities:
       - "opt/serena-runtime/ls/CSharpLanguageServer/roslyn-language-server.linux-x64.5.5.0-2.26078.4/Microsoft.CodeAnalysis.LanguageServer.deps.json"
     statement: ".NET dependencies of the Roslyn language server that Serena's pinned revision downloads (.NET image only)."
     expired_at: 2027-01-04
+  - id: CVE-2026-128145
+    paths:
+      - "usr/share/dotnet/sdk/10.0.405/DotnetTools/dotnet-user-jwts/10.0.16-servicing.26569.110/tools/net10.0/any/dotnet-user-jwts.deps.json"
+    statement: "The .NET SDK 10.0.405 (latest) bundles Microsoft.Bcl.Cryptography 10.0.2 in its dotnet-user-jwts tool; no SDK release ships the fixed package yet. Only reachable when a project runs `dotnet user-jwts` to create local development tokens. Scoped to this SDK build, so the next SDK pin drops out of the entry."
+    expired_at: 2027-03-11
