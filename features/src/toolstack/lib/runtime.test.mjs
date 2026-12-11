@@ -63,7 +63,7 @@ test('importLegacyHome copies only missing entries and only once', t => {
   const managed = { version: 1, mcp: {}, plugins: {} };
 
   const copied = importLegacyHome({ legacy, stateHome, managed });
-  assert.deepEqual(copied, ['.claude.json', '.codex', '.config/gh', '.config/tea']);
+  assert.deepEqual(copied, ['.claude.json', '.codex/auth.json', '.codex/link', '.config/gh/hosts.yml', '.config/tea/config.yml']);
   assert.equal(readFileSync(path.join(stateHome, '.claude', 'credentials.json'), 'utf8'), 'new-claude');
   assert.equal(readFileSync(path.join(stateHome, '.claude.json'), 'utf8'), '{"old":true}');
   assert.equal(readFileSync(path.join(stateHome, '.codex', 'auth.json'), 'utf8'), 'old-codex');
@@ -77,6 +77,59 @@ test('importLegacyHome copies only missing entries and only once', t => {
   rmSync(path.join(stateHome, '.claude.json'));
   assert.deepEqual(importLegacyHome({ legacy, stateHome, managed }), []);
   assert.ok(!existsSync(path.join(stateHome, '.claude.json')));
+});
+
+test('importLegacyHome copies a credential into an entry the new home already has', t => {
+  const root = temp(t, 'adw-legacy-');
+  const legacy = path.join(root, 'legacy');
+  const stateHome = path.join(root, 'state-home');
+  write(path.join(legacy, '.claude', '.credentials.json'), 'old-login');
+  write(path.join(legacy, '.claude', 'settings.json'), 'old-settings');
+  // The VS Code Claude extension wrote into ~/.claude before postStart.
+  write(path.join(stateHome, '.claude', 'ide', 'lock'), 'ide');
+  write(path.join(stateHome, '.claude', 'settings.json'), 'new-settings');
+  const managed = {};
+  const copied = importLegacyHome({ legacy, stateHome, managed });
+  assert.deepEqual(copied, ['.claude/.credentials.json']);
+  assert.equal(readFileSync(path.join(stateHome, '.claude', '.credentials.json'), 'utf8'), 'old-login');
+  assert.equal(readFileSync(path.join(stateHome, '.claude', 'settings.json'), 'utf8'), 'new-settings');
+  assert.equal(readFileSync(path.join(stateHome, '.claude', 'ide', 'lock'), 'utf8'), 'ide');
+  assert.equal(managed.legacyHomeImported, true);
+});
+
+test('importLegacyHome never overwrites an existing file', t => {
+  const root = temp(t, 'adw-legacy-');
+  const legacy = path.join(root, 'legacy');
+  const stateHome = path.join(root, 'state-home');
+  write(path.join(legacy, '.codex', 'auth.json'), 'old');
+  write(path.join(stateHome, '.codex', 'auth.json'), 'new');
+  write(path.join(legacy, '.claude.json'), 'old');
+  write(path.join(stateHome, '.claude.json'), 'new');
+  assert.deepEqual(importLegacyHome({ legacy, stateHome, managed: {} }), []);
+  assert.equal(readFileSync(path.join(stateHome, '.codex', 'auth.json'), 'utf8'), 'new');
+  assert.equal(readFileSync(path.join(stateHome, '.claude.json'), 'utf8'), 'new');
+});
+
+test('importLegacyHome retries after a failed copy and sets the flag only when complete', t => {
+  const root = temp(t, 'adw-legacy-');
+  const legacy = path.join(root, 'legacy');
+  const stateHome = path.join(root, 'state-home');
+  write(path.join(legacy, '.claude.json'), '{}');
+  write(path.join(legacy, '.config', 'gh', 'hosts.yml'), 'gh');
+  write(path.join(stateHome, '.config'), 'not a directory');
+  const managed = {};
+  const warnings = [];
+  assert.deepEqual(importLegacyHome({ legacy, stateHome, managed, warn: w => warnings.push(w) }), ['.claude.json']);
+  assert.equal(managed.legacyHomeImported, undefined);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /\.config\/gh\/hosts\.yml/);
+  assert.match(warnings[0], /log in once more/);
+  // The next start: the obstacle is gone, only the failed file is copied.
+  rmSync(path.join(stateHome, '.config'));
+  assert.deepEqual(importLegacyHome({ legacy, stateHome, managed, warn: w => warnings.push(w) }), ['.config/gh/hosts.yml']);
+  assert.equal(readFileSync(path.join(stateHome, '.config', 'gh', 'hosts.yml'), 'utf8'), 'gh');
+  assert.equal(managed.legacyHomeImported, true);
+  assert.equal(warnings.length, 1);
 });
 
 test('importLegacyHome: without the legacy mount nothing is copied and nothing is recorded', t => {
@@ -98,10 +151,10 @@ test('importLegacyHome: an entry that cannot be copied is a warning, the others 
   const managed = {};
   const warnings = [];
   const copied = importLegacyHome({ legacy, stateHome, managed, warn: warning => warnings.push(warning) });
-  assert.deepEqual(copied, ['.claude.json', '.azure']);
+  assert.deepEqual(copied, ['.claude.json', '.azure/config']);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /\.config\/gh/);
-  assert.equal(managed.legacyHomeImported, true);
+  assert.equal(managed.legacyHomeImported, undefined);
 });
 
 function realRun(argv) {

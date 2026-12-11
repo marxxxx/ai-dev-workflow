@@ -8,6 +8,7 @@ check "adw-configure without harness or marker exits 0 and writes nothing" bash 
 check "state dirs owned by the remote user" bash -c '[ "$(stat -c %U /var/lib/adw/state/home/.claude)" = "$(cat /usr/local/share/adw/remote-user)" ]'
 check ".claude is a symlink into state" bash -c '[ "$(readlink ~/.claude)" = /var/lib/adw/state/home/.claude ]'
 check ".claude.json is a symlink into state" bash -c '[ "$(readlink ~/.claude.json)" = /var/lib/adw/state/home/.claude.json ]'
+check "a login shell keeps the Feature PATH" bash -lc 'command -v adw-configure && command -v ccusage'
 check "ccusage runs" ccusage --version
 check "features.d exists" test -d /usr/local/share/adw/features.d
 check "owned-mounts is a readable list of absolute paths" bash -c '[ -r /usr/local/share/adw/owned-mounts ] && ! grep -qvE "^/" /usr/local/share/adw/owned-mounts'

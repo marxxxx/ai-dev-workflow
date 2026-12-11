@@ -90,12 +90,17 @@ export function findHostArtifacts({ root, workspace = '/workspace', mounts = [],
   }
   for (const { relative, trace } of traced.slice(0, MAX_TRACE_WARNINGS)) {
     const source = JSON.stringify(volumeName(relative));
-    const target = JSON.stringify(path.posix.join(slashes(workspace), slashes(relative)));
+    const mount = path.posix.join(slashes(workspace), slashes(relative));
+    const target = JSON.stringify(mount);
+    const volume = source.slice(1, -1).replace(/^adw-nm-\$\{devcontainerId\}-/, 'deps-');
     warnings.push([
       `agent runtime: warning: ${slashes(relative)} holds host-platform files (${slashes(trace)})`,
       '  and no container volume masks it, so host and container installs overwrite each other.',
       '  Add this volume to "mounts" in .devcontainer/devcontainer.json, then rebuild the container:',
       `      { "source": ${source}, "target": ${target}, "type": "volume" }`,
+      "  or, if .devcontainer/compose.yml defines the container, under the dev service's volumes:",
+      `      - ${volume}:${mount}`,
+      `  and declare ${volume} under the top-level volumes: of that file.`,
     ].join('\n'));
   }
   if (traced.length > MAX_TRACE_WARNINGS) {
