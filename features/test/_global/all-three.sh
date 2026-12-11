@@ -35,8 +35,9 @@ codex_forwards_key() {
 }
 
 # Harbor starts its ACP targets with their own CLAUDE_CONFIG_DIR / CODEX_HOME: --register-only registers there too,
-# and the keys already in that config.toml stay.
-other_dirs="$(mktemp -d)"
+# and the keys already in that config.toml stay. Not below /tmp: there Codex warns about its helper binaries on stderr,
+# which codex_forwards_key reads along with the JSON.
+other_dirs="$(mktemp -d -p "$HOME")"
 register_into_other_dirs() {
   mkdir -p "$other_dirs/codex"
   printf 'model = "harbor"\n' >"$other_dirs/codex/config.toml"
