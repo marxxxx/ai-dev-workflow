@@ -30,13 +30,33 @@ export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, 
   };
 }
 
+const ADW_FEATURE = /^ghcr\.io\/marxxxx\/ai-dev-workflow\/([^/:@]+)[:@]/;
+
+// A devcontainer.json as adw writes it, built from this checkout instead of GHCR: every adw Feature points at its
+// local copy (./<id>), and the base (`image`, or `build.args.BASE_IMAGE` with the certificates Dockerfile) is
+// baseImage. The Feature options and order stay; Features from other registries stay as they are.
+export function localizeFeatures(config, { baseImage }) {
+  const local = structuredClone(config);
+  if (local.features) {
+    local.features = Object.fromEntries(Object.entries(local.features).map(([ref, options]) => {
+      const id = ADW_FEATURE.exec(ref)?.[1];
+      return [id ? `./${id}` : ref, options];
+    }));
+  }
+  if (local.build) local.build.args = { ...local.build.args, BASE_IMAGE: baseImage };
+  else local.image = baseImage;
+  return local;
+}
+
 // A fresh workspace under tmp with .devcontainer/devcontainer.json and .devcontainer/<id>/ for every Feature.
-export function prepareFixture({ stack, baseImage, featuresDir, tmp }) {
+// With config (a devcontainer.json object as adw generates it), that config is written, localized.
+export function prepareFixture({ stack, baseImage, featuresDir, tmp, config }) {
   const workspace = mkdtempSync(path.join(tmp, `adw-${stack}-`));
   const dir = path.join(workspace, '.devcontainer');
   mkdirSync(dir);
   copyFeatures(path.join(featuresDir, 'src'), dir);
-  writeFileSync(path.join(dir, 'devcontainer.json'), `${JSON.stringify(fixtureConfig({ stack, baseImage }), null, 2)}\n`);
+  const written = config ? localizeFeatures(config, { baseImage }) : fixtureConfig({ stack, baseImage });
+  writeFileSync(path.join(dir, 'devcontainer.json'), `${JSON.stringify(written, null, 2)}\n`);
   return workspace;
 }
 

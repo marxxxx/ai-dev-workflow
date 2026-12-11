@@ -14,8 +14,6 @@ import {
 } from '../tools/inventory.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
-// The dind overlay is an init template under agent-src/container/, next to docker/.
-const dindOverlay = '../agent-src/container/compose.dind.yml';
 // The third-party agent skills that adw init/upgrade install into consuming projects.
 const skillsConfig = '../agent-src/config/skills.json';
 // The ACP layer adw e2e builds on a project's dev image (e2e/local/image), derived from e2eNpmPackages.
@@ -27,7 +25,7 @@ const featureFiles = [
   ...Object.keys(FEATURE_PINS).map(id => `../features/src/${id}/pins.env`),
 ];
 const featuresConfig = '../agent-src/config/features.json';
-const pinnedFiles = [featuresConfig, '../features/versions.json', 'base/Dockerfile', dindOverlay, skillsConfig, e2ePackage, e2eLockfile,
+const pinnedFiles = [featuresConfig, '../features/versions.json', 'base/Dockerfile', skillsConfig, e2ePackage, e2eLockfile,
   'tools/inventory.json', 'tools/build/package.json', 'tools/build/package-lock.json', ...featureFiles];
 
 function fixture(t) {
@@ -157,14 +155,6 @@ test('lockfiles are generated with the base image npm, as the host user', () => 
     'node:24-bookworm-slim@sha256:abc', 'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']]);
 });
 
-test('reports a dind overlay image that disagrees with the inventory', t => {
-  const root = fixture(t);
-  editJson(path.join(root, 'tools/inventory.json'), inventory => {
-    inventory.dindImage.reference = 'docker:99-dind@sha256:def';
-  });
-  assert.match(findDrift(root).join('\n'), /compose\.dind\.yml.*docker:99-dind/);
-});
-
 test('reports a skills config that disagrees with the inventory', t => {
   const root = fixture(t);
   editJson(path.join(root, 'tools/inventory.json'), inventory => {
@@ -187,7 +177,7 @@ test('sync rewrites the skills config from the inventory', t => {
   assert.deepEqual(findDrift(root), []);
 });
 
-test('sync rewrites the Feature pins, the base FROM and the dind overlay from the inventory', t => {
+test('sync rewrites the Feature pins and the base FROM from the inventory', t => {
   const root = fixture(t);
   editJson(path.join(root, 'tools/inventory.json'), inventory => {
     inventory.baseImage.reference = 'node:24-bookworm-slim@sha256:abc';
@@ -198,7 +188,6 @@ test('sync rewrites the Feature pins, the base FROM and the dind overlay from th
     inventory.derivedImages.dotnetSdk = '10.0.999';
     inventory.derivedImages.dotnetEf = '10.0.99';
     inventory.systemTools.dockerCliDebianPackage = '5:99.0.0-1~debian.12~bookworm';
-    inventory.dindImage.reference = 'docker:99-dind@sha256:def';
   });
   syncDerivedFiles(root, { regenerateLockfile: false });
   const pins = id => readFileSync(path.join(root, `../features/src/${id}/pins.env`), 'utf8');
@@ -210,8 +199,6 @@ test('sync rewrites the Feature pins, the base FROM and the dind overlay from th
   assert.match(pins('dotnet-stack'), /^DOTNET_SDK_VERSION=10\.0\.999$/m);
   assert.match(pins('dotnet-stack'), /^DOTNET_EF_VERSION=10\.0\.99$/m);
   assert.match(pins('docker-in-docker'), /^DOCKER_CLI_VERSION=5:99\.0\.0-1~debian\.12~bookworm$/m);
-  const dind = readFileSync(path.join(root, dindOverlay), 'utf8');
-  assert.match(dind, /^ {4}image: docker:99-dind@sha256:def$/m);
   syncFeaturesConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
   assert.deepEqual(findDrift(root), []);
 });
@@ -276,7 +263,6 @@ function sampleInventory() {
     },
     sourceRevisions: { serena: 'a'.repeat(40), superpowers: 'b'.repeat(40) },
     derivedImages: { dotnetSdk: '10.0.401', dotnetEf: '10.0.11' },
-    dindImage: { reference: 'docker:29-dind@sha256:old', docker: '29.8.0' },
     agentSkills: {
       cli: '1.7.0',
       skills: { 'show-me': { repository: 'humanlayer/skills', path: 'plugins/show-me/skills/show-me', revision: 'd'.repeat(40) } },
@@ -310,7 +296,6 @@ function fakeSources(overrides = {}) {
     },
     dockerImage: async repoTag => ({
       'node:24-bookworm-slim': { digest: 'sha256:new', env: { NODE_VERSION: '24.2.0' } },
-      'docker:29-dind': { digest: 'sha256:newdind', env: { DOCKER_VERSION: '29.9.0' } },
     })[repoTag],
     gitHead: async url => (url.includes('serena') ? 'c' : url.includes('humanlayer') ? 'e' : 'b').repeat(40),
     githubLatestRelease: async repo => {
@@ -371,7 +356,6 @@ test('resolves the latest versions within the update policy', async () => {
     azureDevOpsCliExtension: '1.0.9',
     dockerCliDebianPackage: '5:29.9.1-1~debian.12~bookworm',
     dockerBuildxDebianPackage: '0.38.0-1~debian.12~bookworm',
-    dindImage: { reference: 'docker:29-dind@sha256:newdind', docker: '29.9.0' },
     tea: '0.16.0',
     uv: '0.13.0',
     serena: 'c'.repeat(40),
@@ -414,7 +398,7 @@ test('groups changes into harness, core and outside the image', async () => {
   const changes = await resolveUpdates(sampleInventory(), fakeSources());
   const group = Object.fromEntries(changes.map(change => [change.name, pinGroup(change)]));
   assert.equal(group['@anthropic-ai/claude-code'], 'harness');
-  for (const name of ['baseImage', 'dindImage', '@playwright/mcp', 'uv', 'serena', 'dotnetSdk']) assert.equal(group[name], 'core', name);
+  for (const name of ['baseImage', '@playwright/mcp', 'uv', 'serena', 'dotnetSdk']) assert.equal(group[name], 'core', name);
   for (const name of ['acpx', 'skills', 'show-me']) assert.equal(group[name], 'other', name);
 });
 

@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// The generic test composition started the way a project starts it: `devcontainer up` on a fixture project whose
-// path holds spaces, then checks through `devcontainer exec`. Needs network (Feature build, MCP health checks).
-// Builds the Feature layers on ADW_BASE_IMAGE (default ai-dev-workflow-base:latest); after `node docker/build.mjs`
-// they come from the build cache. Removes only what it started: the container and the named volumes it mounted.
+// The devcontainer.json the generator writes for a generic project on the azure-devops backend, started the way a
+// project starts it: `devcontainer up` on a fixture project whose path holds spaces, then checks through
+// `devcontainer exec`. The config is the generator's own (hardening runArgs, init, masks), only localized: the adw
+// Features come from this checkout and the base from ADW_BASE_IMAGE (default ai-dev-workflow-base:latest); after
+// `node docker/build.mjs` the layers come from the build cache. Needs network (Feature build, MCP health checks).
+// Removes only what it started: the container, the named volumes it mounted and the images devcontainer built.
 //   node docker/tests/devcontainer-smoke.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,6 +13,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renderDevcontainerFiles } from '../../agent-src/lib/container.mjs';
+import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
+import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
 import { DEVCONTAINER_CLI } from '../build.mjs';
 import { prepareFixture } from '../devcontainer-fixture.mjs';
 
@@ -78,8 +83,8 @@ const OPENCODE_SKILLS = readFileSync(new URL('../../features/test/_global/openco
 function writeFixture(workspace) {
   const configFile = path.join(workspace, '.devcontainer', 'devcontainer.json');
   const config = JSON.parse(readFileSync(configFile, 'utf8'));
-  // A project-declared volume masks a host node_modules below the workspace.
-  config.mounts = [{ source: 'adw-smoke-deps-${devcontainerId}', target: MASK, type: 'volume' }];
+  // A project-declared volume masks a host node_modules below the workspace; the generated mounts stay.
+  config.mounts = [...(config.mounts ?? []), { source: 'adw-smoke-deps-${devcontainerId}', target: MASK, type: 'volume' }];
   writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   writeFileSync(path.join(workspace, '.mcp.json'), `${JSON.stringify({ mcpServers: { dxdocs: { type: 'http', url: 'https://example.invalid/mcp' } } }, null, 2)}\n`);
   mkdirSync(path.join(workspace, '.codex'));
@@ -102,7 +107,10 @@ function teardown() {
 
 const temporary = mkdtempSync(path.join(tmpdir(), 'adw smoke '));
 try {
-  const workspace = prepareFixture({ stack: 'generic', baseImage, featuresDir: FEATURES_DIR, tmp: temporary });
+  const rendered = renderDevcontainerFiles({ name: 'smoke', stack: 'generic', backend: 'azure-devops' }).find(f => f.path === DEVCONTAINER_FILE);
+  const config = parseJsonc(rendered.content, DEVCONTAINER_FILE);
+  assert.ok(config.init && config.runArgs.includes('--cap-drop=ALL'), `the generated config lacks init or the hardening runArgs: ${rendered.content}`);
+  const workspace = prepareFixture({ stack: 'generic', baseImage, featuresDir: FEATURES_DIR, tmp: temporary, config });
   const nested = writeFixture(workspace);
   const preserved = ['.mcp.json', '.codex/config.toml'];
   const before = preserved.map(file => readFileSync(path.join(workspace, file), 'utf8'));
@@ -128,6 +136,15 @@ try {
   assert.ok(codexSuperpowers?.enabled, `codex does not report superpowers@agent-runtime enabled: ${JSON.stringify(codexPlugins)}`);
   sh(workspace, `cd /tmp && node -e ${shellQuote(OPENCODE_SKILLS)}`, 'OpenCode lists the Superpowers skill brainstorming');
   console.log('ok: Superpowers loaded in claude, codex and opencode');
+
+  // 6. The generated hardening holds under the devcontainer CLI: capabilities dropped, no new privileges, an init
+  // process; the backend CLI Feature of azure-devops works in that container.
+  const { HostConfig: host } = JSON.parse(ok(docker(['inspect', '--type', 'container', '--format', '{{json .}}', id]), 'docker inspect'));
+  assert.ok(host.CapDrop?.includes('ALL'), `CapDrop: ${JSON.stringify(host.CapDrop)}`);
+  assert.ok(host.SecurityOpt?.includes('no-new-privileges'), `SecurityOpt: ${JSON.stringify(host.SecurityOpt)}`);
+  assert.equal(host.Init, true, 'the container runs without an init process');
+  sh(workspace, 'az version --output none && az devops --help > /dev/null', 'az with the azure-devops extension');
+  console.log('ok: hardening runArgs and init apply; az with the azure-devops extension works');
 
   // 5. The volume over apps/web/node_modules masks the host directory, belongs to dev and never reaches the host.
   sh(workspace, [
@@ -159,7 +176,7 @@ try {
   console.log('ok: a second start writes no config file');
 
   preserved.forEach((file, index) => assert.equal(readFileSync(path.join(workspace, file), 'utf8'), before[index], `the start modified ${file}`));
-  console.log('devcontainer smoke passed: MCP servers, Superpowers, logins in the state volume, idempotent start, node_modules mask.');
+  console.log('devcontainer smoke passed: generated config, MCP servers, Superpowers, hardening, logins in the state volume, idempotent start, node_modules mask.');
 } finally {
   teardown();
   try {

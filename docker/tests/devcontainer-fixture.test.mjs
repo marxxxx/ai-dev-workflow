@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtureConfig, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, SCAN_COMPOSITIONS, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
+import { fixtureConfig, localizeFeatures, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, SCAN_COMPOSITIONS, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
 
 const featuresDir = fileURLToPath(new URL('../../features', import.meta.url));
 
@@ -42,6 +42,46 @@ test('prepareFixture copies the current features/src into a fresh directory each
     assert.notEqual(a, b);
     assert.ok(existsSync(path.join(b, '.devcontainer/toolstack/install.sh')));
     assert.ok(existsSync(path.join(b, '.devcontainer/devcontainer.json')));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+const GHCR = 'ghcr.io/marxxxx/ai-dev-workflow';
+const generated = {
+  name: 'shop',
+  image: `${GHCR}/base@sha256:${'b'.repeat(64)}`,
+  features: { [`${GHCR}/toolstack:1.0.0`]: {}, [`${GHCR}/azure-cli:1.0.0`]: { flag: true }, 'ghcr.io/other/feature:2': { x: 1 } },
+  remoteUser: 'dev',
+  runArgs: ['--cap-drop=ALL'],
+};
+
+test('localizeFeatures points the adw Features at local copies and the base at the local image', () => {
+  const config = localizeFeatures(generated, { baseImage: 'ai-dev-workflow-base:latest' });
+  assert.equal(config.image, 'ai-dev-workflow-base:latest');
+  assert.deepEqual(Object.entries(config.features), [['./toolstack', {}], ['./azure-cli', { flag: true }], ['ghcr.io/other/feature:2', { x: 1 }]]);
+  assert.deepEqual(config.runArgs, ['--cap-drop=ALL']);
+  assert.equal(config.name, 'shop');
+  assert.equal(generated.image.startsWith(GHCR), true, 'the input is left as it was');
+});
+
+test('localizeFeatures sets BASE_IMAGE in build mode', () => {
+  const build = { build: { dockerfile: 'Dockerfile', args: { BASE_IMAGE: `${GHCR}/base@sha256:${'c'.repeat(64)}`, HTTP_PROXY: '${localEnv:HTTP_PROXY}' } },
+    features: { [`${GHCR}/toolstack:1.0.5`]: {} } };
+  const config = localizeFeatures(build, { baseImage: 'ai-dev-workflow-base:latest' });
+  assert.deepEqual(config.build, { dockerfile: 'Dockerfile', args: { BASE_IMAGE: 'ai-dev-workflow-base:latest', HTTP_PROXY: '${localEnv:HTTP_PROXY}' } });
+  assert.equal(config.image, undefined);
+  assert.deepEqual(Object.keys(config.features), ['./toolstack']);
+});
+
+test('prepareFixture with a config writes it localized next to the copied Features', () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-fixture-test-'));
+  try {
+    const ws = prepareFixture({ stack: 'generic', baseImage: 'ai-dev-workflow-base:latest', featuresDir, tmp, config: generated });
+    const written = JSON.parse(readFileSync(path.join(ws, '.devcontainer/devcontainer.json'), 'utf8'));
+    assert.deepEqual(written, localizeFeatures(generated, { baseImage: 'ai-dev-workflow-base:latest' }));
+    assert.ok(existsSync(path.join(ws, '.devcontainer/toolstack/install.sh')));
+    assert.ok(existsSync(path.join(ws, '.devcontainer/azure-cli/devcontainer-feature.json')));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

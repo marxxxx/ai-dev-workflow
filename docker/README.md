@@ -555,11 +555,11 @@ Limits:
 
 `tools/inventory.json` is the single source for every pin: base image digest and its
 Node version, all Node CLIs and MCP servers (they live in the Features), uv, `tea`, Azure CLI and its `azure-devops`
-extension, the Docker CLI packages and the dind image of the opt-in overlay, Serena/Superpowers
+extension, the Docker CLI packages, Serena/Superpowers
 revisions, the .NET SDK and `dotnet-ef`, and — outside the image — the `skills` CLI version and the
 commit of each third-party skill (`agentSkills`, today `show-me`) that `adw init`/`upgrade` install
 into consuming projects. The Feature pins and manifests (see [Derived files](#derived-files)), the
-`ARG` pins of `docker/base/Dockerfile`, the `image:` line of `agent-src/container/compose.dind.yml` and
+`ARG` pins of `docker/base/Dockerfile` and
 `agent-src/config/skills.json` are derived from it; do not edit them by hand. `verify-tools.sh` checks
 the installed versions in each test image against it. OS packages still use apt repositories, so
 this is a versioned tool runtime, not a claim of byte-identical rebuilds.
@@ -589,8 +589,8 @@ node docker/tools/inventory.mjs check        # drift gate (CI and build.mjs)
 - `dotnetChannel`: the SDK and `dotnet-ef` follow the latest patch of this channel.
 
 Serena, Superpowers and the `agentSkills` repositories follow their default-branch HEAD (the
-`skills` CLI follows npm `latest`); the base and dind images keep
-their tags (`docker:29-dind` follows the latest 29.x) and refresh the digest. Raise a hold or channel deliberately by editing the policy.
+`skills` CLI follows npm `latest`); the base image keeps
+its tag and refreshes the digest. Raise a hold or channel deliberately by editing the policy.
 
 Harness CLI pins (and the pins outside the image) update with every pass. The core pins,
 everything else in the image, are refreshed together every 7 days

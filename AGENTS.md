@@ -129,9 +129,9 @@ publishes to npm via trusted publishing (it skips versions already on npm).
 Hand-maintained, not generated. `docker/tools/inventory.json` is the single source for tool pins;
 `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
 `docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile,
-the `ARG` pins of `docker/base/Dockerfile`, the `image:` line of `agent-src/container/compose.dind.yml`,
-`agent-src/config/skills.json` (`agentSkills`) and `agent-src/config/features.json` are derived — never
-hand-edit them (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
+the `ARG` pins of `docker/base/Dockerfile`, `agent-src/config/skills.json` (`agentSkills`) and
+`agent-src/config/features.json` are derived — never hand-edit them
+(`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
 
 `node docker/build.mjs` builds the base image from `docker/base/Dockerfile`, then the test images
 (`ai-dev-workflow[-node|-dotnet]`) from the Features with `devcontainer build`; `verify-runtime.sh` and
