@@ -40,26 +40,37 @@ export function makeCodexTrial(dir, { read } = {}) {
   return dir;
 }
 
-// OpenCode 2: messages in session_message, each assistant message holding its tool calls in `content`;
-// MCP tools run inside Code Mode's `execute`.
-export function makeOpenCodeTrial(dir, { read, skills = [] } = {}) {
+// OpenCode 2: messages in session_message, MCP tools run inside Code Mode's `execute`. Since 2.4.4 a message's parts
+// (text, reasoning, tool calls) live in session_part and its `content` stays empty; `layout: 'content'` writes the
+// earlier 2.x shape, with the parts in `content`.
+export function makeOpenCodeTrial(dir, { read, skills = [], layout = 'parts' } = {}) {
   const d = path.join(dir, 'agent/opencode/xdg-data/opencode');
   mkdirSync(d, { recursive: true });
   const db = new DatabaseSync(path.join(d, 'opencode.db'));
   db.exec('create table session_message (id text, session_id text, type text, seq integer, data text);');
+  if (layout === 'parts') {
+    db.exec('create table session_part (message_id text, session_id text, ordinal integer, type text, call_id text, data text);');
+  }
   const msg = db.prepare('insert into session_message values (?, ?, ?, ?, ?)');
+  const part = layout === 'parts' ? db.prepare('insert into session_part values (?, ?, ?, ?, ?, ?)') : null;
   const tool = (name, status, input) => ({ type: 'tool', name, state: { status, input } });
-  msg.run('1', 's', 'user', 1, JSON.stringify({ text: 'hi' }));
-  msg.run('2', 's', 'assistant', 2, JSON.stringify({ tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 400, write: 0 } }, content: [
+  const message = (id, seq, type, data, parts = []) => {
+    msg.run(id, 's', type, seq, JSON.stringify(part ? { ...data, ...(type === 'assistant' ? { content: [] } : {}) } : { ...data, content: parts }));
+    // Inserted in reverse, so only an `order by ordinal` gives the call order.
+    if (part) parts.map((p, ordinal) => [p, ordinal]).reverse()
+      .forEach(([p, ordinal]) => part.run(id, 's', ordinal, p.type, p.type === 'tool' ? `c${id}-${ordinal}` : null, JSON.stringify(p)));
+  };
+  message('1', 1, 'user', { text: 'hi' });
+  message('2', 2, 'assistant', { tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 400, write: 0 } } }, [
     tool('execute', 'completed', { code: 'return await tools.playwright.browser_navigate({ url: "http://localhost:3000" })' }),
     tool('shell', 'error', { command: 'x' }),
-  ] }));
-  msg.run('3', 's', 'assistant', 3, JSON.stringify({ tokens: { input: 50, output: 10, reasoning: 0, cache: { read: 300, write: 7 } }, content: [
+  ]);
+  message('3', 3, 'assistant', { tokens: { input: 50, output: 10, reasoning: 0, cache: { read: 300, write: 7 } } }, [
     { type: 'text', text: 'ok' },
     tool('execute', 'completed', { code: 'return await search("symbol")' }),
     ...skills.map(({ id, status }) => tool('skill', status, { id })),
     ...(read ? [tool('read', 'completed', { path: `/workspace/${read}` })] : []),
-  ] }));
+  ]);
   db.close();
   writeUserLog(dir, true);
   return dir;
