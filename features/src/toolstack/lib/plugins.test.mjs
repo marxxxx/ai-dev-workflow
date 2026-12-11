@@ -198,7 +198,8 @@ test('installedPlugins reads each harness', t => {
   };
   assert.deepEqual([...installedPlugins('claude', run, home)], ['superpowers@superpowers-dev', 'x@builtin']);
   assert.deepEqual([...installedPlugins('codex', run, home)], ['superpowers@agent-runtime']);
-  assert.deepEqual(calls, [['claude', 'plugin', 'list', '--json'], ['codex', 'plugin', 'list', '--json']]);
+  // Codex lists adw's marketplace only: with a login, an unscoped list also fetches the remote curated one (minutes).
+  assert.deepEqual(calls, [['claude', 'plugin', 'list', '--json'], ['codex', 'plugin', 'list', '--marketplace', 'agent-runtime', '--json']]);
   // A plugin whose marketplace is gone stays in config.toml, while `plugin list` no longer shows it.
   mkdirSync(path.join(home, '.codex'));
   writeFileSync(path.join(home, '.codex', 'config.toml'), '[plugins."old@agent-runtime"]\nenabled = true\n');

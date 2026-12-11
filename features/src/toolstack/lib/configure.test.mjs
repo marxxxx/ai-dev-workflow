@@ -162,7 +162,9 @@ function fakeCodexPlugin(home, argv, env) {
     return fail(`Error: failed to load configured marketplace snapshot(s):\n- \`${missing[0]}\` at ${missing[1].source}: marketplace root does not contain a supported manifest`);
   }
   if (sub === 'list') {
-    const listed = Object.keys(config.plugins).filter(pluginId => config.marketplaces[pluginId.split('@')[1]]);
+    const scope = rest[0] === '--marketplace' ? rest[1] : undefined;
+    const listed = Object.keys(config.plugins).filter(pluginId => config.marketplaces[pluginId.split('@')[1]])
+      .filter(pluginId => scope === undefined || pluginId.split('@')[1] === scope);
     return ok(JSON.stringify({ installed: listed.map(pluginId => ({ pluginId })), available: [] }));
   }
   if (sub === 'marketplace') {
@@ -544,7 +546,7 @@ test('configure: the Codex marketplace of the old home is swapped for the static
   assert.deepEqual(r.failed, []);
   assert.deepEqual(fake.calls.filter(argv => argv[0] === 'codex' && argv[1] === 'plugin'), [
     ['codex', 'plugin', 'marketplace', 'remove', 'agent-runtime', '--json'],
-    ['codex', 'plugin', 'list', '--json'],
+    ['codex', 'plugin', 'list', '--marketplace', 'agent-runtime', '--json'],
     ['codex', 'plugin', 'remove', 'superpowers@agent-runtime', '--json'],
     ['codex', 'plugin', 'marketplace', 'add', codexMarketplace, '--json'],
     ['codex', 'plugin', 'add', 'superpowers@agent-runtime', '--json'],
@@ -833,4 +835,18 @@ test('adw-configure refuses an unknown argument', t => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /--bogus/);
   assert.match(result.stderr, /--register-only/);
+});
+
+test('configure registerOnly fails when CLAUDE_CONFIG_DIR or CODEX_HOME is set but its CLI is missing; a start only skips it', t => {
+  const { root, home, fake, options } = setup(t, { harnesses: ['opencode'], markers: [playwright] });
+  const env = { CLAUDE_CONFIG_DIR: path.join(root, 'sessions'), CODEX_HOME: path.join(root, 'codex-acp-home') };
+  const r = configure({ ...options, env, registerOnly: true, run: fakeHarnesses(home, env).run });
+  assert.deepEqual(r.failed, [
+    `CLAUDE_CONFIG_DIR is set (${env.CLAUDE_CONFIG_DIR}), but claude is not on PATH; nothing was registered there`,
+    `CODEX_HOME is set (${env.CODEX_HOME}), but codex is not on PATH; nothing was registered there`,
+  ]);
+  const start = configure({ ...options, env, run: fake.run });
+  assert.deepEqual(start.failed, []);
+  const unset = configure({ ...options, registerOnly: true, run: fake.run });
+  assert.deepEqual(unset.failed, []);
 });

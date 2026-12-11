@@ -342,6 +342,14 @@ function register({ home, env, state, workspace, markersDir, legacy, registerOnl
   for (const entry of imported) log(`imported ${entry} from the old home`);
   const markers = readMarkers(markersDir, warning => warnings.push(warning));
   const harnesses = HARNESSES.filter(harness => commandExists(harness));
+  // Asked to register into a config dir whose CLI is missing: say so instead of succeeding silently.
+  if (registerOnly) {
+    for (const [harness, name] of [['claude', 'CLAUDE_CONFIG_DIR'], ['codex', 'CODEX_HOME']]) {
+      if (env[name] && !harnesses.includes(harness)) {
+        failed.push(`${name} is set (${env[name]}), but ${harness} is not on PATH; nothing was registered there`);
+      }
+    }
+  }
   const keys = Object.fromEntries(harnesses.map(harness => [harness, managedKey(harness, home, env)]));
   // A harness whose config cannot be read fails once; its later steps are skipped.
   const broken = new Set();
