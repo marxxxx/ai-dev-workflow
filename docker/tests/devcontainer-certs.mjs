@@ -82,7 +82,10 @@ try {
   writeFileSync(path.join(empty, 'Dockerfile'), dockerfile);
   writeFileSync(path.join(empty, 'certs', '.gitkeep'), '');
   const bare = build(empty, 'empty');
-  must(run('docker', ['run', '--rm', '--entrypoint', 'sh', bare, '-c', 'test ! -e /tmp/adw-certs && ls /usr/local/share/ca-certificates/adw | wc -l']), 'empty build state');
+  // The cert dir exists and is empty, and the build context copy is gone; any other state fails.
+  const dir = '/usr/local/share/ca-certificates/adw';
+  must(run('docker', ['run', '--rm', '--entrypoint', 'sh', bare, '-c',
+    `test ! -e /tmp/adw-certs && test -d ${dir} && test -z "$(ls -A ${dir})"`]), 'empty build state (no /tmp/adw-certs, an empty adw cert dir)');
   console.log('devcontainer-certs: OK (PEM bundle + DER verified against the system store; empty certs/ builds)');
 } finally {
   for (const image of images) run('docker', ['rmi', '-f', image]);
