@@ -69,3 +69,151 @@ test('syncCerts throws for a relative or missing caDir', () => {
     assert.throws(() => syncCerts('/nonexistent-adw-dir', dest), /is not an existing absolute directory/);
   } finally { cleanup(); }
 });
+
+// --- launcher template (main, env, args) and renderLaunchers ---
+
+import { execFileSync } from 'node:child_process';
+import { parseEnvFile, loadEnv, npxCommand, upArgs, execArgs, main } from '../container/launch.mjs';
+import { renderLaunchers } from './launchers.mjs';
+import { renderAll, writeAll, checkAll } from './pipeline.mjs';
+import { tmpProject } from '../test-helpers.mjs';
+import { DEVCONTAINER_FILE, COMPOSE_FILES, LAUNCHERS, BANNER_PREFIX } from './constants.mjs';
+
+const FEATURES = { devcontainerCli: '9.9.9' };
+const withDevcontainer = (root) => {
+  fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}');
+};
+const runMain = (argv, root, env = {}) => {
+  const calls = [];
+  const logs = [];
+  const status = main(argv, {
+    root, env, platform: 'linux', log: (m) => logs.push(m),
+    spawn: (c, a, o) => { calls.push({ c, a, o }); return { status: 0 }; },
+  });
+  return { calls, logs, status };
+};
+
+test('parseEnvFile strips CR and one pair of quotes', () => {
+  assert.deepEqual(parseEnvFile('A="x"\r\nexport B=y\r\n# c\r\n1X=no\r\nC=\'q\'\r\nnoeq\r\n'), { A: 'x', B: 'y', C: 'q' });
+});
+
+test('loadEnv never overrides a set variable, even an empty one', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(root, '.adw'));
+    fs.writeFileSync(path.join(root, '.adw', '.env'), 'A=file\nB=file\nC=file\n');
+    assert.deepEqual(loadEnv(root, { A: 'host', B: '' }), { A: 'host', B: '', C: 'file' });
+    assert.deepEqual(loadEnv(path.join(root, 'none'), { A: '1' }), { A: '1' });
+  } finally { cleanup(); }
+});
+
+test('npxCommand uses a shell on win32', () => {
+  assert.equal(npxCommand('win32').shell, true);
+  assert.equal(npxCommand('linux').shell, false);
+});
+
+test('upArgs and execArgs', () => {
+  assert.deepEqual(upArgs('/r', { rebuild: true }).slice(-3), ['--workspace-folder', '/r', '--remove-existing-container']);
+  assert.deepEqual(execArgs('/r', []).slice(-1), ['bash']);
+  assert.equal(execArgs('/r', ['x']).at(-1), 'x');
+});
+
+test('main: up then exec with the given command; bash without one', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const a = runMain(['claude', '--help'], root);
+    assert.deepEqual(a.calls.map((c) => c.a[2]), ['up', 'exec']);
+    assert.deepEqual(a.calls[1].a.slice(-2), ['claude', '--help']);
+    assert.equal(a.calls[1].o.stdio, 'inherit');
+    assert.equal(runMain([], root).calls[1].a.at(-1), 'bash');
+  } finally { cleanup(); }
+});
+
+test('main: returns the exit status of the command and stops when up fails', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const seq = [{ status: 0 }, { status: 7 }];
+    assert.equal(main(['x'], { root, env: {}, platform: 'linux', log() {}, spawn: () => seq.shift() }), 7);
+    const calls = [];
+    assert.equal(main(['x'], { root, env: {}, platform: 'linux', log() {}, spawn: () => { calls.push(1); return { status: 3 }; } }), 3);
+    assert.equal(calls.length, 1);
+  } finally { cleanup(); }
+});
+
+test('main: rebuild removes the existing container and does not exec', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const { calls } = runMain(['rebuild'], root);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].a.includes('--remove-existing-container'));
+  } finally { cleanup(); }
+});
+
+test('main: refuses while .adw/compose.yml exists', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    fs.mkdirSync(path.join(root, '.adw'));
+    fs.writeFileSync(path.join(root, COMPOSE_FILES.base), '');
+    const { calls, logs, status } = runMain(['claude'], root);
+    assert.equal(status, 1);
+    assert.equal(calls.length, 0);
+    assert.match(logs[0], /Old compose setup found: run npx @strobl_dev\/adw@.* upgrade|run npx @@PACKAGE_SPEC@@ upgrade/);
+  } finally { cleanup(); }
+});
+
+test('main: refreshes .devcontainer/certs from AGENT_CA_DIR before up', () => {
+  const { ca, dest, cleanup } = setup();
+  try {
+    const root = path.dirname(dest);
+    fs.writeFileSync(path.join(ca, 'corp.crt'), 'c');
+    const { calls } = runMain(['x'], root, { AGENT_CA_DIR: ca });
+    assert.ok(fs.existsSync(path.join(root, '.devcontainer', 'certs', 'corp.crt')));
+    assert.equal(calls.length, 2);
+    const bad = runMain(['x'], root, { AGENT_CA_DIR: 'relative' });
+    assert.match(bad.logs[0], /AGENT_CA_DIR/);
+    assert.equal(bad.calls.length, 2);
+  } finally { cleanup(); }
+});
+
+test('renderLaunchers: nothing without devcontainer.json; banner and 0755 adw.sh with it', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.deepEqual(renderLaunchers(root, { features: FEATURES }), []);
+    withDevcontainer(root);
+    const out = renderLaunchers(root, { features: FEATURES });
+    assert.deepEqual(out.map((o) => o.path), [LAUNCHERS.mjs, LAUNCHERS.sh, LAUNCHERS.ps1]);
+    for (const o of out) {
+      assert.ok(o.content.includes(BANNER_PREFIX), o.path);
+      assert.doesNotMatch(o.content, /@@[A-Z_]+@@/);
+      assert.ok(!o.content.includes('\r'));
+    }
+    assert.match(out[0].content, /^\/\/ DO NOT EDIT/);
+    assert.match(out[1].content, /^#!\/bin\/sh\n# DO NOT EDIT/);
+    assert.equal(out[1].mode, 0o755);
+    assert.equal(out[0].mode, undefined);
+  } finally { cleanup(); }
+});
+
+test('renderLaunchers pins the devcontainer CLI from features.json', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    const [mjs] = renderLaunchers(root, { features: FEATURES });
+    assert.match(mjs.content, /const CLI = '@devcontainers\/cli@9\.9\.9';/);
+    fs.writeFileSync(path.join(root, 'launch.mjs'), mjs.content);
+    execFileSync(process.execPath, ['--check', path.join(root, 'launch.mjs')]);
+  } finally { cleanup(); }
+});
+
+test('generate writes the launchers and check reports a stale one', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    withDevcontainer(root);
+    writeAll(renderAll(root), root);
+    assert.equal(fs.statSync(path.join(root, LAUNCHERS.sh)).mode & 0o111, 0o111);
+    assert.equal(checkAll(renderAll(root), root), 0);
+    fs.appendFileSync(path.join(root, LAUNCHERS.mjs), '// edited\n');
+    assert.equal(checkAll(renderAll(root), root), 1);
+  } finally { cleanup(); }
+});

@@ -1,7 +1,15 @@
-// Runtime template of the generated launcher (shipped as-is; Node builtins only).
+// @@BANNER@@
+// Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
+// ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild recreates the container.
+// The agent-src/container/launch.mjs template: the placeholders sit inside string literals only.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const CLI = '@devcontainers/cli@@@DEVCONTAINER_CLI@@';
+const ADW = '@@PACKAGE_SPEC@@';
 
 const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
 
@@ -40,4 +48,72 @@ export function syncCerts(caDir, destDir) {
   const keep = path.join(destDir, '.gitkeep');
   if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
   return { copied, removed };
+}
+
+/** Parse a `.adw/.env` file: comments, `export `, valid keys only, one pair of quotes, CR stripped. */
+export function parseEnvFile(text) {
+  const out = {};
+  for (const raw of text.split('\n')) {
+    let line = raw.replace(/\r/g, '');
+    if (line === '' || line.startsWith('#')) continue;
+    if (line.startsWith('export ')) line = line.slice(7);
+    const eq = line.indexOf('=');
+    if (eq < 1) continue;
+    const key = line.slice(0, eq);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = line.slice(eq + 1);
+    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/** `env` plus the `.adw/.env` values; a variable that is already set (even empty) is never overridden. */
+export function loadEnv(root, env) {
+  const file = path.join(root, '.adw', '.env');
+  const merged = { ...env };
+  if (!fs.existsSync(file)) return merged;
+  for (const [key, value] of Object.entries(parseEnvFile(fs.readFileSync(file, 'utf8')))) {
+    if (!(key in merged)) merged[key] = value;
+  }
+  return merged;
+}
+
+/** npx is a `.cmd` shim on Windows and needs a shell there. */
+export const npxCommand = (platform) => ({ command: 'npx', shell: platform === 'win32' });
+
+export const upArgs = (root, { rebuild = false } = {}) =>
+  ['--yes', CLI, 'up', '--workspace-folder', root, ...(rebuild ? ['--remove-existing-container'] : [])];
+
+export const execArgs = (root, argv) =>
+  ['--yes', CLI, 'exec', '--workspace-folder', root, ...(argv.length ? argv : ['bash'])];
+
+/** Run the launcher; returns the exit status. */
+export function main(argv, { root, env, spawn = spawnSync, platform = process.platform, log = console.error }) {
+  if (fs.existsSync(path.join(root, '.adw', 'compose.yml'))) {
+    log(`Old compose setup found: run npx ${ADW} upgrade`);
+    return 1;
+  }
+  const full = loadEnv(root, env);
+  if (full.AGENT_CA_DIR) {
+    if (isUsableCaDir(full.AGENT_CA_DIR)) syncCerts(full.AGENT_CA_DIR, path.join(root, '.devcontainer', 'certs'));
+    else log(`AGENT_CA_DIR=${full.AGENT_CA_DIR} is not an existing absolute directory; certificates are not copied.`);
+  }
+  const { command, shell } = npxCommand(platform);
+  const run = (args, stdio) => {
+    const result = spawn(command, args, { cwd: root, env: full, shell, stdio });
+    if (result.error) log(`Could not run ${command}: ${result.error.message}`);
+    return result.status ?? 1;
+  };
+  const rebuild = argv.length === 1 && argv[0] === 'rebuild';
+  const up = run(upArgs(root, { rebuild }), 'inherit');
+  if (up !== 0 || rebuild) return up;
+  return run(execArgs(root, argv), 'inherit');
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
+  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+  process.exitCode = main(process.argv.slice(2), { root, env: process.env });
 }
