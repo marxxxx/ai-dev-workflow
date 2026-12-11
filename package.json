@@ -30,6 +30,7 @@
     "agent-src/lib/upgrade.mjs",
     "agent-src/lib/container.mjs",
     "agent-src/lib/jsonc.mjs",
+    "agent-src/lib/pins.mjs",
     "agent-src/lib/launchers.mjs",
     "agent-src/lib/layout.mjs",
     "agent-src/lib/skills.mjs",

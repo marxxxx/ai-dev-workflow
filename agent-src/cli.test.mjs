@@ -534,3 +534,46 @@ test('upgrade fails cleanly on an invalid project file and moves nothing', () =>
     cleanup();
   }
 });
+
+const OLD_BASE = `ghcr.io/marxxxx/ai-dev-workflow/base@sha256:${'0'.repeat(64)}`;
+
+function seedOldPins(root) {
+  const file = path.join(root, '.devcontainer', 'devcontainer.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const text = `{\n  // mine\n  "image": "${OLD_BASE}",\n  "features": { "ghcr.io/marxxxx/ai-dev-workflow/toolstack:0.0.1": {}, },\n}\n`;
+  fs.writeFileSync(file, text);
+  return { file, text };
+}
+
+test('generate and check warn about older pins in devcontainer.json without failing', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedOldPins(root);
+    runCli(['generate', '--root', root]);
+    const { status, stderr } = runCli(['check', '--root', root]);
+    assert.equal(status, 0);
+    assert.match(stderr, /\.devcontainer\/devcontainer\.json pins older adw Features or base image; run npx @strobl_dev\/adw@\S+ upgrade/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade bumps the pins textually; --dry-run only reports', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const { file, text } = seedOldPins(root);
+    const dry = runWithNpxLog(root, ['upgrade', '--dry-run', '--root', root]);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /Would bump \.devcontainer\/devcontainer\.json: .*toolstack:0\.0\.1 → toolstack:/);
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+    const real = runWithNpxLog(root, ['upgrade', '--root', root]);
+    assert.equal(real.status, 0, real.stderr);
+    assert.match(real.stdout, /Bumped \.devcontainer\/devcontainer\.json: /);
+    const after = fs.readFileSync(file, 'utf8');
+    assert.ok(after.includes('// mine') && after.includes('{}, },\n}\n'), 'comments and trailing commas survive');
+    assert.ok(!after.includes(OLD_BASE) && !after.includes('toolstack:0.0.1'));
+    assert.doesNotMatch(runWithNpxLog(root, ['upgrade', '--root', root]).stdout, /Bumped/);
+  } finally {
+    cleanup();
+  }
+});

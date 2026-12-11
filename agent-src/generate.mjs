@@ -44,6 +44,7 @@ import { renderAll, writeAll, checkAll } from './lib/pipeline.mjs';
 import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from './lib/upgrade.mjs';
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
+import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
 
 // ---------------------------------------------------------------------------
 // Aggregated public API — re-exported so importers keep using `generate.mjs`.
@@ -128,6 +129,7 @@ function main() {
   // Missing skills are not drift: point at them, keep the exit status.
   const project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
   for (const line of skillWarnings(projectRoot, project)) console.warn(line);
+  for (const line of pinWarnings(projectRoot)) console.warn(line);
   process.exit(status);
 }
 
@@ -175,6 +177,9 @@ function upgrade(projectRoot, dryRun) {
   if (deleted.length === 0 && removed.length === 0) console.log('Nothing obsolete found.');
   if (!dryRun) writeAll(outputs, projectRoot);
   reportSkills(syncSkills(projectRoot, { dryRun }), { dryRun });
+  for (const { file, changes } of bumpProjectPins(projectRoot, { dryRun })) {
+    console.log(`${dryRun ? 'Would bump' : 'Bumped'} ${file}: ${changes.map((c) => `${c.from} → ${c.to}`).join(', ')}`);
+  }
   if (dryRun) console.log(`Dry run: would generate ${outputs.length} file(s); nothing was written.`);
   return 0;
 }
