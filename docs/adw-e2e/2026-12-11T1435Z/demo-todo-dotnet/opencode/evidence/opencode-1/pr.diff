@@ -1,0 +1,575 @@
+diff --git a/.adw/project.json b/.adw/project.json
+index 58818e0..8eff1e2 100644
+--- a/.adw/project.json
++++ b/.adw/project.json
+@@ -14,6 +14,9 @@
+   "git": {
+     "prTarget": "main"
+   },
++  "agentDev": {
++    "discardPlan": true
++  },
+   "skills": {
+     "show-me": true
+   }
+diff --git a/.serena/.gitignore b/.serena/.gitignore
+new file mode 100644
+index 0000000..2e510af
+--- /dev/null
++++ b/.serena/.gitignore
+@@ -0,0 +1,2 @@
++/cache
++/project.local.yml
+diff --git a/.serena/project.yml b/.serena/project.yml
+new file mode 100644
+index 0000000..2d81302
+--- /dev/null
++++ b/.serena/project.yml
+@@ -0,0 +1,187 @@
++# the name by which the project can be referenced within Serena/when chatting with the LLM.
++project_name: "workspace"
++
++# list of language servers to start when using the LSP backend; choose from:
++#   ada                    al                     angular                ansible                astro
++#   bash                   bsl                    clojure                cpp                    cpp_ccls
++#   crystal                csharp                 csharp_omnisharp       cue                    dart
++#   deno                   elixir                 elm                    erlang                 fortran
++#   fsharp                 gdscript               gleam                  go                     groovy
++#   haskell                haxe                   hlsl                   html                   java
++#   json                   julia                  julia_fatou            kotlin                 latex
++#   lean4                  lua                    lua_emmylua            luau                   markdown
++#   matlab                 msl                    nextflow               nix                    ocaml
++#   pascal                 perl                   php                    php_devsense           php_phpactor
++#   php_phpantom           powershell             python                 python_basedpyright    python_jedi
++#   python_pyrefly         python_ty              qml                    r                      rego
++#   ruby                   ruby_solargraph        rust                   scala                  scss
++#   solidity               svelte                 swift                  systemverilog          terraform
++#   toml                   typescript             typescript_tsgo        typescript_vts         vue
++#   vbnet                  wolfram                yaml                   zig
++#   (This list may be outdated; generated with scripts/print_language_list.py;
++#   For the current list, see values of the LanguageServerId enum here:
++#   https://github.com/oraios/serena/blob/main/src/solidlsp/ls_config.py)
++# For some languages, there are several alternative language servers, e.g. csharp_omnisharp, ruby_solargraph.)
++# Note:
++#   - For C, use cpp
++#   - For JavaScript, use typescript
++#   - For Angular projects, use angular (subsumes typescript+html; requires `npm install` in the project root)
++#   - For Astro projects, use astro (subsumes typescript/javascript for .astro projects; requires npm)
++#   - For Svelte projects, use svelte (subsumes typescript/javascript for .svelte projects; requires npm)
++#   - For Deno projects, use deno (serves the same .ts/.js files as typescript; requires the deno CLI on PATH)
++#   - For SCSS / Sass / plain CSS, use scss (some-sass-language-server handles all three)
++#   - For Free Pascal/Lazarus, use pascal
++#   - External Python adapters may add further registered IDs; install the adapter package first
++#     and then use its ID here, for example: example
++# Special requirements:
++#   Some language servers require additional setup/installations.
++#   See here for details: https://oraios.github.io/serena/01-about/020_programming-languages.html#language-servers
++# When using multiple language servers, the first language server that supports a given file will be used for that file.
++# The first language server is the default language and the respective language server will be used as a fallback.
++# Note that when using the JetBrains backend, language servers are not used and this list is correspondingly ignored.
++language_servers: []
++
++# the encoding used by text files in the project
++# For a list of possible encodings, see https://docs.python.org/3.11/library/codecs.html#standard-encodings
++encoding: "utf-8"
++
++# optional shell command to run before the language backend (LSP or JetBrains) is initialised.
++# the command runs in the project root directory and is only executed if the project is trusted
++# (see trusted_project_path_patterns in the global configuration).
++# serena waits for the command to exit: a non-zero exit code is logged as an error but does not
++# abort activation. a per-project timeout (activation_command_timeout, default 180s) is the safety
++# backstop for non-terminating commands; on expiry the process is killed and activation continues.
++# example: activation_command: "npx nx run-many -t build"
++activation_command:
++
++# maximum time in seconds to wait for activation_command to complete before killing it (default 180s).
++# must be a positive number.
++activation_command_timeout: 180
++
++# line ending convention to use when writing source files.
++# Possible values: unset (use global setting), "lf", "crlf", or "native" (platform default)
++# This does not affect Serena's own files (e.g. memories and configuration files), which always use native line endings.
++line_ending:
++
++# The language backend to use for this project.
++# If not set, the global setting from serena_config.yml is used.
++# Valid values: LSP, JetBrains
++# Note: the backend is fixed at startup. If a project with a different backend
++# is activated post-init, an error will be returned.
++language_backend:
++
++# The interface through which the agent (LLM) accesses Serena's functionality (overrides the global setting).
++# Valid values: tools, REPL (see the global configuration for details); leave empty to use the global setting.
++# Note: the interface is fixed at startup. If a project is activated post-init, its setting is not applied.
++agent_interface:
++
++# whether to use project's .gitignore files to ignore files
++ignore_all_files_in_gitignore: true
++
++# advanced configuration option allowing to configure language server-specific options.
++# Maps the language key to the options.
++# The settings are considered only if the project is trusted (see global configuration to define trusted projects).
++# See https://oraios.github.io/serena/02-usage/050_configuration.html#language-server-specific-settings
++ls_specific_settings: {}
++
++# list of workspace folder paths (LSP backend only).
++# These folders will be used to build up Serena's symbol index.
++# Paths must be within the project root and should thus be relative to the project root.
++# Furthermore, the paths should not be filtered by ignore settings.
++# Default setting: The entire project root folder (".") is considered.
++# In (large) monorepos, this can be used to index only subfolders of the project root, e.g.
++#   ls_workspace_folders:
++#     - "./subproject1"
++#     - "./subproject2"
++ls_workspace_folders: ["."]
++
++# list of additional workspace folder paths for cross-package reference support.
++# Paths can be absolute or relative to the project root.
++# Each folder is registered as an LSP workspace folder, enabling language servers to discover
++# symbols and references across package boundaries, but these folders are not indexed by Serena,
++# i.e. the respective symbols will not be found using Serena's symbol search tools.
++# Example:
++#   additional_workspace_folders:
++#     - ../sibling-package
++#     - ../shared-lib
++ls_additional_workspace_folders: []
++
++# list of additional paths to ignore in this project.
++# Same syntax as gitignore, so you can use * and **.
++# Important: quote patterns that start with `*`, otherwise YAML treats them as aliases.
++# Example:
++#   ignored_paths:
++#     - "examples/**"
++#     - ".worktrees/**"
++#     - "**/bin/**"
++#     - "**/obj/**"
++# Note: global ignored_paths from serena_config.yml are also applied additively.
++ignored_paths: []
++
++# whether the project is in read-only mode
++# If set to true, all editing tools will be disabled and attempts to use them will result in an error
++# Added on 2025-04-18
++read_only: false
++
++# list of tool names (and tool markers) to exclude.
++# This extends the existing exclusions (e.g. from the global configuration)
++# Find the list of tools here: https://oraios.github.io/serena/01-about/035_tools.html
++excluded_tools: []
++
++# list of tools (and tool markers) to include that would otherwise be disabled (particularly optional tools
++# that are disabled by default).
++# This extends the existing inclusions (e.g. from the global configuration).
++# Find the list of tools here: https://oraios.github.io/serena/01-about/035_tools.html
++included_optional_tools: []
++
++# fixed set of tools to use as the base tool set (if non-empty), replacing Serena's default set of tools.
++# This cannot be combined with non-empty excluded_tools or included_optional_tools.
++# Find the list of tools here: https://oraios.github.io/serena/01-about/035_tools.html
++fixed_tools: []
++
++# list of APIs (facades or facade methods, e.g. "lsp" or "lsp.find_symbol") to exclude from the REPL.
++# Add "marker:editing" to exclude all editing functions.
++# This extends the existing exclusions (e.g. from the global configuration).
++excluded_apis: []
++
++# list of APIs (facades or facade methods, e.g. "lsp" or "lsp.get_diagnostics_for_symbol") to include in the REPL
++# that would otherwise be disabled (particularly optional methods, which are disabled by default).
++# This extends the existing inclusions (e.g. from the global configuration).
++included_apis: []
++
++# list of mode names that are to be activated by default, overriding the setting in the global configuration.
++# The full set of modes to be activated is base_modes (from global config) + default_modes + added_modes.
++# If the setting is undefined/empty, the default_modes from the global configuration (serena_config.yml) apply.
++# Otherwise, this overrides the setting from the global configuration (serena_config.yml).
++# Therefore, you can set this to [] if you do not want the default modes defined in the global config to apply
++# for this project.
++# This setting can, in turn, be overridden by CLI parameters (--mode).
++# See https://oraios.github.io/serena/02-usage/050_configuration.html#modes
++default_modes:
++
++# list of mode names to be activated additionally for this project, e.g. ["query-projects"]
++# The full set of modes to be activated is base_modes (from global config) + default_modes + added_modes.
++# See https://oraios.github.io/serena/02-usage/050_configuration.html#modes
++added_modes:
++
++# initial prompt for the project. It will always be given to the LLM upon activating the project
++# (contrary to the memories, which are loaded on demand).
++initial_prompt: ""
++
++# time budget (seconds) per tool call for the retrieval of additional symbol information
++# such as docstrings or parameter information.
++# This overrides the corresponding setting in the global configuration; see the documentation there.
++# If null or missing, use the setting from the global configuration.
++symbol_info_budget:
++
++# list of regex patterns which, when matched, mark a memory entry as read‑only.
++# Extends the list from the global configuration, merging the two lists.
++read_only_memory_patterns: []
++
++# list of regex patterns for memories to completely ignore.
++# Matching memories will not appear in list_memories or activate_project output
++# and cannot be accessed via read_memory or write_memory.
++# To access ignored memory files, use the read_file tool on the raw file path.
++# Extends the list from the global configuration, merging the two lists.
++# Example: ["_archive/.*", "_episodes/.*"]
++ignored_memory_patterns: []
+diff --git a/docs/superpowers/specs/2026-12-11-faelligkeitsdatum-design.md b/docs/superpowers/specs/2026-12-11-faelligkeitsdatum-design.md
+new file mode 100644
+index 0000000..04973d3
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-11-faelligkeitsdatum-design.md
+@@ -0,0 +1,50 @@
++# Design: Fälligkeitsdatum für Todos (Ticket #1)
++
++Date: 2026-12-11 · Ticket: `adw/demo-todo` #1 "Fälligkeitsdatum für Todos"
++
++## Intent
++
++Todos get a due date, so you can see what is overdue — in the JSON API and in the list page.
++
++## Decisions (agreed with the user)
++
++- Overdue means: **not done AND due date before today (UTC)**. Todos without a due date are never overdue.
++- The API is filterable: `GET /todos?overdue=true` returns only overdue todos (param absent/false = all todos).
++- Date only, no time of day: `DateOnly`, ISO `yyyy-MM-dd` in JSON (`"dueDate": "2026-12-20"`).
++- The due date can be set at creation (`POST /todos`) and changed or removed later (`PATCH /todos/{id}`):
++  - PATCH: field absent or `null` = unchanged; `""` = remove the due date; valid date = set; invalid = HTTP 400.
++  - POST: absent/`null`/`""` = no due date; invalid = HTTP 400.
++- The list page shows the due date per todo and marks overdue ones, and has a control labeled **„nur überfällige"** (checkbox, `data-testid="overdue-only"`) that shows only the overdue todos when checked. No reordering of the list.
++- The agent tests the change end to end in the running app (Playwright, per AGENTS.md).
++
++## Approaches
++
++1. **Chosen:** `DateOnly? DueDate` on `Todo`; raw `string?` due-date field in `NewTodo`/`TodoPatch`, parsed inside `TodoStore` (invalid → `ValidationException` → 400). This lets PATCH distinguish "unchanged" from "removed" and follows the existing convention of raw-string records validated by the store.
++2. `DateOnly?` directly in the patch record: cannot distinguish "field not sent" from "clear" (`null` = both), so a due date could never be removed. Ruled out by the requirement.
++3. `DateTimeOffset` with time: ruled out — a due date is a calendar day; UTC date-only needs no timezone handling.
++4. Filter as a separate endpoint `/todos/overdue`: ruled out — same resource, a query parameter is simpler and matches REST conventions.
++
++## Design
++
++- `Todo` gains `DateOnly? DueDate = null` (existing constructions keep compiling). JSON per todo:
++  `{"id":1,"title":"A","done":false,"dueDate":"2026-12-20"}` (`"dueDate": null` when unset).
++- `TodoStore.IsOverdue(Todo)`: `!todo.Done && todo.DueDate is { } d && d < DateOnly.FromDateTime(DateTime.UtcNow)`.
++- `TodoStore.List(bool? overdue = null)`: `null` → all todos; otherwise only those whose `IsOverdue` matches.
++- `Program.cs`: `GET /todos` accepts the query parameter `bool? overdue` → `store.List(overdue)`. No computed `overdue` field in each response — the user chose the filter for the API.
++- `NewTodo(string? Title, string? DueDate = null)`, `TodoPatch(string? Title, bool? Done, string? DueDate = null)`; the store parses `yyyy-MM-dd` (invariant culture). In `Add`, `""` means no due date; in `Update`, `""` clears it.
++- `Home.razor`: a checkbox `<input type="checkbox" data-testid="overdue-only" @bind="_onlyOverdue" /> nur überfällige`; the list iterates `Store.List(_onlyOverdue ? true : null)`. Per item, when a due date is set: `<span data-testid="todo-due">fällig dd.MM.yyyy</span>`; when overdue: `<span data-testid="todo-overdue">überfällig</span>`.
++
++## Goals / non-goals
++
++- Goals: due date in API and list, `?overdue=true` filter in the API, „nur überfällige" toggle and overdue marker in the list, removable due date, unit/API/page tests, e2e test by the agent.
++- Non-goals: no sorting by due date, no time of day, no add/edit form on the page (the page stays a read-only list apart from the filter; e2e seeds data via the API), no per-todo `overdue` field in JSON responses.
++- No ADR and no `docs/architecture/` change (confirmed by the user): additive field plus query parameter on existing endpoints, no new container, external system, or module boundary.
++
++## Constraints
++
++- No new NuGet packages. Validation errors are `ValidationException` → HTTP 400 `{"error": "..."}` (existing mapping in `Program.cs`).
++- TDD: failing test in `tests/` first. Every UI element tests rely on gets a `data-testid`.
++
++## Left to the builder
++
++- Exact error messages, the test list, and the e2e steps (app on `http://localhost:3000`, seed via API, Playwright checks the page after the circuit connects, screenshots outside the repo, filter checked over HTTP, app shut down).
+diff --git a/src/DemoTodo/Components/Pages/Home.razor b/src/DemoTodo/Components/Pages/Home.razor
+index 10e75f0..89fa545 100644
+--- a/src/DemoTodo/Components/Pages/Home.razor
++++ b/src/DemoTodo/Components/Pages/Home.razor
+@@ -6,11 +6,25 @@
+ 
+ <h1>Todos</h1>
+ 
++<label><input type="checkbox" data-testid="overdue-only" @bind="_onlyOverdue" /> nur überfällige</label>
++
+ <ul data-testid="todo-list">
+-    @foreach (var todo in Store.List())
++    @foreach (var todo in Store.List(_onlyOverdue ? true : (bool?)null))
+     {
+         <li data-testid="todo-item">
+             <span data-testid="todo-title">@todo.Title@(todo.Done ? " ✓" : "")</span>
++            @if (todo.DueDate is { } due)
++            {
++                <span data-testid="todo-due">fällig @due.ToString("dd.MM.yyyy")</span>
++            }
++            @if (Store.IsOverdue(todo))
++            {
++                <span data-testid="todo-overdue">überfällig</span>
++            }
+         </li>
+     }
+ </ul>
++
++@code {
++    private bool _onlyOverdue;
++}
+diff --git a/src/DemoTodo/Program.cs b/src/DemoTodo/Program.cs
+index fd7934d..67eab7b 100644
+--- a/src/DemoTodo/Program.cs
++++ b/src/DemoTodo/Program.cs
+@@ -47,7 +47,7 @@ app.MapRazorComponents<App>()
+ app.MapGet("/health", () => new { ok = true });
+ 
+ var todos = app.MapGroup("/todos");
+-todos.MapGet("", (TodoStore store) => store.List());
++todos.MapGet("", (bool? overdue, TodoStore store) => store.List(overdue));
+ todos.MapPost("", (NewTodo input, TodoStore store) =>
+ {
+     var todo = store.Add(input);
+diff --git a/src/DemoTodo/TodoStore.cs b/src/DemoTodo/TodoStore.cs
+index c5509e1..5c27188 100644
+--- a/src/DemoTodo/TodoStore.cs
++++ b/src/DemoTodo/TodoStore.cs
+@@ -1,12 +1,13 @@
+ using System.ComponentModel.DataAnnotations;
++using System.Globalization;
+ 
+ namespace DemoTodo;
+ 
+-public record Todo(int Id, string Title, bool Done);
++public record Todo(int Id, string Title, bool Done, DateOnly? DueDate = null);
+ 
+-public record NewTodo(string? Title);
++public record NewTodo(string? Title, string? DueDate = null);
+ 
+-public record TodoPatch(string? Title, bool? Done);
++public record TodoPatch(string? Title, bool? Done, string? DueDate = null);
+ 
+ // In-memory todo store, registered as a singleton: the API and the list page share it.
+ public class TodoStore
+@@ -15,11 +16,18 @@ public class TodoStore
+     private readonly SortedDictionary<int, Todo> _todos = [];
+     private int _nextId = 1;
+ 
+-    public IReadOnlyList<Todo> List()
++    public IReadOnlyList<Todo> List(bool? overdue = null)
+     {
+-        lock (_lock) return [.. _todos.Values];
++        lock (_lock)
++            return overdue is null
++                ? [.. _todos.Values]
++                : [.. _todos.Values.Where(t => IsOverdue(t) == overdue.Value)];
+     }
+ 
++    // Overdue: not done and due date before today (UTC). Todos without a due date are never overdue.
++    public bool IsOverdue(Todo todo) =>
++        !todo.Done && todo.DueDate is { } due && due < DateOnly.FromDateTime(DateTime.UtcNow);
++
+     public Todo? Get(int id)
+     {
+         lock (_lock) return _todos.GetValueOrDefault(id);
+@@ -29,9 +37,11 @@ public class TodoStore
+     {
+         var title = input.Title?.Trim();
+         if (string.IsNullOrEmpty(title)) throw new ValidationException("title is required");
++        DateOnly? dueDate = null;
++        if (input.DueDate?.Trim() is { Length: > 0 } raw) dueDate = ParseDueDate(raw);
+         lock (_lock)
+         {
+-            var todo = new Todo(_nextId++, title, false);
++            var todo = new Todo(_nextId++, title, false, dueDate);
+             _todos[todo.Id] = todo;
+             return todo;
+         }
+@@ -41,15 +51,32 @@ public class TodoStore
+     {
+         var title = patch.Title?.Trim();
+         if (patch.Title is not null && title == "") throw new ValidationException("title must be a non-empty string");
++        // null = unchanged, "" = remove the due date, otherwise an ISO date (yyyy-MM-dd).
++        DateOnly? dueDate = null;
++        if (patch.DueDate is not null)
++        {
++            var raw = patch.DueDate.Trim();
++            if (raw.Length > 0) dueDate = ParseDueDate(raw);
++        }
+         lock (_lock)
+         {
+             if (!_todos.TryGetValue(id, out var todo)) return null;
+-            todo = todo with { Title = title ?? todo.Title, Done = patch.Done ?? todo.Done };
++            todo = todo with
++            {
++                Title = title ?? todo.Title,
++                Done = patch.Done ?? todo.Done,
++                DueDate = patch.DueDate is null ? todo.DueDate : dueDate,
++            };
+             _todos[id] = todo;
+             return todo;
+         }
+     }
+ 
++    private static DateOnly ParseDueDate(string raw) =>
++        DateOnly.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var due)
++            ? due
++            : throw new ValidationException("dueDate must be an ISO date (yyyy-MM-dd)");
++
+     public bool Remove(int id)
+     {
+         lock (_lock) return _todos.Remove(id);
+diff --git a/tests/DemoTodo.Tests/TodoApiTests.cs b/tests/DemoTodo.Tests/TodoApiTests.cs
+index f20e459..9250a10 100644
+--- a/tests/DemoTodo.Tests/TodoApiTests.cs
++++ b/tests/DemoTodo.Tests/TodoApiTests.cs
+@@ -20,7 +20,7 @@ public class TodoApiTests : IDisposable
+         var created = await _client.PostAsJsonAsync("/todos", new { title = "Milch kaufen" });
+         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+         var list = await _client.GetStringAsync("/todos");
+-        Assert.Equal("""[{"id":1,"title":"Milch kaufen","done":false}]""", list);
++        Assert.Equal("""[{"id":1,"title":"Milch kaufen","done":false,"dueDate":null}]""", list);
+     }
+ 
+     [Fact]
+@@ -52,6 +52,55 @@ public class TodoApiTests : IDisposable
+         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+     }
+ 
++    [Fact]
++    public async Task CreatesATodoWithADueDate()
++    {
++        var created = await _client.PostAsJsonAsync("/todos", new { title = "A", dueDate = "2026-12-20" });
++        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
++        Assert.Equal(new DateOnly(2026, 12, 20), (await created.Content.ReadFromJsonAsync<Todo>())!.DueDate);
++    }
++
++    [Fact]
++    public async Task PatchSetsKeepsAndClearsTheDueDate()
++    {
++        await _client.PostAsJsonAsync("/todos", new { title = "A" });
++        var set = await _client.PatchAsJsonAsync("/todos/1", new { dueDate = "2026-12-20" });
++        Assert.Equal(new DateOnly(2026, 12, 20), (await set.Content.ReadFromJsonAsync<Todo>())!.DueDate);
++        var kept = await _client.PatchAsJsonAsync("/todos/1", new { done = true });
++        Assert.Equal(new DateOnly(2026, 12, 20), (await kept.Content.ReadFromJsonAsync<Todo>())!.DueDate);
++        var cleared = await _client.PatchAsJsonAsync("/todos/1", new { dueDate = "" });
++        Assert.Null((await cleared.Content.ReadFromJsonAsync<Todo>())!.DueDate);
++    }
++
++    [Fact]
++    public async Task RejectsInvalidDueDates()
++    {
++        var post = await _client.PostAsJsonAsync("/todos", new { title = "A", dueDate = "20.12.2026" });
++        Assert.Equal(HttpStatusCode.BadRequest, post.StatusCode);
++        await _client.PostAsJsonAsync("/todos", new { title = "A" });
++        var patch = await _client.PatchAsJsonAsync("/todos/1", new { dueDate = "2026-13-40" });
++        Assert.Equal(HttpStatusCode.BadRequest, patch.StatusCode);
++    }
++
++    [Fact]
++    public async Task FiltersOverdueTodos()
++    {
++        var today = DateOnly.FromDateTime(DateTime.UtcNow);
++        string D(int days) => today.AddDays(days).ToString("yyyy-MM-dd");
++        await _client.PostAsJsonAsync("/todos", new { title = "Überfällig", dueDate = D(-1) });
++        await _client.PostAsJsonAsync("/todos", new { title = "Später", dueDate = D(1) });
++        await _client.PostAsJsonAsync("/todos", new { title = "Ohne Datum" });
++        await _client.PostAsJsonAsync("/todos", new { title = "Erledigt", dueDate = D(-1) });
++        await _client.PatchAsJsonAsync("/todos/4", new { done = true });
++
++        var overdue = await _client.GetFromJsonAsync<List<Todo>>("/todos?overdue=true");
++        Assert.Single(overdue!);
++        Assert.Equal("Überfällig", overdue[0].Title);
++
++        var all = await _client.GetFromJsonAsync<List<Todo>>("/todos");
++        Assert.Equal(4, all!.Count);
++    }
++
+     [Fact]
+     public async Task ServesTheListPage()
+     {
+@@ -62,4 +111,19 @@ public class TodoApiTests : IDisposable
+         Assert.Contains("data-testid=\"todo-list\"", html);
+         Assert.Contains("Milch kaufen", html);
+     }
++
++    [Fact]
++    public async Task ServesDueDateOverdueMarkerAndFilterOnTheListPage()
++    {
++        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)).ToString("yyyy-MM-dd");
++        await _client.PostAsJsonAsync("/todos", new { title = "Alt", dueDate = yesterday });
++        var res = await _client.GetAsync("/");
++        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
++        var html = await res.Content.ReadAsStringAsync();
++        Assert.Contains("data-testid=\"overdue-only\"", html);
++        Assert.Contains("nur überfällige", html);
++        Assert.Contains("data-testid=\"todo-due\"", html);
++        Assert.Contains("data-testid=\"todo-overdue\"", html);
++        Assert.Contains("überfällig", html);
++    }
+ }
+diff --git a/tests/DemoTodo.Tests/TodoStoreTests.cs b/tests/DemoTodo.Tests/TodoStoreTests.cs
+index 25b31fb..0d610f4 100644
+--- a/tests/DemoTodo.Tests/TodoStoreTests.cs
++++ b/tests/DemoTodo.Tests/TodoStoreTests.cs
+@@ -28,4 +28,77 @@ public class TodoStoreTests
+         Assert.Equal(todo with { Done = true }, store.Update(todo.Id, new TodoPatch(null, true)));
+         Assert.Null(store.Update(42, new TodoPatch("B", null)));
+     }
++
++    [Fact]
++    public void AddsATodoWithADueDate()
++    {
++        var store = new TodoStore();
++        var todo = store.Add(new NewTodo("A", "2026-12-20"));
++        Assert.Equal(new Todo(1, "A", false, new DateOnly(2026, 12, 20)), todo);
++        Assert.Null(store.Add(new NewTodo("B", "")).DueDate);
++        Assert.Null(store.Add(new NewTodo("C")).DueDate);
++    }
++
++    [Fact]
++    public void RejectsAnInvalidDueDateOnAdd()
++    {
++        var store = new TodoStore();
++        Assert.Throws<ValidationException>(() => store.Add(new NewTodo("A", "20.12.2026")));
++        Assert.Throws<ValidationException>(() => store.Add(new NewTodo("A", "2026-13-40")));
++    }
++
++    [Fact]
++    public void UpdateSetsChangesKeepsAndClearsTheDueDate()
++    {
++        var store = new TodoStore();
++        var todo = store.Add(new NewTodo("A"));
++        Assert.Equal(new DateOnly(2026, 12, 20),
++            store.Update(todo.Id, new TodoPatch(null, null, "2026-12-20"))!.DueDate);
++        Assert.Equal(new DateOnly(2026, 12, 25),
++            store.Update(todo.Id, new TodoPatch(null, null, "2026-12-25"))!.DueDate);
++        Assert.Equal(new DateOnly(2026, 12, 25),
++            store.Update(todo.Id, new TodoPatch(null, true, null))!.DueDate);
++        Assert.Null(store.Update(todo.Id, new TodoPatch(null, null, ""))!.DueDate);
++    }
++
++    [Fact]
++    public void RejectsAnInvalidDueDateOnUpdate()
++    {
++        var store = new TodoStore();
++        var todo = store.Add(new NewTodo("A"));
++        Assert.Throws<ValidationException>(() => store.Update(todo.Id, new TodoPatch(null, null, "next week")));
++    }
++
++    [Fact]
++    public void IsOverdueOnlyForUndoneTodosWithAPastUtcDate()
++    {
++        var store = new TodoStore();
++        var today = DateOnly.FromDateTime(DateTime.UtcNow);
++        string D(int days) => today.AddDays(days).ToString("yyyy-MM-dd");
++        var past = store.Add(new NewTodo("past", D(-1)));
++        var dueToday = store.Add(new NewTodo("today", D(0)));
++        var future = store.Add(new NewTodo("future", D(1)));
++        var noDate = store.Add(new NewTodo("none"));
++        Assert.True(store.IsOverdue(past));
++        Assert.False(store.IsOverdue(dueToday));
++        Assert.False(store.IsOverdue(future));
++        Assert.False(store.IsOverdue(noDate));
++        Assert.False(store.IsOverdue(store.Update(past.Id, new TodoPatch(null, true, null))!));
++    }
++
++    [Fact]
++    public void ListFiltersByOverdue()
++    {
++        var store = new TodoStore();
++        var today = DateOnly.FromDateTime(DateTime.UtcNow);
++        var past = store.Add(new NewTodo("past", today.AddDays(-1).ToString("yyyy-MM-dd")));
++        store.Add(new NewTodo("future", today.AddDays(1).ToString("yyyy-MM-dd")));
++        store.Add(new NewTodo("none"));
++        var donePast = store.Add(new NewTodo("done past", today.AddDays(-1).ToString("yyyy-MM-dd")));
++        store.Update(donePast.Id, new TodoPatch(null, true, null));
++        Assert.Equal([past], store.List(true));
++        Assert.Equal(3, store.List(false)!.Count);
++        Assert.Equal(4, store.List().Count);
++        Assert.Equal(4, store.List(null).Count);
++    }
+ }

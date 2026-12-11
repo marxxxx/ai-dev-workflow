@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover AC1–AC7: optional date on POST, change and remove via PATCH, 400 on invalid dates, the overdue rule and filter, and the list page's date, \"überfällig\" marker and \"nur überfällige\" checkbox.",
+    "scope": "The diff adds an unrequested non-object JSON body check, changes PATCH to be atomic, edits .adw/project.json, and commits a design doc. The summary discloses the first two, but none were asked for.",
+    "tests": "New tests cover validation (including leap years), set/change/clear, the 'today' boundary, done todos, the filter and bad filter values. No existing tests were removed, and the existing list test was only updated for the new fields. There is no test that PATCH leaves fields unchanged on a 400, and the UI is only checked by static HTML assertions.",
+    "conventions": "The change uses ValidationError→400, data-testid attributes, zero dependencies, node:test, and the existing store/app split. I did not read AGENTS.md itself, and the long test lines are slightly dense.",
+    "architecture": "The overdue rule lives in one place (store toView) with an injectable clock, the API filter is reused by the page, and nothing is stored or duplicated client-side.",
+    "codeQuality": "The code is clear and the date parsing is strict. Minor issues: the checkbox render has a known race and no fetch error handling, and `undefined` and `null` are both accepted for dueDate."
+  },
+  "error": null
+}

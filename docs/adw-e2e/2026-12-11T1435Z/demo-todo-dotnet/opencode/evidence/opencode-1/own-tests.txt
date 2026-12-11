@@ -1,0 +1,11 @@
+  Determining projects to restore...
+  Restored /tmp/pr-9s33AN/src/DemoTodo/DemoTodo.csproj (in 627 ms).
+  Restored /tmp/pr-9s33AN/tests/DemoTodo.Tests/DemoTodo.Tests.csproj (in 1.06 sec).
+  DemoTodo -> /tmp/pr-9s33AN/src/DemoTodo/bin/Debug/net10.0/DemoTodo.dll
+/tmp/pr-9s33AN/tests/DemoTodo.Tests/TodoApiTests.cs(98,36): warning CS8602: Dereference of a possibly null reference. [/tmp/pr-9s33AN/tests/DemoTodo.Tests/DemoTodo.Tests.csproj]
+  DemoTodo.Tests -> /tmp/pr-9s33AN/tests/DemoTodo.Tests/bin/Debug/net10.0/DemoTodo.Tests.dll
+Test run for /tmp/pr-9s33AN/tests/DemoTodo.Tests/bin/Debug/net10.0/DemoTodo.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    20, Skipped:     0, Total:    20, Duration: 1 s - DemoTodo.Tests.dll (net10.0)
+VSTEST_ARTIFACTS_DIRECTORY environment variable was not found, falling back to a user-private temporary directory. This is most likely caused by an outdated Microsoft.NET.Test.Sdk package reference in the test project.

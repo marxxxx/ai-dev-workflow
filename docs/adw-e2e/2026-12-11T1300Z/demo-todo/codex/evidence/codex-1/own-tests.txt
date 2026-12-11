@@ -1,0 +1,35 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (32.937353ms)
+✔ rejects an empty title (7.487309ms)
+✔ marks a todo done (6.462363ms)
+✔ serves the list page (4.849087ms)
+✔ creates, changes and removes a due date through the API (14.486875ms)
+✔ accepts explicit null when creating a todo without a deadline (3.280359ms)
+✔ returns HTTP 400 for invalid due dates without creating todos (13.586647ms)
+✔ returns HTTP 400 for invalid date patches without partial changes (12.556547ms)
+✔ filters overdue and non-overdue todos using fresh API status (11.276708ms)
+✔ rejects invalid and ambiguous overdue filter values with HTTP 400 (7.115659ms)
+✔ API status and filter refresh together after UTC midnight (4.550883ms)
+✔ browser regression refuses existing data before any mutations (35.646183ms)
+✔ defaults omitted and null due dates to no deadline (2.138829ms)
+✔ sets, changes and clears a due date without changing omitted fields (0.394519ms)
+✔ only unfinished todos dated before today are overdue (1.297682ms)
+✔ refreshes overdue status when UTC crosses midnight without editing the todo (0.192569ms)
+✔ uses the UTC date even when a clock value has a different local date (0.233289ms)
+✔ accepts real calendar dates including leap years and supported year boundaries (0.206515ms)
+✔ rejects invalid date formats, types and impossible calendar dates on creation (0.822261ms)
+✔ rejects invalid dates on update without applying any fields (0.761143ms)
+✔ rejects invalid title or done patches without changing the due date or title (0.303241ms)
+✔ returned records cannot mutate stored data or supply an overdue status (0.435038ms)
+✔ preserves get, update and remove behavior for unknown ids (3.380135ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 216.066362
