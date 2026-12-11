@@ -55,7 +55,7 @@
   },
   "publishedBase": {
     "repository": "ghcr.io/marxxxx/ai-dev-workflow/base",
-    "digest": null
+    "digest": "sha256:deba12d89eaaa250904ac6756aa3365dee05cd5c566ead11a21f737296699bcd"
   },
   "agentSkills": {
     "cli": "1.10.1",

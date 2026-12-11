@@ -29,11 +29,10 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
   - Settled on 2026-12-09 with read-only API calls: the attestations API answers 404 for an unattested digest
     (`attestationPlan` accepts it), and `predicate_type=sbom` returns the `https://cyclonedx.org/bom` predicate that
     `actions/attest` writes, so no SBOM is attested twice.
-- [ ] Manual steps after the first publish (overview): make every new GHCR package public, then
-  `node docker/tools/inventory.mjs update --only publishedBase` + `check`, and commit on the integration branch.
-  Still open: until the pin exists, the nightly `image-scan.yml` and `node docker/build.mjs published` fail.
-  The publish also pushes the collection metadata `ghcr.io/marxxxx/ai-dev-workflow:latest`; consumers do not need
-  it, so it can stay private.
+- [x] Manual steps after the first publish: every GHCR package is public (anonymous pull checked 2026-12-11), and
+  `publishedBase` is pinned to `base@sha256:deba12d8…` (`2026.12.10`). The collection metadata
+  `ghcr.io/marxxxx/ai-dev-workflow:latest` can stay private. `node docker/build.mjs published` works once every
+  version in `features.json` is on GHCR, i.e. after the merge of a Feature change has run `features.yml`.
 - [ ] Plan 2 is implemented on `feat/143-2-internal` (not pushed). Before its PR merges:
   - CVE-2026-128145 (.NET SDK 10.0.405's `dotnet-user-jwts`) is accepted in `docker/.trivyignore.yaml` until
     2027-03-11; drop the entry when an SDK with the fixed Microsoft.Bcl.Cryptography is pinned.
