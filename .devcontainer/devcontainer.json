@@ -7,7 +7,7 @@
   "name": "ai-dev-workflow",
   "image": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:deba12d89eaaa250904ac6756aa3365dee05cd5c566ead11a21f737296699bcd",
   "features": {
-    "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.5": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.6": {},
     "ghcr.io/marxxxx/ai-dev-workflow/claude-code:1.0.0": {},
     "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.0": {},
     "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.0": {},

@@ -11,3 +11,17 @@ bin/
 docker/tools/build/node_modules/
 !features/src/*/bin/
 features/src/*/node_modules/
+.devcontainer/certs/*
+!.devcontainer/certs/.gitkeep
+.adw/.devcontainer.sha256
+# What `adw generate` would render here for its own units: this repo commits only its own skills.
+/.agents/includes/
+/.claude/skills/adr/
+/.claude/skills/agent-dev/
+/.claude/skills/architecture/
+/.agents/skills/adr/
+/.agents/skills/agent-dev/
+/.agents/skills/architecture/
+/.opencode/skills/adr/
+/.opencode/skills/agent-dev/
+/.opencode/skills/architecture/
