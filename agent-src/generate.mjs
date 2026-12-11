@@ -37,7 +37,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { argValue, CERTS_DIR, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE, README_FILE } from './lib/constants.mjs';
+import { argValue, CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, LAUNCHERS, PROJECT_FILE, README_FILE } from './lib/constants.mjs';
 import { assertCurrentLayout, migrateLayout } from './lib/layout.mjs';
 import { cmdInit } from './lib/onboard.mjs';
 import { renderAll, writeAll, checkAll } from './lib/pipeline.mjs';
@@ -46,6 +46,7 @@ import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
 import { migrateCompose } from './lib/devcontainer-migrate.mjs';
+import { keepOwnLaunchers, keptLauncherNote } from './lib/launchers.mjs';
 
 // ---------------------------------------------------------------------------
 // Aggregated public API — re-exported so importers keep using `generate.mjs`.
@@ -126,6 +127,15 @@ function main() {
     console.error(`Generation failed: ${err.message}`);
     process.exit(1);
   }
+  if (command === 'generate') {
+    // A launcher of the user's own is kept as <file>.orig before the generated one is written.
+    try {
+      for (const rel of keepOwnLaunchers(projectRoot, outputs.map((o) => o.path))) console.log(keptLauncherNote(rel, false));
+    } catch (err) {
+      console.error(err.message);
+      process.exit(1);
+    }
+  }
   const status = command === 'check' ? checkAll(outputs, projectRoot) : (writeAll(outputs, projectRoot), 0);
   // Missing skills are not drift: point at them, keep the exit status.
   const project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
@@ -168,8 +178,13 @@ function upgrade(projectRoot, dryRun) {
     console.error(`Generation failed: ${err.message}`);
     return 1;
   }
+  // A launcher of the user's own whose <file>.orig exists already stops the run before anything is written.
+  if (fs.existsSync(path.join(projectRoot, DEVCONTAINER_FILE)) || fs.existsSync(path.join(projectRoot, COMPOSE_FILES.base))) {
+    keepOwnLaunchers(projectRoot, Object.values(LAUNCHERS), { dryRun: true });
+  }
   const compose = migrateCompose(projectRoot, { dryRun });
-  if (compose.status !== 'none' && !reportCompose(compose, dryRun)) return 1;
+  if (compose.status === 'none') reportRetired(compose, dryRun);
+  else if (!reportCompose(compose, dryRun)) return 1;
   if (dryRun && compose.status === 'migrated') {
     console.log('Dry run: the remaining upgrade steps are listed once the compose setup is migrated.');
     return 0;
@@ -193,6 +208,12 @@ function upgrade(projectRoot, dryRun) {
     console.warn(`Note: ${rel} belongs to the removed workflow; it is project-owned, so review and delete it yourself.`);
   }
   if (deleted.length === 0 && removed.length === 0) console.log('Nothing obsolete found.');
+  // The old compose files and launchers go only now that the outputs rendered, right before they are written.
+  for (const rel of compose.deleted) {
+    fs.rmSync(path.join(projectRoot, rel), { force: true });
+    console.log(`Deleted ${rel}${rel.startsWith('.adw/') ? '' : ' (the launchers are generated now)'}`);
+  }
+  for (const rel of keepOwnLaunchers(projectRoot, outputs.map((o) => o.path), { dryRun })) console.log(keptLauncherNote(rel, dryRun));
   if (!dryRun) writeAll(outputs, projectRoot);
   reportSkills(syncSkills(projectRoot, { dryRun }), { dryRun });
   if (!dryRun) for (const line of pinWarnings(projectRoot)) console.warn(line);
@@ -204,7 +225,7 @@ function upgrade(projectRoot, dryRun) {
 /** Notes and the docs that still describe the compose setup (listed, never edited). */
 function printComposeFollowUps({ notes, docs }, print) {
   if (notes.length) {
-    print('Notes on the migrated setup:');
+    print('Notes on the migration:');
     for (const note of notes) print(`  - ${note.replace(/\n/g, '\n    ')}`);
   }
   if (docs.length) {
@@ -242,15 +263,20 @@ function reportCompose(r, dryRun) {
   for (const rel of r.replaced) console.log(`  ${would('Replaced', 'Would replace')} ${rel} (the old template described the compose setup)`);
   if (r.ignored.length) console.log(`  ${would('Added', 'Would add')} ${r.ignored.join(', ')} to .gitignore`);
   if (r.certs?.copied.length) console.log(`  Copied ${r.certs.copied.join(', ')} from AGENT_CA_DIR to ${CERTS_DIR}/`);
+  if (dryRun && r.certsFrom) console.log(`  Would copy certificates from AGENT_CA_DIR to ${CERTS_DIR}/`);
   if (r.envKeys.length) console.log(`  ${would('Commented out', 'Would comment out')} ${r.envKeys.join(', ')} in ${ENV_FILE} (obsolete with the Dev Container)`);
-  for (const rel of r.deleted) {
-    const why = rel.startsWith('.adw/') ? '' : ' (the launchers are generated now)';
-    console.log(`  ${would('Deleted', 'Would delete')} ${rel}${why}`);
-  }
+  // The deletion itself happens once the outputs rendered (upgrade prints it then).
+  if (dryRun) for (const rel of r.deleted) console.log(`  Would delete ${rel}${rel.startsWith('.adw/') ? '' : ' (the launchers are generated now)'}`);
   if (r.status === 'migrated') return true;
-  console.error(`The old compose setup ${dryRun ? 'would not be' : 'could not be'} migrated completely: .adw/compose*.yml and the old launchers stay${dryRun ? '' : ', the new files above are written'}.`);
+  console.error(`The old compose setup ${dryRun ? 'would not be' : 'could not be'} migrated completely: .adw/compose*.yml, the old launchers, ${ENV_FILE} and ${README_FILE} stay as they are${dryRun ? '' : '; the new files above are written'}.`);
   printTasks(r);
   return false;
+}
+
+/** What the run after a finished migration retired (status `none`): obsolete .adw/.env keys, the old README. */
+function reportRetired(r, dryRun) {
+  if (r.envKeys.length) console.log(`${dryRun ? 'Would comment out' : 'Commented out'} ${r.envKeys.join(', ')} in ${ENV_FILE} (obsolete with the Dev Container)`);
+  for (const rel of r.replaced) console.log(`${dryRun ? 'Would replace' : 'Replaced'} ${rel} (the old template described the compose setup)`);
 }
 
 /** The numbered items left to the user, the notes and the docs to update, then how to finish. */

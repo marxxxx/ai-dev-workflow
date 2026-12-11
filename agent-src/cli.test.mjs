@@ -688,10 +688,13 @@ test('upgrade --dry-run writes nothing and prints the classification', () => {
   const { root, cleanup } = tmpProject();
   try {
     seedCompose(root);
+    fs.mkdirSync(path.join(root, 'ca'));
+    fs.writeFileSync(path.join(root, 'ca', 'corp.crt'), 'PEM');
     const before = snapshotTree(root);
-    const { status, stdout, stderr, docker } = runUpgrade(root, ['--dry-run']);
+    const { status, stdout, stderr, docker } = runUpgrade(root, ['--dry-run'], { AGENT_CA_DIR: path.join(root, 'ca') });
     assert.equal(status, 0, stderr);
     assert.equal(docker.length, 1);
+    assert.match(stdout, /Would copy certificates from AGENT_CA_DIR to \.devcontainer\/certs\//);
     assert.deepEqual(snapshotTree(root), before);
     assert.match(stdout, /Old compose setup \(\.adw\/compose\.yml, \.adw\/compose\.dind\.yml\): image shape, stack generic, docker-in-docker, certificates/);
     assert.match(stdout, /^ {2}standard:\n {4}- services\.docker: the Docker-in-Docker sidecar becomes the docker-in-docker Feature$/m);
@@ -719,6 +722,9 @@ test('upgrade with an unknown element writes the new files, keeps the old ones a
     for (const rel of ['.adw/compose.yml', '.adw/compose.dind.yml']) assert.ok(existsRel(root, rel), `${rel} stays`);
     assert.equal(readRel(root, 'adw.sh'), OLD_SH);
     assert.equal(readRel(root, 'adw.ps1'), OLD_PS1);
+    assert.equal(readRel(root, '.adw/.env'), OLD_ENV, 'the old launcher still reads .adw/.env');
+    assert.equal(readRel(root, '.adw/README.md'), OLD_README);
+    assert.doesNotMatch(stdout, /Commented out|Replaced/);
     assert.match(stderr, /could not be migrated completely/);
     assert.match(stderr, /^ {2}1\. services\.ai-dev-workflow\.privileged: not part of the adw template/m);
     assert.match(stderr, /update them by hand:\n {2}- README\.md\n/);
@@ -739,6 +745,16 @@ test('upgrade with an unknown element writes the new files, keeps the old ones a
     assert.equal(done.status, 0, done.stderr);
     assert.deepEqual(done.docker, []);
     assert.match(readRel(root, 'adw.sh'), /DO NOT EDIT/);
+    // That finishing run retires what only the compose setup read.
+    assert.match(done.stdout, /Commented out AGENT_DIND, AGENT_IMAGE in \.adw\/\.env/);
+    assert.match(done.stdout, /Replaced \.adw\/README\.md/);
+    assert.match(readRel(root, '.adw/.env'), /^# AGENT_DIND=1 {2}# obsolete/);
+    assert.match(readRel(root, '.adw/README.md'), /Reopen in Container/);
+    const finished = snapshotTree(root);
+    const idle = runUpgrade(root);
+    assert.equal(idle.status, 0, idle.stderr);
+    assert.doesNotMatch(idle.stdout, /Commented out|Replaced/);
+    assert.deepEqual(snapshotTree(root), finished);
     fs.rmSync(config);
   } finally {
     cleanup();
@@ -847,14 +863,72 @@ test('the old project-owned adw.ps1 (marker in line 1) is deleted too', () => {
   }
 });
 
-test('a launcher that is not the adw init one is named before the generated one replaces it', () => {
+const OWN_SH = '#!/bin/sh\n# my own launcher\nexec docker compose run ai-dev-workflow "$@"\n';
+
+test('upgrade keeps a launcher of the user\'s own as <file>.orig before the generated one replaces it', () => {
   const { root, cleanup } = tmpProject();
   try {
-    seedCompose(root, { sh: '#!/bin/sh\n# my own launcher\nexec docker compose run ai-dev-workflow "$@"\n', ps1: null });
+    seedCompose(root, { sh: OWN_SH, ps1: null });
     const { status, stdout, stderr } = runUpgrade(root);
     assert.equal(status, 0, stderr);
     assert.doesNotMatch(stdout, /Deleted adw\.sh/);
-    assert.match(stdout, /adw\.sh is not the launcher adw init wrote; the generated launcher replaces it, so compare/);
+    assert.match(stdout, /adw\.sh was yours; kept as adw\.sh\.orig, the generated launcher replaces it/);
+    assert.equal(readRel(root, 'adw.sh.orig'), OWN_SH);
+    assert.match(readRel(root, 'adw.sh'), /DO NOT EDIT/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade stops before writing anything when a launcher of the user\'s own has a <file>.orig already', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root, { sh: OWN_SH, ps1: null });
+    fs.writeFileSync(path.join(root, 'adw.sh.orig'), 'older\n');
+    const before = snapshotTree(root);
+    const { status, stderr, docker } = runUpgrade(root);
+    assert.equal(status, 1);
+    assert.match(stderr, /adw\.sh is yours and adw\.sh\.orig exists too: move one of them aside/);
+    assert.deepEqual(docker, []);
+    assert.deepEqual(snapshotTree(root), before);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade without a compose setup keeps a launcher of the user\'s own as <file>.orig', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedOldPins(root);
+    fs.writeFileSync(path.join(root, 'adw.ps1'), '# mine\r\n');
+    const { status, stdout, stderr } = runUpgrade(root);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /adw\.ps1 was yours; kept as adw\.ps1\.orig/);
+    assert.equal(readRel(root, 'adw.ps1.orig'), '# mine\r\n');
+    assert.match(readRel(root, 'adw.ps1'), /DO NOT EDIT/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('generate keeps a launcher of the user\'s own as <file>.orig; a <file>.orig already there stops it', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedOldPins(root);
+    fs.writeFileSync(path.join(root, 'adw.sh'), OWN_SH);
+    const first = runCli(['generate', '--root', root]);
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(first.stdout, /adw\.sh was yours; kept as adw\.sh\.orig, the generated launcher replaces it/);
+    assert.equal(readRel(root, 'adw.sh.orig'), OWN_SH);
+    assert.doesNotMatch(runCli(['generate', '--root', root]).stdout, /was yours/, 'the generated launcher is adw\'s');
+    fs.writeFileSync(path.join(root, 'adw.sh'), OWN_SH);
+    fs.rmSync(path.join(root, '.claude'), { recursive: true });
+    const clash = runCli(['generate', '--root', root]);
+    assert.equal(clash.status, 1);
+    assert.match(clash.stderr, /adw\.sh is yours and adw\.sh\.orig exists too/);
+    assert.equal(readRel(root, 'adw.sh'), OWN_SH);
+    assert.ok(!existsRel(root, '.claude'), 'nothing is written');
+    assert.equal(runCli(['check', '--root', root]).status, 1, 'check reports the drift as before');
   } finally {
     cleanup();
   }

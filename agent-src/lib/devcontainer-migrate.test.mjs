@@ -791,7 +791,9 @@ import { composeFilesFor, readComposeConfig, migrateCompose } from './devcontain
 
 const OLD_LAUNCHER_SH = "#!/bin/sh\n# Project-owned; written once by adw init. Runs a command in this project's agent\nset -eu\n";
 
-test('composeFilesFor: the stack the old launcher used; the host environment wins over .adw/.env', () => withRoot({}, (root) => {
+test('composeFilesFor: the stack the old launcher used; the host environment wins over .adw/.env', () => withRoot({
+  '.adw/compose.certs.yml': 'x', '.adw/compose.dind.yml': 'x', '.adw/compose.dind-certs.yml': 'x',
+}, (root) => {
   const f = (name) => path.join(root, '.adw', name);
   assert.deepEqual(composeFilesFor(root, {}), [f('compose.yml')]);
   assert.deepEqual(composeFilesFor(root, { AGENT_CA_DIR: '/c' }), [f('compose.yml'), f('compose.certs.yml')]);
@@ -802,9 +804,11 @@ test('composeFilesFor: the stack the old launcher used; the host environment win
   fs.writeFileSync(path.join(root, '.adw', '.env'), 'AGENT_DIND=1\r\nAGENT_CA_DIR="/c"\r\n');
   assert.deepEqual(composeFilesFor(root, {}).length, 4);
   assert.deepEqual(composeFilesFor(root, { AGENT_DIND: '0', AGENT_CA_DIR: '' }), [f('compose.yml')]);
+  fs.rmSync(f('compose.dind-certs.yml'));
+  assert.deepEqual(composeFilesFor(root, {}), [f('compose.yml'), f('compose.certs.yml'), f('compose.dind.yml')], 'a missing overlay is left out');
 }));
 
-test('readComposeConfig runs docker compose config without interpolation and parses its JSON', () => withRoot({}, (root) => {
+test('readComposeConfig runs docker compose config without interpolation and parses its JSON', () => withRoot({ '.adw/compose.dind.yml': 'x' }, (root) => {
   const calls = [];
   const run = (cmd, args) => { calls.push([cmd, ...args]); return { status: 0, stdout: '{"name":"x-ai"}', stderr: '' }; };
   assert.deepEqual(readComposeConfig(root, { AGENT_DIND: '1', ADW_DOCKER: '/bin/fake-docker' }, { run }), { name: 'x-ai' });
@@ -884,4 +888,59 @@ test('migrateCompose: conflict next to a devcontainer.json writes nothing and re
   assert.equal(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), '{}\n');
   const broken = migrateCompose(root, { run: () => ({ status: 1, stderr: 'boom' }), env: {}, features });
   assert.deepEqual([broken.status, broken.unknown, broken.notes], ['conflict', [], ['docker compose could not read the old setup: boom']]);
+}));
+
+const templateRun = (root, config = template(root)) => () => ({ status: 0, stdout: JSON.stringify(config) });
+
+test('migrateCompose: a migration deletes nothing itself; it lists the old files for the caller', () => withRoot({
+  '.adw/compose.yml': 'x', '.adw/compose.dind.yml': 'x', 'adw.sh': OLD_LAUNCHER_SH, 'adw.ps1': '# mine\n',
+}, (root) => {
+  const r = migrateCompose(root, { run: templateRun(root), env: { AGENT_DIND: '1' }, features });
+  assert.equal(r.status, 'migrated');
+  assert.deepEqual(r.deleted, ['.adw/compose.yml', '.adw/compose.dind.yml', 'adw.sh']);
+  for (const rel of r.deleted) assert.ok(fs.existsSync(path.join(root, rel)), rel);
+}));
+
+test('migrateCompose: partial leaves .adw/.env and the old README as they are', () => withRoot({
+  '.adw/compose.yml': 'x', '.adw/.env': 'AGENT_DIND=1\n', '.adw/README.md': 'see .adw/compose.yml\n',
+}, (root) => {
+  const config = template(root);
+  dev(config).privileged = true;
+  const r = migrateCompose(root, { run: templateRun(root, config), env: {}, features });
+  assert.deepEqual([r.status, r.envKeys, r.replaced, r.deleted], ['partial', [], [], []]);
+  assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), 'AGENT_DIND=1\n');
+  assert.equal(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8'), 'see .adw/compose.yml\n');
+  assert.deepEqual(r.docs, [], 'the old README is replaced once the migration is finished, not by hand');
+}));
+
+test('migrateCompose: none next to a devcontainer.json retires the leftovers once', () => withRoot({
+  '.devcontainer/devcontainer.json': '{}\n', '.adw/.env': 'AGENT_DIND=1\nX=1\n', '.adw/README.md': 'see .adw/compose.yml\n',
+}, (root) => {
+  const run = () => { throw new Error('docker must not run'); };
+  const dry = migrateCompose(root, { dryRun: true, run, env: {}, features });
+  assert.deepEqual([dry.status, dry.envKeys, dry.replaced], ['none', ['AGENT_DIND'], ['.adw/README.md']]);
+  assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), 'AGENT_DIND=1\nX=1\n');
+  const r = migrateCompose(root, { run, env: {}, features });
+  assert.deepEqual([r.status, r.envKeys, r.replaced], ['none', ['AGENT_DIND'], ['.adw/README.md']]);
+  assert.match(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), /^# AGENT_DIND=1 {2}# obsolete.*\nX=1\n$/);
+  assert.match(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8'), /Reopen in Container/);
+  const again = migrateCompose(root, { run, env: {}, features });
+  assert.deepEqual([again.envKeys, again.replaced, again.written], [[], [], []]);
+  fs.rmSync(path.join(root, '.adw/README.md'));
+  assert.deepEqual(migrateCompose(root, { run, env: {}, features }).written, [], 'a deleted README stays deleted');
+}));
+
+test('migrateCompose: an overlay that exists but was not active gets a note', () => withRoot({
+  '.adw/compose.yml': 'x', '.adw/compose.certs.yml': 'x', '.adw/compose.dind.yml': 'x', '.adw/compose.dind-certs.yml': 'x',
+}, (root) => {
+  const config = withoutDind();
+  dev(config).volumes = dev(config).volumes.filter((v) => v.target !== '/etc/agent-certs');
+  const text = JSON.stringify(config).replace(/"\/p(?=[/"])/g, JSON.stringify(root).slice(0, -1));
+  const r = migrateCompose(root, { run: () => ({ status: 0, stdout: text }), env: {}, features });
+  assert.equal(r.status, 'migrated');
+  const notes = r.notes.join('\n');
+  assert.match(notes, /\.adw\/compose\.dind\.yml was not active for you \(AGENT_DIND is not 1\), so the Dev Container has no docker-in-docker Feature; .*docker-in-docker:1\.0\.0/);
+  assert.match(notes, /\.adw\/compose\.certs\.yml was not active for you \(AGENT_CA_DIR unset\), .*set AGENT_CA_DIR and see \.adw\/README\.md section 4/);
+  const active = migrateCompose(root, { dryRun: true, run: templateRun(root), env: { AGENT_DIND: '1', AGENT_CA_DIR: '/nonexistent' }, features });
+  assert.doesNotMatch(active.notes.join('\n'), /was not active/);
 }));

@@ -16,9 +16,10 @@ import {
   renderContainerTemplate, renderDevcontainerFiles,
 } from './container.mjs';
 import {
-  BANNER_PREFIX, CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE,
+  CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE,
   ENV_FILE, LAUNCHERS, PACKAGE_SPEC, PROJECT_FILE, README_FILE,
 } from './constants.mjs';
+import { isOldLauncher } from './launchers.mjs';
 import { readJson } from './config.mjs';
 import { isUsableCaDir, loadEnv, syncCerts } from '../container/launch.mjs';
 
@@ -903,8 +904,9 @@ export function composeDocs(root) {
 
 /**
  * The compose files the old launcher stacked: `.adw/compose.yml`, plus the certificates overlay with
- * `AGENT_CA_DIR`, plus the dind overlay (and its certificates overlay) with `AGENT_DIND=1`. Absolute
- * paths. `env` is the host environment; `.adw/.env` fills in what it does not set, as in the launcher.
+ * `AGENT_CA_DIR`, plus the dind overlay (and its certificates overlay) with `AGENT_DIND=1`; an overlay
+ * the project does not have is left out, so docker compose does not fail on it. Absolute paths.
+ * `env` is the host environment; `.adw/.env` fills in what it does not set, as in the launcher.
  */
 export function composeFilesFor(root, env = {}) {
   const full = loadEnv(root, env);
@@ -915,7 +917,7 @@ export function composeFilesFor(root, env = {}) {
     ...(ca ? [COMPOSE_FILES.certs] : []),
     ...(dind ? [COMPOSE_FILES.dind] : []),
     ...(dind && ca ? [COMPOSE_FILES.dindCerts] : []),
-  ].map((rel) => path.join(root, rel));
+  ].filter((rel) => rel === COMPOSE_FILES.base || fs.existsSync(path.join(root, rel))).map((rel) => path.join(root, rel));
 }
 
 /** Runs a command and returns spawnSync's result; a Windows `.cmd` (a test fake) needs a shell. */
@@ -946,15 +948,6 @@ export function readComposeConfig(root, env = {}, { run = defaultRun } = {}) {
   }
 }
 
-const OLD_LAUNCHER_MARK = '# Project-owned; written once by adw init';
-
-/** Whether a launcher is the one an earlier `adw init` wrote: its first line after an optional shebang carries the mark. */
-function isOldLauncher(text) {
-  const lines = text.split(/\r?\n/);
-  const first = lines[0]?.startsWith('#!') ? lines[1] : lines[0];
-  return Boolean(first?.startsWith(OLD_LAUNCHER_MARK));
-}
-
 /** The project-specific parts a classification carries over, one line each. */
 function carriedParts(c, root) {
   const rel = (p) => relativize(p, root, root) ?? p;
@@ -972,38 +965,79 @@ function carriedParts(c, root) {
   ];
 }
 
+/** The `.adw/README.md` of the current template for this project (it depends only on the ticketing backend). */
+function currentReadme(root, project, features) {
+  return renderDevcontainerFiles({
+    name: '', stack: 'generic', backend: project.ticketing?.backend || 'file',
+    giteaLogin: project.ticketing?.gitea?.login || '', projectDir: root, features,
+  }).find((f) => f.path === README_FILE).content;
+}
+
+/**
+ * Retire what only the compose setup read, once none is left in use: comment out the obsolete
+ * `.adw/.env` keys (never deleted) and replace `.adw/README.md` while it is the old template (it
+ * names .adw/compose.yml). Idempotent: commented keys and the new README no longer match.
+ * `writeMissing` writes a missing README. Records into `result` (`envKeys`, `replaced`, `written`).
+ */
+function retireComposeLeftovers(root, result, { dryRun, readme, writeMissing }) {
+  const abs = (rel) => path.join(root, rel);
+  if (fs.existsSync(abs(ENV_FILE))) {
+    const { text, keys } = commentObsoleteEnv(fs.readFileSync(abs(ENV_FILE), 'utf8'));
+    result.envKeys = keys;
+    if (keys.length && !dryRun) fs.writeFileSync(abs(ENV_FILE), text);
+  }
+  const old = fs.existsSync(abs(README_FILE)) ? fs.readFileSync(abs(README_FILE), 'utf8') : null;
+  if (old === null ? !writeMissing : !old.includes(COMPOSE_FILES.base)) return;
+  (old === null ? result.written : result.replaced).push(README_FILE);
+  if (dryRun) return;
+  fs.mkdirSync(path.dirname(abs(README_FILE)), { recursive: true });
+  fs.writeFileSync(abs(README_FILE), readme);
+}
+
 /**
  * Move the old compose setup (`.adw/compose*.yml`) to a Dev Container. Returns plain data (the
  * caller prints it): `{ status, files, summary, standard, carried, unknown, notes, taken, written,
- * replaced, ignored (lines added to .gitignore), deleted, envKeys, certs, docs }`. `status`:
- * - `none`: no `.adw/compose.yml`; nothing runs, not even docker.
+ * replaced, ignored (lines added to .gitignore), deleted, envKeys, certs, certsFrom, docs }`. `status`:
+ * - `none`: no `.adw/compose.yml`; docker never runs. With a devcontainer.json, the leftovers of a
+ *   finished migration are retired (`envKeys`, `replaced`): the run after a `partial` one.
  * - `conflict`: `.devcontainer/devcontainer.json` exists next to it (a run that ended `partial`, or a
  *   hand-made one); nothing is written, `unknown` repeats what is left to do when docker can tell.
  *   Also when another file the migration would write exists (`taken`); nothing is written either.
- * - `migrated`: every element mapped; the new files are written, the old compose files and the old
- *   project-owned launchers deleted.
- * - `partial`: some element is unknown; the new files are written, every old file stays.
- * With `dryRun` nothing is written; `written`/`deleted`/`envKeys` say what would be.
+ * - `migrated`: every element mapped; the new files are written, the leftovers retired, and
+ *   `deleted` lists the old compose files and old project-owned launchers for the caller to delete
+ *   once the outputs rendered (this function deletes nothing).
+ * - `partial`: some element is unknown; the new files are written, every old file stays as it is
+ *   (.adw/.env and the README included, the old launcher still reads them).
+ * With `dryRun` nothing is written; `written`/`replaced`/`envKeys`/`certsFrom` say what would be.
  * `env` is the host environment (it selects the overlays and replaces docker via ADW_DOCKER).
  */
 export function migrateCompose(root, { dryRun = false, run, env = process.env, features = loadFeaturesConfig() } = {}) {
   const result = {
     status: 'none', files: [], summary: '', standard: [], carried: [], unknown: [], notes: [],
-    taken: [], written: [], replaced: [], ignored: [], deleted: [], envKeys: [], certs: null, docs: [],
+    taken: [], written: [], replaced: [], ignored: [], deleted: [], envKeys: [], certs: null, certsFrom: null, docs: [],
   };
   const abs = (rel) => path.join(root, rel);
   const exists = (rel) => fs.existsSync(abs(rel));
-  if (!exists(COMPOSE_FILES.base)) return result;
+  const project = () => readJson(abs(PROJECT_FILE), PROJECT_FILE, false) || {};
+  if (!exists(COMPOSE_FILES.base)) {
+    if (exists(DEVCONTAINER_FILE)) {
+      retireComposeLeftovers(root, result, { dryRun, readme: currentReadme(root, project(), features), writeMissing: false });
+    }
+    return result;
+  }
 
   const full = loadEnv(root, env);
-  const project = readJson(abs(PROJECT_FILE), PROJECT_FILE, false) || {};
-  const backend = project.ticketing?.backend || 'file';
+  const proj = project();
+  const backend = proj.ticketing?.backend || 'file';
   result.files = composeFilesFor(root, env).map((f) => path.relative(root, f).split(path.sep).join('/'));
   const plan = () => {
     const c = classify(readComposeConfig(root, env, { run }), { root, env: full });
     const t = translate(c, { root, features, backend });
     return { c, t, unknown: [...c.unknown, ...t.unknown], notes: [...c.notes, ...t.notes] };
   };
+  // The old README is never a doc to update by hand: it is replaced once the migration is finished.
+  const oldReadme = exists(README_FILE) ? fs.readFileSync(abs(README_FILE), 'utf8') : null;
+  const listDocs = () => composeDocs(root).filter((f) => !(f === README_FILE && (oldReadme === null || oldReadme.includes(COMPOSE_FILES.base))));
 
   if (exists(DEVCONTAINER_FILE)) {
     result.status = 'conflict';
@@ -1012,7 +1046,7 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
     } catch (err) {
       result.notes.push(err.message);
     }
-    result.docs = composeDocs(root);
+    result.docs = listDocs();
     return result;
   }
 
@@ -1024,6 +1058,19 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
   result.notes = notes;
   result.status = unknown.length ? 'partial' : 'migrated';
 
+  // Overlays the old init wrote but this machine did not stack: what they added is not in the
+  // migrated setup, though a teammate may have used it.
+  const inactive = (...rels) => rels.find((rel) => exists(rel) && !result.files.includes(rel));
+  const dindFile = inactive(COMPOSE_FILES.dind, COMPOSE_FILES.dindCerts);
+  if (dindFile && !c.dind) {
+    const feature = `${features.registry}/docker-in-docker:${features.features['docker-in-docker']}`;
+    notes.push(`${dindFile} was not active for you (AGENT_DIND is not 1), so the Dev Container has no docker-in-docker Feature; if your team used it, add "${feature}": {} to "features" in ${DEVCONTAINER_FILE}`);
+  }
+  const certsFile = inactive(COMPOSE_FILES.certs, COMPOSE_FILES.dindCerts);
+  if (certsFile && !c.certs) {
+    notes.push(`${certsFile} was not active for you (AGENT_CA_DIR unset), so the Dev Container trusts no extra certificates; if your team needs them, set AGENT_CA_DIR and see ${README_FILE} section 4`);
+  }
+
   // What a planned file would overwrite stops everything: those files are the user's.
   result.taken = t.files.map((f) => f.path).filter(exists);
   if (result.taken.length) {
@@ -1031,19 +1078,20 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
     return result;
   }
 
-  const write = (rel, content, mode) => {
+  const write = (rel, content) => {
     result.written.push(rel);
     if (dryRun) return;
     fs.mkdirSync(path.dirname(abs(rel)), { recursive: true });
-    fs.writeFileSync(abs(rel), content, mode ? { mode } : undefined);
+    fs.writeFileSync(abs(rel), content);
   };
-  for (const f of t.files) write(f.path, f.content, f.mode);
+  for (const f of t.files) write(f.path, f.content);
 
   // Certificates: the Dockerfile copies .devcontainer/certs/, so the folder exists with a .gitkeep
   // and stays out of git; AGENT_CA_DIR is copied into it as the launcher will on every start.
   if (c.certs) {
     const certsDir = abs(CERTS_DIR);
     if (isUsableCaDir(full.AGENT_CA_DIR)) {
+      result.certsFrom = full.AGENT_CA_DIR;
       if (!dryRun) result.certs = syncCerts(full.AGENT_CA_DIR, certsDir);
     } else if (full.AGENT_CA_DIR) {
       result.notes.push(`AGENT_CA_DIR=${full.AGENT_CA_DIR} is not an existing absolute directory; no certificates were copied to ${CERTS_DIR}/`);
@@ -1052,51 +1100,21 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
     const gitignore = abs('.gitignore');
     const lines = [`${CERTS_DIR}/*`, `!${CERTS_DIR}/.gitkeep`];
     const current = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, 'utf8').split(/\r?\n/).map((l) => l.trim()) : [];
-    const missing = lines.filter((l) => !current.includes(l));
-    result.ignored = missing;
-    if (!dryRun) for (const l of missing) ensureLine(gitignore, l);
+    result.ignored = lines.filter((l) => !current.includes(l));
+    if (!dryRun) for (const l of result.ignored) ensureLine(gitignore, l);
   }
 
-  // .adw/.env: the keys only the compose setup read are commented out, never deleted.
-  if (exists(ENV_FILE)) {
-    const { text, keys } = commentObsoleteEnv(fs.readFileSync(abs(ENV_FILE), 'utf8'));
-    result.envKeys = keys;
-    if (keys.length && !dryRun) fs.writeFileSync(abs(ENV_FILE), text);
-  }
-
-  // .adw/README.md: replaced while it is the old template (it names .adw/compose.yml), else left to the user.
-  const readme = renderDevcontainerFiles({
-    name: c.name, stack: c.stack, backend, dind: c.dind, certs: c.certs,
-    giteaLogin: project.ticketing?.gitea?.login || '', projectDir: root, features,
-  }).find((f) => f.path === README_FILE).content;
-  const oldReadme = exists(README_FILE) ? fs.readFileSync(abs(README_FILE), 'utf8') : null;
-  const ownReadme = oldReadme === null || oldReadme.includes(COMPOSE_FILES.base);
-  if (oldReadme !== null && ownReadme) {
-    result.replaced.push(README_FILE);
-    if (!dryRun) fs.writeFileSync(abs(README_FILE), readme);
-  } else if (ownReadme) {
-    write(README_FILE, readme);
-  } else if (oldReadme !== readme) {
-    result.notes.push(`${README_FILE} is yours (it no longer is the old template), so it stays; check that it describes the Dev Container`);
-  }
-
-  // The old project-owned launchers go with the compose files; the generator writes adw.sh/adw.ps1.
-  const launchers = [LAUNCHERS.sh, LAUNCHERS.ps1].filter(exists);
-  const oldLaunchers = launchers.filter((rel) => isOldLauncher(fs.readFileSync(abs(rel), 'utf8')));
   if (result.status === 'migrated') {
-    for (const rel of launchers.filter((l) => !oldLaunchers.includes(l))) {
-      if (!fs.readFileSync(abs(rel), 'utf8').includes(BANNER_PREFIX)) {
-        result.notes.push(`${rel} is not the launcher adw init wrote; the generated launcher replaces it, so compare with your version in git before you commit`);
-      }
+    const readme = currentReadme(root, proj, features);
+    retireComposeLeftovers(root, result, { dryRun, readme, writeMissing: true });
+    if (oldReadme !== null && !oldReadme.includes(COMPOSE_FILES.base) && oldReadme !== readme) {
+      result.notes.push(`${README_FILE} is yours (it no longer is the old template), so it stays; check that it describes the Dev Container`);
     }
-    const old = [...Object.values(COMPOSE_FILES).filter(exists), ...oldLaunchers];
-    for (const rel of old) {
-      if (!dryRun) fs.rmSync(abs(rel), { force: true });
-      result.deleted.push(rel);
-    }
+    const launchers = [LAUNCHERS.sh, LAUNCHERS.ps1].filter((rel) => exists(rel) && isOldLauncher(fs.readFileSync(abs(rel), 'utf8')));
+    result.deleted = [...Object.values(COMPOSE_FILES).filter(exists), ...launchers];
   }
 
-  // Read after the README is replaced: the old one names the compose setup too (a dry run leaves it out).
-  result.docs = composeDocs(root).filter((f) => !(ownReadme && f === README_FILE));
+  // Read after the README is replaced: the old one names the compose setup too.
+  result.docs = listDocs();
   return result;
 }

@@ -54,10 +54,11 @@ export async function stepProjectConfig({ root, d, prompter }) {
   if (yes(answer)) await d.cmdInit(root, { prompter });
 }
 
-export async function stepContainerFiles({ root, prompter }) {
-  // An old compose setup is moved by `upgrade`, never set up anew next to it.
-  if (existsSync(path.join(root, COMPOSE_FILES.base))) assertCurrentLayout(root);
-  if (!prompter || existsSync(path.join(root, DEVCONTAINER_FILE))) return;
+export async function stepContainerFiles({ root, d, prompter }) {
+  if (!prompter) return;
+  // An old compose setup is moved by `upgrade`, never set up anew next to it (runE2e passes its layout check).
+  if (existsSync(path.join(root, COMPOSE_FILES.base))) (d?.assertCurrentLayout ?? assertCurrentLayout)(root);
+  if (existsSync(path.join(root, DEVCONTAINER_FILE))) return;
   const answer = await prompter.ask('No dev container (.devcontainer/devcontainer.json). Set it up now? (Y/n)', 'setup.container', prompter.scripted ? 'n' : 'y');
   if (!yes(answer)) return;
   const container = await askContainer(prompter, root);

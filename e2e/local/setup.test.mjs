@@ -616,10 +616,6 @@ test('stepLogins: without a prompter nothing is asked and no docker call is made
 
 test('runSetup: returns fallbackHome, config and creds', async () => {
   const f = loginsFixture('codex');
-  // A migrated project: stepContainerFiles refuses an old compose setup.
-  rmSync(path.join(f.root, COMPOSE_FILES.base));
-  mkdirSync(path.join(f.root, '.devcontainer'), { recursive: true });
-  writeFileSync(path.join(f.root, DEVCONTAINER_FILE), '{}\n');
   const r = await runSetup({ root: f.root, opts: { ticket: 1 }, d: { ...f.d, cmdInit: async () => 0, importTicket: () => ({ title: 't', body: 'b' }) }, prompter: null });
   assert.ok('fallbackHome' in r && r.config && r.creds);
   f.clean();
