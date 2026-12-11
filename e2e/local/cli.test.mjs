@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
+import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { fileURLToPath } from 'node:url';
 import * as metrics from '../lib/metrics.mjs';
 import { makeClaudeTrial } from '../lib/fixtures/make.mjs';
@@ -22,11 +22,12 @@ const E2E_SECTION = '# Agents\n\n## End-to-end testing\n\nStart with `npm start`
 const DEPS = { ...metrics, ccusageUsage: () => ({ ccusageTotal: null, deviation: null, warning: null, cost: 0.5, models: null }) };
 const TICKET_FILE = '---\nstatus: review\n---\n\nbody\n\n---\n## Approved Spec\n\nthe spec\n\n---\n## Implementation Summary\n\nTested end to end.\n\n---\n## Cost Summary\n\n$1\n';
 
-// A consumer project root with compose file and .adw/project.json; `e2e` is its e2e block.
+// A consumer project root with devcontainer.json and .adw/project.json; `e2e` is its e2e block.
 function project(e2e = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-cli-'));
   mkdirSync(path.join(root, '.adw'), { recursive: true });
-  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+  writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}\n');
   writeFileSync(path.join(root, PROJECT_FILE), JSON.stringify({ ticketing: { backend: 'file' }, e2e }));
   writeFileSync(path.join(root, 'issue.md'), '# Fälligkeitsdatum\n\nTodos bekommen ein Datum, das nicht leer ist und mit der Liste erscheint.\n');
   mkdirSync(path.join(root, 'home'));
@@ -119,15 +120,15 @@ test('main: a usage error exits 2 with the usage line first; --help exits 0', as
   assert.equal(await main(['--help'], { log: (s) => out.push(s) }), 0);
 });
 
-test('non-TTY run without compose file asks nothing and fails as today', async () => {
+test('non-TTY run without devcontainer.json asks nothing and fails as today', async () => {
   const root = project();
-  rmSync(path.join(root, COMPOSE_FILES.base));
+  rmSync(path.join(root, DEVCONTAINER_FILE));
   const s = stubs(root);
   let asked = 0;
   s.deps.cmdInit = async () => { asked++; return 0; };
   const code = await runE2e(opts(root), s.deps);
   assert.equal(code, 1);
-  assert.ok(s.out.some((l) => /^✗ preflight: .*\.adw[\\/]compose\.yml not found/.test(l)), s.out.join('\n'));
+  assert.ok(s.out.some((l) => /^✗ preflight: .*\.devcontainer[\\/]devcontainer\.json not found/.test(l)), s.out.join('\n'));
   assert.equal(asked, 0);
   rmSync(root, { recursive: true });
 });
@@ -140,6 +141,20 @@ test('adw e2e refuses the old layout before any setup step', async () => {
   s.deps.runSetup = async () => { setups++; return { envAdditions: {} }; };
   assert.equal(await runE2e(opts(root), s.deps), 1);
   assert.ok(s.out.some((l) => l.startsWith('✗ Old adw layout found: ') && l.includes('compose.ai-dev.yml') && l.includes('upgrade')), s.out.join('\n'));
+  assert.equal(setups, 0);
+  assert.equal(s.exec.length, 0);
+  rmSync(root, { recursive: true });
+});
+
+test('adw e2e refuses an old compose setup before any setup step', async () => {
+  const root = project();
+  rmSync(path.join(root, DEVCONTAINER_FILE));
+  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  const s = stubs(root);
+  let setups = 0;
+  s.deps.runSetup = async () => { setups++; return { envAdditions: {} }; };
+  assert.equal(await runE2e(opts(root), s.deps), 1);
+  assert.ok(s.out.includes("✗ Old compose setup found (.adw/compose.yml). Run adw's `upgrade` command to move it to a Dev Container."), s.out.join('\n'));
   assert.equal(setups, 0);
   assert.equal(s.exec.length, 0);
   rmSync(root, { recursive: true });
@@ -261,16 +276,16 @@ test('preflight: a judge harness without login fails before any compose call, na
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('preflight: an unset e2e.env name, a missing compose file and an unresolvable base commit fail before any compose call', async () => {
+test('preflight: an unset e2e.env name, a missing devcontainer.json and an unresolvable base commit fail before any compose call', async () => {
   const root = project({ env: ['AZURE_API_KEY'] });
   try {
-    rmSync(path.join(root, COMPOSE_FILES.base));
+    rmSync(path.join(root, DEVCONTAINER_FILE));
     const s = stubs(root);
     s.deps.exec = (cmd, args) => { s.exec.push({ argv: [cmd, ...args] }); return cmd === 'git' ? { status: 128, stdout: '', stderr: 'bad' } : { status: 0, stdout: '' }; };
     assert.equal(await runE2e(opts(root), s.deps), 1);
     const text = s.out.join('\n');
     assert.match(text, /e2e\.env: AZURE_API_KEY is not set/);
-    assert.match(text, /\.adw[\\/]compose\.yml not found/);
+    assert.match(text, /\.devcontainer[\\/]devcontainer\.json not found/);
     assert.match(text, /base commit HEAD does not resolve/);
     assert.deepEqual(s.calls, []);
     assert.equal(s.exec.some((c) => c.argv.includes('compose')), false);

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE } from './lib/constants.mjs';
-import { runCli, runCliViaSymlink, canSymlink, tmpProject, makeTmpRoot, MINIMAL_PROJECT } from './test-helpers.mjs';
+import { runCli, runCliViaSymlink, canSymlink, tmpProject, makeTmpRoot, MINIMAL_PROJECT, COMPOSE_TEMPLATE_CONFIG } from './test-helpers.mjs';
 
 // A representative sample of the files each backend/platform emits.
 const SPOT_CHECK = [
@@ -573,6 +573,288 @@ test('upgrade bumps the pins textually; --dry-run only reports', () => {
     assert.ok(after.includes('// mine') && after.includes('{}, },\n}\n'), 'comments and trailing commas survive');
     assert.ok(!after.includes(OLD_BASE) && !after.includes('toolstack:0.0.1'));
     assert.doesNotMatch(runWithNpxLog(root, ['upgrade', '--root', root]).stdout, /Bumped/);
+  } finally {
+    cleanup();
+  }
+});
+
+// ---- the old compose setup → Dev Container (`upgrade`; FAKE_DOCKER prints the compose config) ----
+
+const OLD_SH = [
+  '#!/bin/sh',
+  "# Project-owned; written once by adw init. Runs a command in this project's agent",
+  '# container: ./adw.sh [command [args...]] (no command opens bash). See .adw/README.md.',
+  'set -eu',
+  'docker compose --project-directory . -f .adw/compose.yml run --rm ai-dev-workflow "$@"',
+  '',
+].join('\n');
+const OLD_PS1 = [
+  "# Project-owned; written once by adw init. Runs a command in this project's agent",
+  '# container: .\\adw.ps1 [command [args...]] (no command opens bash). See .adw/README.md.',
+  "$ErrorActionPreference = 'Stop'",
+  '',
+].join('\r\n');
+const OLD_README = '# Agent container\n\nThe container is defined in `.adw/compose.yml`.\n';
+const OLD_ENV = 'AGENT_DIND=1\nAGENT_IMAGE=marxx/ai-dev-workflow:node\nCONTEXT7_API_KEY=k\n';
+
+/** An adw ≤ PR-2 project: .adw/compose.yml (+ dind overlay), the old launchers, README and .adw/.env. */
+function seedCompose(root, { sh = OLD_SH, ps1 = OLD_PS1 } = {}) {
+  const put = (rel, text, mode) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text, mode ? { mode } : undefined);
+  };
+  put('.adw/compose.yml', 'name: fixture-ai\nservices:\n  ai-dev-workflow: {}\n');
+  put('.adw/compose.dind.yml', 'services:\n  docker: {}\n');
+  put('.adw/README.md', OLD_README);
+  put('.adw/.env', OLD_ENV);
+  put('README.md', '# Shop\n\nStart the agent: `docker compose -f .adw/compose.yml run --rm ai-dev-workflow`.\n');
+  if (sh !== null) put('adw.sh', sh, 0o755);
+  if (ps1 !== null) put('adw.ps1', ps1);
+}
+
+/** Every file and directory under `root` with its mode and content; nothing is left out. */
+function snapshotTree(root, dir = root, out = {}) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    const rel = path.relative(root, p);
+    const mode = fs.statSync(p).mode.toString(8);
+    if (e.isDirectory()) { out[rel] = `dir ${mode}`; snapshotTree(root, p, out); }
+    else out[rel] = `${mode} ${fs.readFileSync(p, 'utf8')}`;
+  }
+  return out;
+}
+
+/** `upgrade` with the fake docker logging next to `root`; returns the result plus each docker argv. */
+function runUpgrade(root, args = [], env = {}) {
+  const log = path.join(root, '..', `${path.basename(root)}-docker.log`);
+  fs.rmSync(log, { force: true });
+  const result = runCli(['upgrade', ...args, '--root', root], { env: { FAKE_DOCKER_LOG: log, ...env } });
+  const docker = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  fs.rmSync(log, { force: true });
+  return { ...result, docker };
+}
+
+const readRel = (root, rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+const existsRel = (root, rel) => fs.existsSync(path.join(root, rel));
+
+/** The template fixture plus `privileged: true` on the dev service, which has no Dev Container mapping. */
+function unknownConfig(root) {
+  const config = JSON.parse(fs.readFileSync(COMPOSE_TEMPLATE_CONFIG, 'utf8'));
+  config.services['ai-dev-workflow'].privileged = true;
+  const file = path.join(root, '..', `${path.basename(root)}-config.json`);
+  fs.writeFileSync(file, JSON.stringify(config));
+  return file;
+}
+
+test('upgrade migrates an image-shape compose project and deletes the old files', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root);
+    const { status, stdout, stderr, docker } = runUpgrade(root);
+    assert.equal(status, 0, stderr);
+    assert.deepEqual(docker, [['compose', '--project-directory', root, '-f', path.join(root, '.adw', 'compose.yml'),
+      '-f', path.join(root, '.adw', 'compose.dind.yml'), 'config', '--no-interpolate', '--format', 'json']]);
+    const dc = readRel(root, '.devcontainer/devcontainer.json');
+    assert.match(dc, /Written by `adw upgrade` from the old compose setup/);
+    assert.match(dc, /\/docker-in-docker:/);
+    assert.match(dc, /fixture-ai_agent-home,target=\/var\/lib\/adw\/legacy-home/);
+    assert.ok(existsRel(root, '.devcontainer/Dockerfile') && existsRel(root, '.devcontainer/certs/.gitkeep'), 'the certificates overlay was active');
+    for (const rel of ['.adw/compose.yml', '.adw/compose.dind.yml']) assert.ok(!existsRel(root, rel), `${rel} is deleted`);
+    for (const rel of ['adw.sh', 'adw.ps1', '.adw/launch.mjs']) assert.match(readRel(root, rel), /DO NOT EDIT — generated from/, rel);
+    assert.match(readRel(root, '.adw/README.md'), /Reopen in Container/);
+    const env = readRel(root, '.adw/.env').split('\n');
+    assert.match(env[0], /^# AGENT_DIND=1 {2}# obsolete/);
+    assert.match(env[1], /^# AGENT_IMAGE=marxx\/ai-dev-workflow:node {2}# obsolete/);
+    assert.equal(env[2], 'CONTEXT7_API_KEY=k');
+    assert.match(readRel(root, '.gitignore'), /^\.devcontainer\/certs\/\*$/m);
+    assert.match(stdout, /Wrote \.devcontainer\/devcontainer\.json/);
+    assert.match(stdout, /Replaced \.adw\/README\.md/);
+    assert.match(stdout, /Commented out AGENT_DIND, AGENT_IMAGE in \.adw\/\.env/);
+    assert.match(stdout, /Deleted \.adw\/compose\.yml/);
+    assert.match(stdout, /Deleted adw\.sh \(the launchers are generated now\)/);
+    assert.match(stdout, /AGENT_IMAGE is set/);
+    assert.match(stdout, /update them by hand:\n {2}- README\.md\n/);
+    assert.ok(existsRel(root, '.claude/skills/agent-dev/SKILL.md'), 'generated');
+    assert.equal(readRel(root, 'README.md').includes('.adw/compose.yml'), true, 'docs are listed, never edited');
+    const check = runCli(['check', '--root', root]);
+    assert.equal(check.status, 0, check.stderr);
+    assert.doesNotMatch(check.stderr, /pins older/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade --dry-run writes nothing and prints the classification', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root);
+    const before = snapshotTree(root);
+    const { status, stdout, stderr, docker } = runUpgrade(root, ['--dry-run']);
+    assert.equal(status, 0, stderr);
+    assert.equal(docker.length, 1);
+    assert.deepEqual(snapshotTree(root), before);
+    assert.match(stdout, /Old compose setup \(\.adw\/compose\.yml, \.adw\/compose\.dind\.yml\): image shape, stack generic, docker-in-docker, certificates/);
+    assert.match(stdout, /^ {2}standard:\n {4}- services\.docker: the Docker-in-Docker sidecar becomes the docker-in-docker Feature$/m);
+    assert.match(stdout, /^ {2}carried: none$/m);
+    assert.match(stdout, /^ {2}unknown: none$/m);
+    assert.match(stdout, /Would write \.devcontainer\/devcontainer\.json/);
+    assert.match(stdout, /Would replace \.adw\/README\.md/);
+    assert.match(stdout, /Would comment out AGENT_DIND, AGENT_IMAGE in \.adw\/\.env/);
+    assert.match(stdout, /Would delete \.adw\/compose\.yml/);
+    assert.match(stdout, /Would delete adw\.sh/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade with an unknown element writes the new files, keeps the old ones and exits 1 with a task list', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root);
+    const config = unknownConfig(root);
+    const { status, stdout, stderr } = runUpgrade(root, [], { FAKE_DOCKER_CONFIG: config });
+    assert.equal(status, 1);
+    assert.ok(existsRel(root, '.devcontainer/devcontainer.json'), 'the new files are written');
+    assert.match(stdout, /Wrote \.devcontainer\/devcontainer\.json/);
+    for (const rel of ['.adw/compose.yml', '.adw/compose.dind.yml']) assert.ok(existsRel(root, rel), `${rel} stays`);
+    assert.equal(readRel(root, 'adw.sh'), OLD_SH);
+    assert.equal(readRel(root, 'adw.ps1'), OLD_PS1);
+    assert.match(stderr, /could not be migrated completely/);
+    assert.match(stderr, /^ {2}1\. services\.ai-dev-workflow\.privileged: not part of the adw template/m);
+    assert.match(stderr, /update them by hand:\n {2}- README\.md\n/);
+    assert.match(stderr, /then delete \.adw\/compose\*\.yml and run upgrade again/);
+    assert.ok(!existsRel(root, '.claude'), 'nothing is rendered');
+
+    // The next upgrade finds both setups: a conflict that changes nothing and repeats the task list.
+    const before = snapshotTree(root);
+    const again = runUpgrade(root, [], { FAKE_DOCKER_CONFIG: config });
+    assert.equal(again.status, 1);
+    assert.match(again.stderr, /\.devcontainer\/devcontainer\.json already exists next to the old compose setup: finish the remaining items, then delete \.adw\/compose\*\.yml and run upgrade again/);
+    assert.match(again.stderr, /^ {2}1\. services\.ai-dev-workflow\.privileged/m);
+    assert.deepEqual(snapshotTree(root), before);
+
+    // Once the user deletes the old files, upgrade finishes: the launchers are generated.
+    for (const rel of ['.adw/compose.yml', '.adw/compose.dind.yml']) fs.rmSync(path.join(root, rel));
+    const done = runUpgrade(root);
+    assert.equal(done.status, 0, done.stderr);
+    assert.deepEqual(done.docker, []);
+    assert.match(readRel(root, 'adw.sh'), /DO NOT EDIT/);
+    fs.rmSync(config);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade twice: the second run changes nothing', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root);
+    const first = runUpgrade(root);
+    assert.equal(first.status, 0, first.stderr);
+    const before = snapshotTree(root);
+    const second = runUpgrade(root);
+    assert.equal(second.status, 0, second.stderr);
+    assert.deepEqual(second.docker, [], 'the compose setup is gone, so docker is not asked again');
+    assert.deepEqual(snapshotTree(root), before);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade reports a docker compose failure and changes nothing', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root);
+    const before = snapshotTree(root);
+    const { status, stderr } = runUpgrade(root, [], { FAKE_DOCKER_FAIL: '1' });
+    assert.equal(status, 1);
+    assert.match(stderr, /upgrade failed: docker compose could not read the old setup: .*neither an image nor a build context/s);
+    assert.deepEqual(snapshotTree(root), before);
+  } finally {
+    cleanup();
+  }
+});
+
+test('generate refuses a project that still has .adw/compose.yml', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root);
+    for (const command of ['generate', 'check']) {
+      const { status, stderr } = runCli([command, '--root', root]);
+      assert.equal(status, 1);
+      assert.match(stderr, /Old compose setup found \(\.adw\/compose\.yml\)\. Run adw's `upgrade` command to move it to a Dev Container\./);
+    }
+    fs.writeFileSync(path.join(root, 'answers.json'), JSON.stringify({ name: 'X', backend: 'file' }));
+    const init = runCli(['init', '--answers', path.join(root, 'answers.json'), '--root', root]);
+    assert.equal(init.status, 1);
+    assert.match(init.stderr, /init failed: Old compose setup found/);
+    assert.ok(!existsRel(root, '.claude'), 'nothing is written');
+  } finally {
+    cleanup();
+  }
+});
+
+test('the old root layout chain: ai-dev.sh + compose.ai-dev.yml → .adw → Dev Container in one upgrade', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    seedOldLayout(root);
+    fs.writeFileSync(path.join(root, 'compose.ai-dev.yml'), 'name: fixture-ai\n');
+    fs.writeFileSync(path.join(root, 'compose.ai-dev.dind.yml'), 'services: {}\n');
+    fs.writeFileSync(path.join(root, '.env.ai-dev'), 'AGENT_DIND=1\n');
+    const { status, stdout, stderr, docker } = runUpgrade(root);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /Moved compose\.ai-dev\.yml → \.adw\/compose\.yml/);
+    assert.match(stdout, /Deleted ai-dev\.sh/);
+    assert.equal(docker.length, 1);
+    assert.deepEqual(docker[0].filter((a) => a.endsWith('.yml')), [path.join(root, '.adw', 'compose.yml'), path.join(root, '.adw', 'compose.dind.yml')]);
+    for (const rel of ['ai-dev.sh', 'compose.ai-dev.yml', '.adw/compose.yml', '.adw/compose.dind.yml', 'AI-DEV.md']) assert.ok(!existsRel(root, rel), rel);
+    assert.ok(existsRel(root, '.devcontainer/devcontainer.json'));
+    assert.match(readRel(root, 'adw.sh'), /DO NOT EDIT/);
+    assert.doesNotMatch(stdout, /README\.md is yours/, 'the README migrateLayout rendered is already current');
+    assert.equal(runCli(['check', '--root', root]).status, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('the generated adw.sh replaces the old project-owned one after a migration', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root, { ps1: null });
+    const { status, stdout, stderr } = runUpgrade(root);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /Deleted adw\.sh \(the launchers are generated now\)/);
+    const sh = readRel(root, 'adw.sh');
+    assert.match(sh, /^#!\/bin\/sh\n# DO NOT EDIT — generated from /);
+    assert.match(sh, /\.adw\/launch\.mjs/);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(root, 'adw.sh')).mode & 0o777, 0o755);
+  } finally {
+    cleanup();
+  }
+});
+
+test('the old project-owned adw.ps1 (marker in line 1) is deleted too', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root, { sh: null });
+    const { status, stdout, stderr } = runUpgrade(root);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /Deleted adw\.ps1 \(the launchers are generated now\)/);
+    assert.doesNotMatch(stdout, /Deleted adw\.sh/);
+    assert.match(readRel(root, 'adw.ps1'), /^# DO NOT EDIT — generated from /);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a launcher that is not the adw init one is named before the generated one replaces it', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root, { sh: '#!/bin/sh\n# my own launcher\nexec docker compose run ai-dev-workflow "$@"\n', ps1: null });
+    const { status, stdout, stderr } = runUpgrade(root);
+    assert.equal(status, 0, stderr);
+    assert.doesNotMatch(stdout, /Deleted adw\.sh/);
+    assert.match(stdout, /adw\.sh is not the launcher adw init wrote; the generated launcher replaces it, so compare/);
   } finally {
     cleanup();
   }

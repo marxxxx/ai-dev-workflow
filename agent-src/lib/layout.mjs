@@ -1,7 +1,8 @@
 // Migration of the old root layout (ai-project.json, compose.ai-dev*.yml, ai-dev.sh, …) into .adw/.
 // Moves are plain filesystem renames: content is never changed and a move never overwrites — when
 // the target exists, both stay and the pair is reported as a conflict. The old launchers are deleted
-// (the generator writes adw.sh/adw.ps1) and AI-DEV.md is rendered fresh as .adw/README.md.
+// (the generator writes adw.sh/adw.ps1) and AI-DEV.md is rendered fresh as .adw/README.md. The moved
+// compose files are then migrated to a Dev Container by `migrateCompose` (devcontainer-migrate.mjs).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,10 +41,14 @@ export function legacyLayoutPaths(projectRoot) {
   return [...LEGACY_MOVES, ...LEGACY_DELETES.map((from) => [from]), ...LEGACY_REWRITES].map(([from]) => from).filter((from) => from !== OLD_ENV && present(projectRoot, from));
 }
 
+/** Throws for a project that `upgrade` has not moved yet: the old root layout, or the old compose setup. */
 export function assertCurrentLayout(projectRoot) {
   const found = legacyLayoutPaths(projectRoot);
   if (found.length) {
     throw new Error(`Old adw layout found: ${found.join(', ')}. Run adw's \`upgrade\` command to move them into .adw/.`);
+  }
+  if (present(projectRoot, COMPOSE_FILES.base)) {
+    throw new Error(`Old compose setup found (${COMPOSE_FILES.base}). Run adw's \`upgrade\` command to move it to a Dev Container.`);
   }
 }
 

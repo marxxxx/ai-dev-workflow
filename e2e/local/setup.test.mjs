@@ -62,6 +62,19 @@ test('stepContainerFiles: no question when devcontainer.json exists; no write wi
   rmSync(root, { recursive: true });
 });
 
+test('stepContainerFiles: an old compose setup fails with the upgrade message', async () => {
+  const root = tmp();
+  putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
+  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  const asked = [];
+  const prompter = { ...createScriptedPrompter({}), ask: async (q) => { asked.push(q); return 'y'; } };
+  await assert.rejects(stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} }),
+    { message: "Old compose setup found (.adw/compose.yml). Run adw's `upgrade` command to move it to a Dev Container." });
+  assert.deepEqual(asked, []);
+  assert.equal(existsSync(path.join(root, DEVCONTAINER_FILE)), false);
+  rmSync(root, { recursive: true });
+});
+
 test('makePrompter: null without interactivity, scripted for --answers, close is a no-op', () => {
   const tty = { stdin: true, stdout: true };
   const no = { stdin: false, stdout: false };
@@ -603,6 +616,10 @@ test('stepLogins: without a prompter nothing is asked and no docker call is made
 
 test('runSetup: returns fallbackHome, config and creds', async () => {
   const f = loginsFixture('codex');
+  // A migrated project: stepContainerFiles refuses an old compose setup.
+  rmSync(path.join(f.root, COMPOSE_FILES.base));
+  mkdirSync(path.join(f.root, '.devcontainer'), { recursive: true });
+  writeFileSync(path.join(f.root, DEVCONTAINER_FILE), '{}\n');
   const r = await runSetup({ root: f.root, opts: { ticket: 1 }, d: { ...f.d, cmdInit: async () => 0, importTicket: () => ({ title: 't', body: 'b' }) }, prompter: null });
   assert.ok('fallbackHome' in r && r.config && r.creds);
   f.clean();

@@ -198,3 +198,15 @@ test('legacyLayoutPaths ignores .env.ai-dev; assertCurrentLayout names the rest'
     assert.throws(() => assertCurrentLayout(b.root), /Old adw layout found: ai-project\.json, ai-dev\.sh\. Run adw's `upgrade` command/);
   } finally { a.cleanup(); b.cleanup(); }
 });
+
+test('assertCurrentLayout refuses an old compose setup and names upgrade', () => {
+  const a = fixture({ '.adw/compose.yml': 'name: x-ai\n' });
+  const b = fixture({ '.adw/compose.dind.yml': 'services: {}\n', '.devcontainer/devcontainer.json': '{}\n' });
+  try {
+    assert.throws(() => assertCurrentLayout(a.root), {
+      message: "Old compose setup found (.adw/compose.yml). Run adw's `upgrade` command to move it to a Dev Container.",
+    });
+    assert.deepEqual(legacyLayoutPaths(a.root), [], 'the compose setup is no old root layout');
+    assertCurrentLayout(b.root); // only .adw/compose.yml marks the old setup
+  } finally { a.cleanup(); b.cleanup(); }
+});

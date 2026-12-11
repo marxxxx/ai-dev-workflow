@@ -784,3 +784,104 @@ test('composeDocs lists docs naming the compose setup', () => withRoot({
   execFileSync('git', ['add', 'README.md', 'docs/old.md'], { cwd: root });
   assert.deepEqual(composeDocs(root), ['README.md', 'docs/old.md']); // tracked files only
 }));
+
+// ---- the runner -------------------------------------------------------------------------------
+
+import { composeFilesFor, readComposeConfig, migrateCompose } from './devcontainer-migrate.mjs';
+
+const OLD_LAUNCHER_SH = "#!/bin/sh\n# Project-owned; written once by adw init. Runs a command in this project's agent\nset -eu\n";
+
+test('composeFilesFor: the stack the old launcher used; the host environment wins over .adw/.env', () => withRoot({}, (root) => {
+  const f = (name) => path.join(root, '.adw', name);
+  assert.deepEqual(composeFilesFor(root, {}), [f('compose.yml')]);
+  assert.deepEqual(composeFilesFor(root, { AGENT_CA_DIR: '/c' }), [f('compose.yml'), f('compose.certs.yml')]);
+  assert.deepEqual(composeFilesFor(root, { AGENT_DIND: '1' }), [f('compose.yml'), f('compose.dind.yml')]);
+  assert.deepEqual(composeFilesFor(root, { AGENT_DIND: '1', AGENT_CA_DIR: '/c' }),
+    [f('compose.yml'), f('compose.certs.yml'), f('compose.dind.yml'), f('compose.dind-certs.yml')]);
+  fs.mkdirSync(path.join(root, '.adw'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.adw', '.env'), 'AGENT_DIND=1\r\nAGENT_CA_DIR="/c"\r\n');
+  assert.deepEqual(composeFilesFor(root, {}).length, 4);
+  assert.deepEqual(composeFilesFor(root, { AGENT_DIND: '0', AGENT_CA_DIR: '' }), [f('compose.yml')]);
+}));
+
+test('readComposeConfig runs docker compose config without interpolation and parses its JSON', () => withRoot({}, (root) => {
+  const calls = [];
+  const run = (cmd, args) => { calls.push([cmd, ...args]); return { status: 0, stdout: '{"name":"x-ai"}', stderr: '' }; };
+  assert.deepEqual(readComposeConfig(root, { AGENT_DIND: '1', ADW_DOCKER: '/bin/fake-docker' }, { run }), { name: 'x-ai' });
+  assert.deepEqual(calls, [['/bin/fake-docker', 'compose', '--project-directory', root, '-f', path.join(root, '.adw', 'compose.yml'),
+    '-f', path.join(root, '.adw', 'compose.dind.yml'), 'config', '--no-interpolate', '--format', 'json']]);
+  assert.equal(readComposeConfig(root, {}, { run: (cmd) => { calls.push(cmd); return { status: 0, stdout: '{}' }; } }) && calls.at(-1), 'docker');
+}));
+
+test('readComposeConfig names the stderr tail when docker compose fails', () => withRoot({}, (root) => {
+  const stderr = `${Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')}\nyaml: line 3: did not find expected key\n`;
+  assert.throws(() => readComposeConfig(root, {}, { run: () => ({ status: 15, stdout: '', stderr }) }),
+    (err) => /^docker compose could not read the old setup: .*yaml: line 3: did not find expected key$/s.test(err.message) && !err.message.includes('line 0\n'));
+  assert.throws(() => readComposeConfig(root, {}, { run: () => ({ status: null, error: new Error('spawn docker ENOENT') }) }),
+    { message: 'docker compose could not read the old setup: spawn docker ENOENT' });
+  assert.throws(() => readComposeConfig(root, {}, { run: () => ({ status: 0, stdout: 'not json' }) }),
+    /^Error: docker compose could not read the old setup: /);
+}));
+
+test('migrateCompose: none without .adw/compose.yml, and never runs docker then', () => withRoot({}, (root) => {
+  const run = () => { throw new Error('docker must not run'); };
+  assert.equal(migrateCompose(root, { run, env: {}, features }).status, 'none');
+}));
+
+test('migrateCompose: a dry run classifies, plans and writes nothing', () => withRoot({
+  '.adw/compose.yml': 'x', '.adw/.env': 'AGENT_DIND=1\n', 'adw.sh': OLD_LAUNCHER_SH,
+}, (root) => {
+  const run = () => ({ status: 0, stdout: fs.readFileSync(path.join(FIXTURES, 'compose-template.json'), 'utf8').replace(/"\/p(?=[/"])/g, JSON.stringify(root).slice(0, -1)) });
+  const r = migrateCompose(root, { dryRun: true, run, env: {}, features });
+  assert.equal(r.status, 'migrated');
+  assert.deepEqual(r.written, [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, '.devcontainer/certs/.gitkeep', '.adw/README.md']);
+  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep']);
+  assert.deepEqual(r.deleted, ['.adw/compose.yml', 'adw.sh']);
+  assert.deepEqual(r.envKeys, ['AGENT_DIND']);
+  assert.deepEqual(r.unknown, []);
+  assert.deepEqual(r.carried, []);
+  assert.ok(r.standard.length > 0);
+  assert.equal(fs.existsSync(path.join(root, '.devcontainer')), false);
+  assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), 'AGENT_DIND=1\n');
+}));
+
+test('migrateCompose copies the certificates of AGENT_CA_DIR', () => withRoot({ '.adw/compose.yml': 'x', 'ca/corp.crt': 'PEM' }, (root) => {
+  const run = () => ({ status: 0, stdout: fs.readFileSync(path.join(FIXTURES, 'compose-template.json'), 'utf8').replace(/"\/p(?=[/"])/g, JSON.stringify(root).slice(0, -1)) });
+  const r = migrateCompose(root, { run, env: { AGENT_CA_DIR: path.join(root, 'ca') }, features });
+  assert.equal(r.status, 'migrated');
+  assert.deepEqual(r.certs, { copied: ['corp.crt'], removed: [] });
+  assert.equal(fs.readFileSync(path.join(root, '.devcontainer/certs/corp.crt'), 'utf8'), 'PEM');
+}));
+
+test('migrateCompose: the carried classification names the project-specific parts', () => {
+  const run = () => ({ status: 0, stdout: fs.readFileSync(path.join(FIXTURES, 'compose-sidecars.json'), 'utf8').replace(/"\/p(?=[/"])/g, JSON.stringify(SIDECARS_ROOT).slice(0, -1)) });
+  // A dry run on the fixture project itself: nothing is written there.
+  const r = migrateCompose(SIDECARS_ROOT, { dryRun: true, run, env: {}, features });
+  assert.equal(r.status, 'migrated');
+  for (const part of ['service db', 'service db-test', 'build .adw/Dockerfile', 'shm_size 2gb']) {
+    assert.ok(r.carried.includes(part), `${part} in ${JSON.stringify(r.carried)}`);
+  }
+});
+
+test('migrateCompose: a file the migration would write that exists already stops it; nothing is written', () => withRoot({
+  '.adw/compose.yml': 'x', '.adw/.env': 'AGENT_DIND=1\n', '.devcontainer/Dockerfile': 'mine\n',
+}, (root) => {
+  const run = () => ({ status: 0, stdout: fs.readFileSync(path.join(FIXTURES, 'compose-template.json'), 'utf8').replace(/"\/p(?=[/"])/g, JSON.stringify(root).slice(0, -1)) });
+  const r = migrateCompose(root, { run, env: {}, features });
+  assert.deepEqual([r.status, r.taken, r.written], ['conflict', [DEVCONTAINER_DOCKERFILE], []]);
+  assert.equal(fs.existsSync(path.join(root, DEVCONTAINER_FILE)), false);
+  assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), 'AGENT_DIND=1\n');
+}));
+
+test('migrateCompose: conflict next to a devcontainer.json writes nothing and repeats the unknown items', () => withRoot({
+  '.adw/compose.yml': 'x', '.devcontainer/devcontainer.json': '{}\n',
+}, (root) => {
+  const config = template(root);
+  dev(config).privileged = true;
+  const r = migrateCompose(root, { run: () => ({ status: 0, stdout: JSON.stringify(config) }), env: {}, features });
+  assert.equal(r.status, 'conflict');
+  assert.match(r.unknown.join('\n'), /services\.ai-dev-workflow\.privileged/);
+  assert.equal(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), '{}\n');
+  const broken = migrateCompose(root, { run: () => ({ status: 1, stderr: 'boom' }), env: {}, features });
+  assert.deepEqual([broken.status, broken.unknown, broken.notes], ['conflict', [], ['docker compose could not read the old setup: boom']]);
+}));

@@ -14,7 +14,7 @@ import { redactSecrets } from '../lib/secrets.mjs';
 import { applyPostVerification, emptyOutcome } from '../lib/trial.mjs';
 import { createMountPoints, postVerify, verifierHash } from '../lib/postverify.mjs';
 import { cmdInit } from '../../agent-src/lib/onboard.mjs';
-import { COMPOSE_FILES } from '../../agent-src/lib/constants.mjs';
+import { COMPOSE_FILES, DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
 import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
 import { cleanupSetup, makePrompter, newSetupState, runSetup } from './setup.mjs';
 import { detectLanguage, textsFor } from './language.mjs';
@@ -89,7 +89,7 @@ function preflight({ root, config, baseCommit, d, env, fallbackHome = null }) {
   const problems = [];
   const docker = d.exec('docker', ['version', '--format', '{{.Server.Version}}']);
   if (docker.error || docker.status !== 0) problems.push('docker not found or not running');
-  if (!existsSync(path.join(root, COMPOSE_FILES.base))) problems.push(`${path.join(root, COMPOSE_FILES.base)} not found: run adw init and write the container files`);
+  if (!existsSync(path.join(root, DEVCONTAINER_FILE))) problems.push(`${path.join(root, DEVCONTAINER_FILE)} not found: run adw init and write the container files`);
   const creds = stageCredentials({ harnesses: ROLES.map((r) => config[r].harness), env, home: d.home, fallbackHome });
   // Optional, so no problem: providers may come from e2e.env alone.
   if (ROLES.some((r) => config[r].harness === 'opencode') && !creds.authFiles.some((f) => f.harness === 'opencode')) d.log(OPENCODE_LOGIN_HELP);
