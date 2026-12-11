@@ -1,0 +1,58 @@
+# Synthetic fixture: the init dind overlay, customised to publish the project's ports on the
+# docker service (the dev service shares its network namespace).
+services:
+  docker:
+    image: docker:29-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f
+    privileged: true
+    ports:
+      - "3000:3000"
+      - "5173:5173"
+      - "127.0.0.1:9229:9229"
+    # Unix socket only, owned by the runtime group; no TCP listener.
+    command: ["dockerd", "--host=unix:///run/dind/docker.sock", "--group=${HOST_GID:-1000}"]
+    environment:
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+      http_proxy: ${http_proxy:-}
+      https_proxy: ${https_proxy:-}
+      no_proxy: ${no_proxy:-}
+    volumes:
+      # Same project at the same path: relative and /workspace bind mounts of nested containers
+      # resolve to the project. Absolute paths elsewhere (/var/...) stay inside this container.
+      - type: bind
+        source: ${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}
+        target: /workspace
+        bind:
+          create_host_path: false
+      - type: volume
+        source: docker-data
+        target: /var/lib/docker
+      - type: volume
+        source: docker-socket
+        target: /run/dind
+    healthcheck:
+      test: ["CMD", "docker", "--host", "unix:///run/dind/docker.sock", "info"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  ai-dev-workflow:
+    network_mode: service:docker
+    depends_on:
+      docker:
+        condition: service_healthy
+    environment:
+      DOCKER_HOST: unix:///run/dind/docker.sock
+      # Ryuk mounts the socket by its path inside the daemon's container; mapped ports are local.
+      TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE: /run/dind/docker.sock
+      TESTCONTAINERS_HOST_OVERRIDE: localhost
+    volumes:
+      - type: volume
+        source: docker-socket
+        target: /run/dind
+
+volumes:
+  # Images, build cache and nested volumes; `down --volumes` deletes them.
+  docker-data:
+  docker-socket:

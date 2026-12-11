@@ -34,6 +34,7 @@
     "agent-src/lib/launchers.mjs",
     "agent-src/lib/layout.mjs",
     "agent-src/lib/skills.mjs",
+    "agent-src/lib/devcontainer-migrate.mjs",
     "agent-src/config/ai-workflow.json",
     "agent-src/config/features.json",
     "agent-src/config/ai-project.template.json",

@@ -1,0 +1,123 @@
+# Synthetic fixture (regenerate with ../../regenerate.mjs): a node project that builds its own
+# image, runs two database sidecars, masks thirteen node_modules directories and publishes its
+# ports through a customised dind overlay.
+name: fixture-ai
+services:
+  ai-dev-workflow:
+    build:
+      context: .
+      dockerfile: .adw/Dockerfile
+      args:
+        BASE_IMAGE: marxx/ai-dev-workflow:node-latest
+        PLAYWRIGHT_VERSION: "1.50.0"
+    working_dir: /workspace
+    init: true
+    stdin_open: true
+    tty: true
+    shm_size: 2gb
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETUID
+      - SETGID
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+      db-test:
+        condition: service_healthy
+    environment:
+      PROJECT_ROOT: ${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}
+      HOST_UID: ${HOST_UID:-1000}
+      HOST_GID: ${HOST_GID:-1000}
+      CONTEXT7_API_KEY: ${CONTEXT7_API_KEY:-}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+      http_proxy: ${http_proxy:-}
+      https_proxy: ${https_proxy:-}
+      no_proxy: ${no_proxy:-}
+      NODE_ENV: development
+      DATABASE_URL: postgres://app:app@db:5432/app
+      TEST_DATABASE_URL: postgres://app:app@db-test:5432/app_test
+      MAPS_API_KEY: ${MAPS_API_KEY:-}
+    volumes:
+      - type: bind
+        source: ${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}
+        target: /workspace
+        bind:
+          create_host_path: false
+      - type: volume
+        source: agent-home
+        target: /home/dev
+      - type: volume
+        source: pnpm-store
+        target: /home/dev/.local/share/pnpm/store
+      - deps-root:/workspace/node_modules
+      - deps-apps-web:/workspace/apps/web/node_modules
+      - deps-apps-admin:/workspace/apps/admin/node_modules
+      - deps-apps-api:/workspace/apps/api/node_modules
+      - deps-apps-worker:/workspace/apps/worker/node_modules
+      - deps-apps-docs:/workspace/apps/docs/node_modules
+      - deps-packages-ui:/workspace/packages/ui/node_modules
+      - deps-packages-config:/workspace/packages/config/node_modules
+      - deps-packages-db:/workspace/packages/db/node_modules
+      - deps-packages-auth:/workspace/packages/auth/node_modules
+      - deps-packages-utils:/workspace/packages/utils/node_modules
+      - deps-packages-types:/workspace/packages/types/node_modules
+      - deps-tools-e2e:/workspace/tools/e2e/node_modules
+    command: ["bash"]
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  db-test:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  agent-home:
+  pnpm-store:
+  db-data:
+  deps-root:
+  deps-apps-web:
+  deps-apps-admin:
+  deps-apps-api:
+  deps-apps-worker:
+  deps-apps-docs:
+  deps-packages-ui:
+  deps-packages-config:
+  deps-packages-db:
+  deps-packages-auth:
+  deps-packages-utils:
+  deps-packages-types:
+  deps-tools-e2e:

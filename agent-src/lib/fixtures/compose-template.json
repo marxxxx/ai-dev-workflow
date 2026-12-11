@@ -1,0 +1,160 @@
+{
+  "name": "fixture-ai",
+  "networks": {
+    "default": {
+      "name": "fixture-ai_default"
+    }
+  },
+  "services": {
+    "ai-dev-workflow": {
+      "cap_add": [
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "KILL",
+        "SETUID",
+        "SETGID"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": [
+        "bash"
+      ],
+      "depends_on": {
+        "docker": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "environment": [
+        "AZURE_TENANT_ID=${AZURE_TENANT_ID:-}",
+        "CONTEXT7_API_KEY=${CONTEXT7_API_KEY:-}",
+        "HOST_GID=${HOST_GID:-1000}",
+        "HOST_UID=${HOST_UID:-1000}",
+        "HTTPS_PROXY=${HTTPS_PROXY:-}",
+        "HTTP_PROXY=${HTTP_PROXY:-}",
+        "NO_PROXY=${NO_PROXY:-}",
+        "PROJECT_ROOT=${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}",
+        "http_proxy=${http_proxy:-}",
+        "https_proxy=${https_proxy:-}",
+        "no_proxy=${no_proxy:-}",
+        "DOCKER_HOST=unix:///run/dind/docker.sock",
+        "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/dind/docker.sock",
+        "TESTCONTAINERS_HOST_OVERRIDE=localhost"
+      ],
+      "image": "${AGENT_IMAGE:-marxx/ai-dev-workflow:latest}",
+      "init": true,
+      "network_mode": "service:docker",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "shm_size": "1gb",
+      "stdin_open": true,
+      "tty": true,
+      "volumes": [
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "source": "/p/${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}",
+          "target": "/workspace",
+          "type": "bind"
+        },
+        {
+          "source": "agent-home",
+          "target": "/home/dev",
+          "type": "volume"
+        },
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "read_only": true,
+          "source": "/p/${AGENT_CA_DIR:?Set AGENT_CA_DIR to an existing absolute directory holding the company root certificates}",
+          "target": "/etc/agent-certs",
+          "type": "bind"
+        },
+        {
+          "source": "docker-socket",
+          "target": "/run/dind",
+          "type": "volume"
+        }
+      ],
+      "working_dir": "/workspace"
+    },
+    "docker": {
+      "command": [
+        "dockerd",
+        "--host=unix:///run/dind/docker.sock",
+        "--group=${HOST_GID:-1000}"
+      ],
+      "environment": [
+        "HTTPS_PROXY=${HTTPS_PROXY:-}",
+        "HTTP_PROXY=${HTTP_PROXY:-}",
+        "NO_PROXY=${NO_PROXY:-}",
+        "http_proxy=${http_proxy:-}",
+        "https_proxy=${https_proxy:-}",
+        "no_proxy=${no_proxy:-}",
+        "SSL_CERT_DIR=/etc/ssl/certs:/etc/agent-certs"
+      ],
+      "healthcheck": {
+        "interval": "2s",
+        "retries": 60,
+        "test": [
+          "CMD",
+          "docker",
+          "--host",
+          "unix:///run/dind/docker.sock",
+          "info"
+        ],
+        "timeout": "5s"
+      },
+      "image": "docker:29-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f",
+      "networks": {
+        "default": null
+      },
+      "privileged": true,
+      "volumes": [
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "source": "/p/${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}",
+          "target": "/workspace",
+          "type": "bind"
+        },
+        {
+          "source": "docker-data",
+          "target": "/var/lib/docker",
+          "type": "volume"
+        },
+        {
+          "source": "docker-socket",
+          "target": "/run/dind",
+          "type": "volume"
+        },
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "read_only": true,
+          "source": "/p/${AGENT_CA_DIR:?Set AGENT_CA_DIR to an existing absolute directory holding the company root certificates}",
+          "target": "/etc/agent-certs",
+          "type": "bind"
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "agent-home": {
+      "name": "fixture-ai_agent-home"
+    },
+    "docker-data": {
+      "name": "fixture-ai_docker-data"
+    },
+    "docker-socket": {
+      "name": "fixture-ai_docker-socket"
+    }
+  }
+}
