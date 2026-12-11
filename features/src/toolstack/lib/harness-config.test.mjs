@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  HarnessConfigError, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig, writeCodexConfig,
+  HarnessConfigError, claudeConfigFile, codexConfigFile, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig,
+  writeCodexConfig,
 } from './harness-config.mjs';
 
 function tempHome(t) {
@@ -45,6 +46,40 @@ test('readCodexConfig: invalid TOML names ~/.codex/config.toml', t => {
   mkdirSync(path.join(home, '.codex'));
   writeFileSync(path.join(home, '.codex', 'config.toml'), '[broken');
   assert.throws(() => readCodexConfig(home), error => error instanceof HarnessConfigError && /~\/\.codex\/config\.toml/.test(error.message));
+});
+
+test('the config files honor CLAUDE_CONFIG_DIR and CODEX_HOME as the CLIs do', () => {
+  assert.equal(claudeConfigFile('/home/dev'), '/home/dev/.claude.json');
+  assert.equal(claudeConfigFile('/home/dev', {}), '/home/dev/.claude.json');
+  assert.equal(claudeConfigFile('/home/dev', { CLAUDE_CONFIG_DIR: '' }), '/home/dev/.claude.json');
+  assert.equal(claudeConfigFile('/home/dev', { CLAUDE_CONFIG_DIR: '/logs/agent/sessions' }), '/logs/agent/sessions/.claude.json');
+  assert.equal(codexConfigFile('/home/dev'), '/home/dev/.codex/config.toml');
+  assert.equal(codexConfigFile('/home/dev', { CODEX_HOME: '' }), '/home/dev/.codex/config.toml');
+  assert.equal(codexConfigFile('/home/dev', { CODEX_HOME: '/tmp/codex-acp-home' }), '/tmp/codex-acp-home/config.toml');
+});
+
+test('readClaudeServers with CLAUDE_CONFIG_DIR reads that directory and names its file', t => {
+  const home = tempHome(t);
+  const dir = tempHome(t);
+  writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { home: { command: '/h' } } }));
+  writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ mcpServers: { p: { command: '/x' } } }));
+  assert.deepEqual(readClaudeServers(home, { CLAUDE_CONFIG_DIR: dir }), { p: { command: '/x' } });
+  writeFileSync(path.join(dir, '.claude.json'), '{ broken');
+  assert.throws(() => readClaudeServers(home, { CLAUDE_CONFIG_DIR: dir }),
+    error => error instanceof HarnessConfigError && error.message.startsWith(`${dir}/.claude.json is not valid JSON`));
+});
+
+test('readCodexConfig and writeCodexConfig with CODEX_HOME use that directory and name its file', t => {
+  const home = tempHome(t);
+  const codexHome = path.join(tempHome(t), 'codex-acp-home');
+  const env = { CODEX_HOME: codexHome };
+  writeCodexConfig(home, { model: 'x' }, env);
+  assert.match(readFileSync(path.join(codexHome, 'config.toml'), 'utf8'), /model = "x"/);
+  assert.deepEqual(readCodexConfig(home, env), { model: 'x' });
+  assert.deepEqual(readCodexConfig(home), {});
+  writeFileSync(path.join(codexHome, 'config.toml'), '[broken');
+  assert.throws(() => readCodexConfig(home, env),
+    error => error instanceof HarnessConfigError && error.message.startsWith(`${codexHome}/config.toml is not valid TOML`));
 });
 
 test('readOpenCodeConfig: opencode.json first, then opencode.jsonc, missing is empty', t => {

@@ -203,6 +203,11 @@ test('installedPlugins reads each harness', t => {
   mkdirSync(path.join(home, '.codex'));
   writeFileSync(path.join(home, '.codex', 'config.toml'), '[plugins."old@agent-runtime"]\nenabled = true\n');
   assert.deepEqual([...installedPlugins('codex', run, home)].sort(), ['old@agent-runtime', 'superpowers@agent-runtime']);
+  // With CODEX_HOME, config.toml is read from there.
+  const codexHome = path.join(home, 'codex-acp-home');
+  mkdirSync(codexHome);
+  writeFileSync(path.join(codexHome, 'config.toml'), '[plugins."other@agent-runtime"]\nenabled = true\n');
+  assert.deepEqual([...installedPlugins('codex', run, home, { CODEX_HOME: codexHome })].sort(), ['other@agent-runtime', 'superpowers@agent-runtime']);
   assert.deepEqual([...installedPlugins('opencode', () => assert.fail('no CLI call'), home)], []);
   mkdirSync(path.join(home, '.config', 'opencode'), { recursive: true });
   writeFileSync(path.join(home, '.config', 'opencode', 'opencode.jsonc'), '{ // c\n "plugins": ["/opt/superpowers"] }');

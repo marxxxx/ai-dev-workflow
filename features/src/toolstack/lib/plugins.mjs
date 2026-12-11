@@ -143,7 +143,8 @@ function list(run, harness, sub = ['list']) {
   catch (error) { throw new Error(`${label} printed no JSON (${error.message})`); }
 }
 
-export function installedPlugins(harness, run, home) {
+// env: CODEX_HOME (as for readCodexConfig); the CLIs get it from their own environment.
+export function installedPlugins(harness, run, home, env = {}) {
   if (harness === 'claude') {
     const plugins = list(run, harness);
     return new Set(Array.isArray(plugins) ? plugins.map(plugin => plugin?.id).filter(Boolean) : []);
@@ -153,7 +154,7 @@ export function installedPlugins(harness, run, home) {
     const { installed } = list(run, harness) ?? {};
     return new Set([
       ...(Array.isArray(installed) ? installed.map(plugin => plugin?.pluginId).filter(Boolean) : []),
-      ...Object.keys(readCodexConfig(home).plugins ?? {}),
+      ...Object.keys(readCodexConfig(home, env).plugins ?? {}),
     ]);
   }
   if (harness === 'opencode') {

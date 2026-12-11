@@ -34,6 +34,23 @@ codex_forwards_key() {
     }' "$out"
 }
 
+# Harbor starts its ACP targets with their own CLAUDE_CONFIG_DIR / CODEX_HOME: --register-only registers there too,
+# and the keys already in that config.toml stay.
+other_dirs="$(mktemp -d)"
+register_into_other_dirs() {
+  mkdir -p "$other_dirs/codex"
+  printf 'model = "harbor"\n' >"$other_dirs/codex/config.toml"
+  CLAUDE_CONFIG_DIR="$other_dirs/claude" CODEX_HOME="$other_dirs/codex" adw-configure --register-only
+}
+other_dirs_registered() (
+  export CLAUDE_CONFIG_DIR="$other_dirs/claude" CODEX_HOME="$other_dirs/codex"
+  claude_lists serena playwright context7 && claude_has_superpowers && codex_forwards_key || return 1
+  grep -q '^model = "harbor"$' "$CODEX_HOME/config.toml" || { cat "$CODEX_HOME/config.toml"; return 1; }
+  codex plugin list --json | node -e '
+    const { installed } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    if (!installed.some(plugin => plugin.pluginId === "superpowers@agent-runtime" && plugin.enabled)) { console.error(installed); process.exit(1); }'
+)
+
 configured_files() {
   printf '%s\n' /var/lib/adw/state/managed.json "$HOME/.claude.json" "$HOME/.codex/config.toml" "$HOME"/.config/opencode/opencode.json*
 }
@@ -56,6 +73,8 @@ check "codex mcp get context7 forwards CONTEXT7_API_KEY as env_vars" codex_forwa
 check "opencode resolves mcp.servers.playwright and plugins /opt/superpowers" opencode_resolves
 check "opencode loads the Superpowers skills (brainstorming)" opencode_has_superpowers_skills
 check "the CONTEXT7_API_KEY value is in no config" no_secret_in_configs
+check "adw-configure --register-only registers into \$CLAUDE_CONFIG_DIR and \$CODEX_HOME" register_into_other_dirs
+check "claude and codex list the servers and Superpowers in those dirs; Harbor's config.toml keys stay" other_dirs_registered
 check "a second adw-configure leaves managed.json and the harness configs untouched" second_start_writes_nothing
 
 reportResults
