@@ -35,9 +35,8 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
   The publish also pushes the collection metadata `ghcr.io/marxxxx/ai-dev-workflow:latest`; consumers do not need
   it, so it can stay private.
 - [ ] Plan 2 is implemented on `feat/143-2-internal` (not pushed). Before its PR merges:
-  - Decide CVE-2026-128145 (fixable HIGH, Microsoft.Bcl.Cryptography 10.0.2 in the .NET SDK 10.0.405's
-    `dotnet-user-jwts`; dotnet image only; the old image has it too; no newer SDK yet). Until it is accepted in
-    `docker/.trivyignore.yaml` (statement + expiry) or a fixed SDK ships, CI's scan of the dotnet image fails.
+  - CVE-2026-128145 (.NET SDK 10.0.405's `dotnet-user-jwts`) is accepted in `docker/.trivyignore.yaml` until
+    2027-03-11; drop the entry when an SDK with the fixed Microsoft.Bcl.Cryptography is pinned.
   - The node, dotnet and dind images were scanned locally only as a rootfs (disk space); CI runs the first
     image-mode scan of them.
   - Run the Harbor regression (`e2e-run` skill) on all three harnesses. Watch the seed hook: `adw-configure` runs
