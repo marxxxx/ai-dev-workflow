@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  HARNESSES, devcontainerConfig, loadFeaturesConfig, maskSlug, nodeModulesTargets, renderContainerTemplate,
+  HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, loadFeaturesConfig, maskSlug, nodeModulesTargets, renderContainerTemplate,
 } from './container.mjs';
 import {
   CERTS_DIR, DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE, ENV_FILE, PACKAGE_SPEC,
@@ -321,7 +321,9 @@ export function classify(config, { root, env = {} } = {}) {
         }
         break;
       case 'extra_hosts': result.extraHosts.push(...hostEntries(value)); break;
-      case 'env_file': result.envFiles.push(...value.map((e) => (typeof e === 'string' ? e : e.path))); break;
+      case 'env_file':
+        result.envFiles.push(...value.map((e) => (typeof e === 'string' ? { path: e, required: true } : { path: e.path, required: e.required !== false })));
+        break;
       case 'depends_on':
         for (const [dep, spec] of Object.entries(value)) {
           if (!(dep === DIND_SERVICE && dindSvc)) result.dependsOn[dep] = spec;
@@ -463,10 +465,12 @@ const byTarget = (a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 :
 
 /**
  * The `node_modules` directories of the project that nothing masks yet: every `package.json`
- * directory, and the root one only for a node project or a root `package.json`.
+ * directory, and the root one only for a node project or a root `package.json`. `mounted` are
+ * `{ target, volume }`: any mount at the target covers it, a named volume also everything below it
+ * (a bind at an ancestor is host files again, so it masks nothing).
  */
-function missingMasks(root, stack, mountedTargets) {
-  const covered = (t) => mountedTargets.some((m) => t === m || t.startsWith(`${m.replace(/\/+$/, '')}/`));
+function missingMasks(root, stack, mounted) {
+  const covered = (t) => mounted.some((m) => t === m.target || (m.volume && t.startsWith(`${m.target.replace(/\/+$/, '')}/`)));
   const rootPackage = fs.existsSync(path.join(root, 'package.json'));
   return nodeModulesTargets(root)
     .filter((t) => t !== '/workspace/node_modules' || stack === 'node' || rootPackage)
@@ -515,6 +519,8 @@ function certsNote(root, b) {
     `  (update-ca-certificates reads single-certificate PEM *.crt files; the ${DEVCONTAINER_DOCKERFILE} that adw init writes also converts bundles and DER files.)`,
   ].join('\n');
 }
+
+const devcontainerText = (config) => renderContainerTemplate('devcontainer.json', { CONFIG: JSON.stringify(config, null, 2), ORIGIN: UPGRADE_ORIGIN });
 
 /** devcontainer.json in image or build mode, for a project without services of its own. */
 function imageShape(c, { root, features, harnesses, backend, newMasks, unknown, notes }) {
@@ -591,23 +597,20 @@ function imageShape(c, { root, features, harnesses, backend, newMasks, unknown, 
   }
   config.runArgs = runArgs;
 
-  const forward = [];
+  // The devcontainer CLI hands every appPort string to `docker run -p` as it is (host IP, UDP and
+  // ranges included), so the old mappings stay; forwardPorts would only reach VS Code.
+  const appPort = [];
   for (const p of c.ports) {
-    const [, container, proto] = /^(?:.*:)?([^:/]+)(?:\/(\w+))?$/.exec(p) ?? [];
-    if (proto && proto !== 'tcp') unknown.push(`${devAt}.ports: ${p} is ${proto.toUpperCase()}, and forwardPorts carries TCP only; publish it by hand (runArgs -p)`);
-    else if (!/^\d+$/.test(container ?? '')) unknown.push(`${devAt}.ports: ${p} has no single container port for forwardPorts; carry it over by hand`);
-    else if (!forward.includes(Number(container))) forward.push(Number(container));
+    const value = ref(p, `port ${p}`, `${devAt}.ports`);
+    if (value !== null) appPort.push(value);
   }
-  if (forward.length) {
-    config.forwardPorts = forward;
-    notes.push(`${devAt}.ports: ${c.ports.join(', ')} become forwardPorts ${forward.join(', ')}. VS Code forwards them to localhost; the devcontainer CLI behind ./adw.sh publishes no ports, so add "appPort" to devcontainer.json if something outside VS Code needs them`);
-  }
+  if (appPort.length) config.appPort = appPort;
 
-  for (const f of c.envFiles) {
+  for (const { path: f } of c.envFiles) {
     unknown.push(`${devAt}.env_file: ${relativize(f, root, root) ?? f} cannot be loaded by devcontainer.json; move its settings into containerEnv (as \${localEnv:NAME} references) or into ${ENV_FILE} by hand`);
   }
 
-  const files = [{ path: DEVCONTAINER_FILE, content: renderContainerTemplate('devcontainer.json', { CONFIG: JSON.stringify(config, null, 2) }) }];
+  const files = [{ path: DEVCONTAINER_FILE, content: devcontainerText(config) }];
   if (c.certs && !c.build) files.push({ path: DEVCONTAINER_DOCKERFILE, content: renderContainerTemplate('Dockerfile') });
   return files;
 }
@@ -617,25 +620,38 @@ const composePath = (rel) => (rel.startsWith('.') ? rel : `./${rel}`);
 
 /**
  * A project service as Compose should read it from .devcontainer/compose.yml: resolved paths
- * relative to that file, binds outside the project dropped (and reported), Compose's own default
+ * relative to that file, binds, env files and builds outside the project dropped (and reported), Compose's own default
  * network entry dropped.
  */
 function rehomeService(svcName, svc, root, devDir, unknown) {
   const at = `services.${svcName}`;
   const out = structuredClone(svc);
   const local = (p) => typeof p === 'string' && (p.startsWith('/') || WIN_ABS.test(p));
-  const move = (p, what, fromDir = devDir) => {
+  const move = (p, what) => {
     if (!local(p)) return p;
-    const rel = relativize(p, root, fromDir);
-    if (rel === null) unknown.push(`${at}: ${what} ${p} is outside the project; carry it over by hand`);
+    const rel = relativize(p, root, devDir);
+    if (rel === null) unknown.push(`${at}.${what}: ${p} is outside the project, so it is left out of compose.yml; carry it over by hand`);
     return rel === null ? null : composePath(rel);
   };
   if (isDeepStrictEqual(out.networks, { default: null })) delete out.networks;
   if (out.build && typeof out.build === 'object') {
-    const contextAbs = out.build.context;
-    if (out.build.context) out.build.context = move(out.build.context, 'the build context') ?? out.build.context;
-    if (local(out.build.dockerfile) && local(contextAbs)) out.build.dockerfile = move(out.build.dockerfile, 'the Dockerfile', contextAbs) ?? out.build.dockerfile;
-    for (const [k, v] of Object.entries(out.build.additional_contexts ?? {})) out.build.additional_contexts[k] = move(v, `the build context ${k}`) ?? v;
+    // A build that reaches outside the project is left out of compose.yml as a whole: no host path is written.
+    const b = out.build;
+    const outside = [];
+    const rehome = (p, what, fromDir = devDir) => {
+      if (!local(p)) return p;
+      const rel = relativize(p, root, fromDir);
+      if (rel === null) outside.push(`${what} ${p}`);
+      return rel === null ? p : composePath(rel);
+    };
+    const contextAbs = b.context;
+    if (local(b.dockerfile) && local(contextAbs)) b.dockerfile = rehome(b.dockerfile, 'the Dockerfile', contextAbs);
+    if (b.context) b.context = rehome(b.context, 'the build context');
+    for (const [k, v] of Object.entries(b.additional_contexts ?? {})) b.additional_contexts[k] = rehome(v, `the build context ${k}`);
+    if (outside.length) {
+      unknown.push(`${at}.build: ${outside.join(', ')} ${outside.length > 1 ? 'are' : 'is'} outside the project, so the build is left out of compose.yml; carry it over by hand`);
+      delete out.build;
+    }
   }
   if (Array.isArray(out.env_file)) {
     out.env_file = out.env_file.map((e) => (typeof e === 'string' ? move(e, 'env_file') : { ...e, path: move(e.path, 'env_file') }))
@@ -701,10 +717,10 @@ function composeShape(c, { root, features, harnesses, backend, newMasks, unknown
   }
   dev.volumes = volumes;
   const envFiles = [];
-  for (const f of c.envFiles) {
+  for (const { path: f, required } of c.envFiles) {
     const rel = relativize(f, root, devDir);
     if (rel === null) unknown.push(`services.${DEV_SERVICE}.env_file: ${f} is outside the project; carry it over by hand`);
-    else envFiles.push(composePath(rel));
+    else envFiles.push(required ? composePath(rel) : { path: composePath(rel), required: false });
   }
   dev.env_file = [{ path: relativize(path.join(root, ENV_FILE), root, devDir), required: false }, ...envFiles];
   if (Object.keys(c.environment).length) dev.environment = { ...c.environment };
@@ -742,7 +758,7 @@ function composeShape(c, { root, features, harnesses, backend, newMasks, unknown
     '# base image digest in it. Per-machine values come from ../.adw/.env (env_file) or your shell (${VAR}).',
   ].join('\n');
   return [
-    { path: DEVCONTAINER_FILE, content: renderContainerTemplate('devcontainer.json', { CONFIG: JSON.stringify(config, null, 2) }) },
+    { path: DEVCONTAINER_FILE, content: devcontainerText(config) },
     { path: DEVCONTAINER_COMPOSE, content: `${header}\n${toYaml(compose)}` },
     ...(c.certs && !c.build ? [{ path: DEVCONTAINER_DOCKERFILE, content: renderContainerTemplate('Dockerfile') }] : []),
   ];
@@ -760,7 +776,11 @@ export function translate(classified, {
   const c = classified;
   const unknown = [];
   const notes = [];
-  const mounted = [...c.masks, ...c.volumes, ...existingMasks].map(mountTarget).filter(Boolean);
+  const mounted = [
+    ...c.masks.map((m) => ({ target: m.target, volume: true })),
+    ...c.volumes.map((v) => ({ target: v.target, volume: v.type === 'volume' })),
+    ...existingMasks.map((m) => ({ target: mountTarget(m), volume: true })),
+  ].filter((m) => m.target);
   const newMasks = missingMasks(root, c.stack, mounted);
   if (newMasks.length) {
     const dirs = newMasks.map((t) => path.posix.relative('/workspace', t));
@@ -834,10 +854,19 @@ export function commentObsoleteEnv(text) {
 
 const COMPOSE_DOC = /compose\.ai-dev\.yml|\.adw\/compose|docker compose[^\n]*ai-dev-workflow/;
 
+const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj', 'target', '.venv', 'dist']);
+
+/** Every `*.md` below `root` outside SKIP_DIRS; an unreadable directory is skipped (this only feeds a hint). */
 function walkMarkdown(root, rel = '') {
   const out = [];
-  for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
-    if (e.name === 'node_modules' || e.name === '.git') continue;
+  let entries;
+  try {
+    entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (SKIP_DIRS.has(e.name)) continue;
     const child = rel ? `${rel}/${e.name}` : e.name;
     if (e.isDirectory()) out.push(...walkMarkdown(root, child));
     else if (e.isFile() && e.name.endsWith('.md')) out.push(child);
@@ -847,7 +876,7 @@ function walkMarkdown(root, rel = '') {
 
 /**
  * The project's Markdown files that describe the old compose setup, sorted: the files git tracks
- * (or, outside a git checkout, every `*.md` but those in node_modules and .git). Never edits them.
+ * (or, outside a git checkout, every `*.md` but those in node_modules, .git and build output). Never edits them.
  */
 export function composeDocs(root) {
   let files;

@@ -325,7 +325,7 @@ test('classify: ports, extra_hosts as a map and env_file of the dev service are 
   });
   const c = classify(config, { root: '/p', env: {} });
   assert.deepEqual([c.ports, c.extraHosts, c.envFiles, c.unknown], [
-    ['8080:80', '5353:53/udp', '9000'], ['api.local:10.0.0.1'], ['/p/.env.dev'], [],
+    ['8080:80', '5353:53/udp', '9000'], ['api.local:10.0.0.1'], [{ path: '/p/.env.dev', required: true }], [],
   ]);
 });
 
@@ -394,7 +394,7 @@ test('translate image shape: TZ, certificates Dockerfile, dind Feature, legacy h
   assert.deepEqual(dc.runArgs, ['--shm-size=1g']); // dind: no hardening
   assert.equal(dc.mounts.length, 1); // a dotnet project without package.json gets no node_modules mask
   assert.match(fileOf(files, DEVCONTAINER_DOCKERFILE).content, /^ARG BASE_IMAGE$/m);
-  assert.match(fileOf(files, DEVCONTAINER_FILE).content, /^\/\/ /); // the header comment of init's file
+  assert.match(fileOf(files, DEVCONTAINER_FILE).content, /^\/\/ Written by `adw upgrade` from the old compose setup; this file is yours to edit\./m);
 }));
 
 test('translate compose shape keeps the compose name, sidecars, depends_on and the old mask volumes', () => {
@@ -634,6 +634,16 @@ test('translate adds masks for node_modules directories that had none', () => wi
   const again = migrate(config, root, {}, { existingMasks: [{ source: 'y', target: '/workspace/apps/web/node_modules', type: 'volume' }, ...existingMasks] });
   assert.equal(dcOf(again.files).mounts.filter((m) => typeof m === 'object').length, 2);
 
+  // a bind at an ancestor is host files again: it does not mask apps/web/node_modules
+  const bound = structuredClone(config);
+  dev(bound).volumes.push({ type: 'bind', source: path.join(root, 'apps'), target: '/workspace/apps' });
+  assert.ok(dcOf(migrate(bound, root).files).mounts.some((m) => m.target === '/workspace/apps/web/node_modules'));
+  // a named volume at an ancestor does
+  const vol = structuredClone(config);
+  dev(vol).volumes.push({ type: 'volume', source: 'apps', target: '/workspace/apps', volume: {} });
+  vol.volumes.apps = { name: 'fixture-ai_apps' };
+  assert.ok(!dcOf(migrate(vol, root).files).mounts.some((m) => m.target?.startsWith('/workspace/apps/')));
+
   // compose shape: deps-<slug> volumes
   config.services.cache = { image: 'redis:7', networks: { default: null } };
   const yml = ymlOf(migrate(config, root).files);
@@ -653,14 +663,71 @@ test('translate image shape: ports, extra hosts, shm_size, env_file and the proj
   assert.match(unknown[0], /^services\.ai-dev-workflow\.env_file: \.env\.dev /);
   assert.deepEqual(files.map((f) => f.path), [DEVCONTAINER_FILE]);
   const dc = dcOf(files);
-  assert.deepEqual(dc.forwardPorts, [3000, 5173, 9229]);
+  // appPort goes to `docker run -p` as written: host IP, defaults (as ${localEnv:…}) and the mapping stay
+  assert.deepEqual(dc.appPort, ['${localEnv:WEB_PORT:3000}:3000', '5173:5173', '127.0.0.1:9229:9229']);
+  assert.equal(dc.forwardPorts, undefined);
   assert.deepEqual(dc.runArgs, ['--shm-size=2gb', '--add-host=host.docker.internal:host-gateway']);
   assert.deepEqual(dc.build, {
     dockerfile: '../.adw/Dockerfile', context: '..', args: { BASE_IMAGE: features.base, PLAYWRIGHT_VERSION: '1.50.0' },
   });
   assert.equal(dc.image, undefined);
-  assert.match(notes.join('\n'), /forwardPorts/);
+  assert.match(notes.join('\n'), /WEB_PORT.*empty/); // ${WEB_PORT:-3000} loses "empty means unset"
+  assert.doesNotMatch(notes.join('\n'), /forwardPorts|appPort/);
 });
+
+test('translate image shape: UDP ports and ranges pass to appPort; a port the CLI cannot express is unknown', () => withRoot({}, (root) => {
+  const config = withoutDind();
+  dev(config).ports = ['5353:5353/udp', '3000-3005:3000-3005', '9000', '${GUARD:?set GUARD}:80'];
+  const { files, unknown } = migrate(config, root);
+  assert.deepEqual(dcOf(files).appPort, ['5353:5353/udp', '3000-3005:3000-3005', '9000']);
+  assert.deepEqual(unknown, ['services.ai-dev-workflow.ports: port ${GUARD:?set GUARD}:80 uses ${GUARD:?set GUARD}, which devcontainer.json cannot express']);
+}));
+
+test('translate: an env_file with required: false stays optional in compose shape', () => {
+  const config = load('compose-sidecars.json', SIDECARS_ROOT);
+  dev(config).env_file = [
+    { path: `${SIDECARS_ROOT}/.env.local`, required: false },
+    { path: `${SIDECARS_ROOT}/.env.dev`, required: true },
+  ];
+  const c = classify(config, { root: SIDECARS_ROOT, env: {} });
+  assert.deepEqual(c.envFiles, [
+    { path: `${SIDECARS_ROOT}/.env.local`, required: false }, { path: `${SIDECARS_ROOT}/.env.dev`, required: true },
+  ]);
+  const { files, unknown } = translate(c, { root: SIDECARS_ROOT, features, backend: 'github' });
+  assert.deepEqual(unknown, []);
+  assert.match(ymlOf(files), /^ {4}env_file:\n {6}- path: \.\.\/\.adw\/\.env\n {8}required: false\n {6}- path: \.\.\/\.env\.local\n {8}required: false\n {6}- \.\.\/\.env\.dev$/m);
+});
+
+test('translate compose shape: a sidecar build outside the project is left out, no host path written', () => {
+  const config = load('compose-sidecars.json', SIDECARS_ROOT);
+  config.services.api = { build: { context: '/srv/api', dockerfile: 'Dockerfile' }, networks: { default: null } };
+  config.services.web = {
+    build: { context: `${SIDECARS_ROOT}/web`, dockerfile: 'Dockerfile', additional_contexts: { shared: '/opt/shared' } },
+    networks: { default: null },
+  };
+  config.services.ok = { build: { context: `${SIDECARS_ROOT}/ok`, dockerfile: 'Dockerfile' }, networks: { default: null } };
+  const { files, unknown } = migrate(config, SIDECARS_ROOT);
+  assert.equal(unknown.length, 2, unknown.join('\n'));
+  assert.match(unknown[0], /^services\.api\.build: the build context \/srv\/api is outside the project, so the build is left out/);
+  assert.match(unknown[1], /^services\.web\.build: the build context shared \/opt\/shared is outside the project/);
+  const yml = ymlOf(files);
+  assert.doesNotMatch(yml, /\/srv\/api|\/opt\/shared/);
+  assert.ok(!yml.includes(SIDECARS_ROOT));
+  assert.match(yml, /^ {2}ok:\n {4}build:\n {6}context: \.\.\/ok$/m);
+});
+
+test('composeDocs: the walk skips build output and survives an unreadable directory', () => withRoot({
+  'README.md': 'compose.ai-dev.yml\n',
+  'bin/a.md': 'compose.ai-dev.yml\n', 'obj/a.md': 'compose.ai-dev.yml\n', 'target/a.md': 'compose.ai-dev.yml\n',
+  '.venv/a.md': 'compose.ai-dev.yml\n', 'dist/a.md': 'compose.ai-dev.yml\n', 'locked/a.md': 'compose.ai-dev.yml\n',
+}, (root) => {
+  fs.chmodSync(path.join(root, 'locked'), 0o000);
+  try {
+    const docs = composeDocs(root);
+    // root ignores the permission bits, so locked/a.md may show up there
+    assert.deepEqual(docs.filter((d) => d !== 'locked/a.md'), ['README.md']);
+  } finally { fs.chmodSync(path.join(root, 'locked'), 0o755); }
+}));
 
 test('translate: certificates with a project Dockerfile leave it untouched and say which lines to add', () => {
   const root = SIDECARS_ROOT;

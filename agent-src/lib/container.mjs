@@ -122,6 +122,10 @@ export function devcontainerConfig({
   return config;
 }
 
+/** Where a devcontainer.json came from, for its header comment (`@@ORIGIN@@`). */
+export const INIT_ORIGIN = 'Written once by `adw init`';
+export const UPGRADE_ORIGIN = 'Written by `adw upgrade` from the old compose setup';
+
 const readTemplate = (rel) => fs.readFileSync(path.join(TEMPLATE_DIR, rel), 'utf8');
 
 /** Replace `@@KEY@@` placeholders; a placeholder alone on its line is dropped with the line when empty. */
@@ -153,19 +157,14 @@ export function renderDevcontainerFiles({
 }) {
   const masks = stack === 'node' ? (projectDir ? nodeModulesTargets(projectDir) : ['/workspace/node_modules']) : [];
   const config = devcontainerConfig({ name, stack, harnesses, backend, dind, certs, masks, features });
-  const values = { CONFIG: JSON.stringify(config, null, 2), GITEA_LOGIN: giteaLogin };
+  const values = { CONFIG: JSON.stringify(config, null, 2), GITEA_LOGIN: giteaLogin, ORIGIN: INIT_ORIGIN };
   values.TICKETING = fill(readTemplate(`ticketing/${backend}.md`), values).trimEnd();
 
   const files = [
     { path: DEVCONTAINER_FILE, template: 'devcontainer.json' },
     ...(certs ? [{ path: DEVCONTAINER_DOCKERFILE, template: 'Dockerfile' }] : []),
     { path: README_FILE, template: 'README.md' },
-  ].map(({ template, ...f }) => ({ ...f, content: fill(readTemplate(template), values) }));
-
-  for (const f of files) {
-    const left = f.content.match(/@@[A-Z_]+@@/);
-    if (left) throw new Error(`container template: unresolved placeholder ${left[0]} in ${f.path}`);
-  }
+  ].map(({ template, ...f }) => ({ ...f, content: renderContainerTemplate(template, values) }));
   return files;
 }
 
