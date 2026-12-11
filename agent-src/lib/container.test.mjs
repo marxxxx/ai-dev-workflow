@@ -224,6 +224,17 @@ test('renderDevcontainerFiles: the Dockerfile only with certificates; no placeho
   assert.match(docker, /NODE_EXTRA_CA_CERTS=/);
 });
 
+test('the README carries the certificates Dockerfile and the build block for switching certificates on later', () => {
+  const files = renderDevcontainerFiles({ ...args, certs: true });
+  const readme = fileOf(files, README_FILE).content;
+  const docker = fileOf(files, DEVCONTAINER_DOCKERFILE).content;
+  const block = readme.split('```dockerfile\n')[1].split('   ```')[0];
+  assert.equal(block.replace(/^ {3}/gm, ''), docker, 'the README copy is the Dockerfile, indented for the list');
+  assert.match(readme, /"build": \{\n {5}"dockerfile": "Dockerfile",\n {5}"args": \{\n {7}"BASE_IMAGE": /);
+  const { build } = devcontainerConfig({ ...args, certs: true });
+  for (const key of Object.keys(build.args)) assert.ok(readme.includes(`"${key}": `), key);
+});
+
 test('renderDevcontainerFiles: only a node stack gets node_modules masks, one per package directory', () => {
   const { root, cleanup } = makeTmpRoot();
   try {

@@ -4,7 +4,7 @@ Coding agents (Claude Code, Codex, OpenCode) with the ai-dev-workflow tool stack
 Dev Container that sees only this project. Written by `adw` (`init`, or `upgrade` from the old compose
 setup) and project-owned from then on: this file and `.devcontainer/` are yours to edit; `adw.sh`,
 `adw.ps1` and `.adw/launch.mjs` are generated, do not edit them. Requires Docker (Docker Desktop on
-Windows/macOS) and Node on the host.
+Windows/macOS) and Node.js 24 or later on the host.
 
 ## 1. Start
 
