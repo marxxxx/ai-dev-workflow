@@ -11,6 +11,7 @@ import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
   CERTS_DIR,
 } from './constants.mjs';
+import { syncCerts } from '../container/launch.mjs';
 
 const TEMPLATE_DIR = path.join(SRC_DIR, 'container');
 const FEATURES_CONFIG = path.join(SRC_DIR, 'config', 'features.json');
@@ -49,6 +50,8 @@ export function loadFeaturesConfig(file = FEATURES_CONFIG) {
 
 /** Feature ids of a setup, in devcontainer.json order. */
 export function featureIds({ stack, harnesses = HARNESSES, backend, dind }) {
+  if (!(backend in BACKEND_FEATURE)) throw new Error(`Unknown ticketing backend '${backend}' (${Object.keys(BACKEND_FEATURE).join(', ')})`);
+  if (!(stack in STACK_FEATURE)) throw new Error(`Unknown container stack '${stack}' (${STACKS.join(', ')})`);
   return [
     'toolstack',
     ...HARNESSES.filter((h) => harnesses.includes(h)).map((h) => HARNESS_FEATURE[h]),
@@ -97,8 +100,10 @@ export function devcontainerConfig({
   const config = { name };
   if (certs) config.build = { dockerfile: 'Dockerfile', args: { BASE_IMAGE: features.base, ...proxy } };
   else config.image = features.base;
-  config.features = Object.fromEntries(featureIds({ stack, harnesses, backend, dind })
-    .map((id) => [`${features.registry}/${id}:${features.features[id]}`, {}]));
+  config.features = Object.fromEntries(featureIds({ stack, harnesses, backend, dind }).map((id) => {
+    if (!features.features[id]) throw new Error(`agent-src/config/features.json pins no version for the Feature '${id}'`);
+    return [`${features.registry}/${id}:${features.features[id]}`, {}];
+  }));
   Object.assign(config, {
     remoteUser: 'dev',
     init: true,
@@ -203,14 +208,18 @@ export const DIND_WARNING = [
 
 /**
  * Write the Dev Container files into `projectRoot`, each only when missing, then make sure
- * `.adw/.env` and `.devcontainer/certs/` are git-ignored and `adw.sh` keeps LF endings. `opts.env`
- * settings are added to `.adw/.env` unless it already assigns them. Returns the relative paths
- * written, those left untouched and the setting keys kept as they were.
+ * `.adw/.env` and the certificates in `.devcontainer/certs/` are git-ignored and `adw.sh` keeps LF
+ * endings. `opts.env` settings are added to `.adw/.env` unless it already assigns them. With `certs`
+ * the folder always holds a `.gitkeep` (the Dockerfile's `COPY certs/` needs the folder), and a set
+ * `env.AGENT_CA_DIR` is copied into it; an unusable directory is skipped (init warns about it).
+ * Returns the relative paths written, those left untouched, the setting keys kept as they were and
+ * the certificate sync result (null when none ran).
  */
 export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
   const written = [];
   const skipped = [];
   const kept = [];
+  let synced = null;
   fs.mkdirSync(path.join(projectRoot, ADW_DIR), { recursive: true });
   fs.mkdirSync(path.join(projectRoot, DEVCONTAINER_DIR), { recursive: true });
   for (const f of renderDevcontainerFiles({ ...opts, projectDir: projectRoot })) {
@@ -220,7 +229,16 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
     if (f.mode) fs.chmodSync(dest, f.mode);
     written.push(f.path);
   }
-  const ignored = [ENV_FILE, `${CERTS_DIR}/`].map((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
+  if (opts.certs) {
+    const dest = path.join(projectRoot, CERTS_DIR);
+    fs.mkdirSync(dest, { recursive: true });
+    if (env.AGENT_CA_DIR) {
+      try { synced = syncCerts(env.AGENT_CA_DIR, dest); } catch { /* not a usable directory: init prints the warning */ }
+    }
+    const keep = path.join(dest, '.gitkeep');
+    if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
+  }
+  const ignored = [ENV_FILE, `${CERTS_DIR}/*`, `!${CERTS_DIR}/.gitkeep`].map((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
   if (ignored.some(Boolean)) written.push('.gitignore');
   if (ensureLine(path.join(projectRoot, '.gitattributes'), `${LAUNCHERS.sh} text eol=lf`)) written.push('.gitattributes');
   let envChanged = false;
@@ -229,7 +247,7 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
     else kept.push(key);
   }
   if (envChanged) written.push(ENV_FILE);
-  return { written, skipped, kept };
+  return { written, skipped, kept, synced };
 }
 
 // One-line ticketing login per backend for the next-steps printout; `file` has none.

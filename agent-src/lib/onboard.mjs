@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { SRC_DIR, PROJECT_FILE, ADW_DIR, argValue } from './constants.mjs';
+import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, argValue } from './constants.mjs';
 import { detectRepoSlug } from './identity.mjs';
 import { readJson, buildProjectConfig } from './config.mjs';
 import { STACKS, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
@@ -228,7 +228,7 @@ function packageVersion() {
 /** Write the container files for `config` and print what happened plus the next steps. */
 export function setUpContainer(projectRoot, { stack, env }, config) {
   const backend = config.ticketing?.backend || 'file';
-  const { written, skipped, kept } = writeContainerFiles(projectRoot, {
+  const { written, skipped, kept, synced } = writeContainerFiles(projectRoot, {
     name: config.project?.name || path.basename(projectRoot),
     stack,
     backend,
@@ -239,6 +239,7 @@ export function setUpContainer(projectRoot, { stack, env }, config) {
   });
   for (const f of written) console.log(`Wrote ${f}`);
   for (const f of skipped) console.log(`${f} exists — left untouched.`);
+  if (synced) console.log(`Certificates in ${CERTS_DIR}/: ${synced.copied.length} copied, ${synced.removed.length} removed.`);
   for (const k of kept) console.log(`${k} is already set in .adw/.env — left untouched.`);
   if (env.AGENT_CA_DIR === '' && !kept.includes('AGENT_CA_DIR')) {
     console.log(

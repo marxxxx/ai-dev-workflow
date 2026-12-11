@@ -1,6 +1,7 @@
 // Migration of the old root layout (ai-project.json, compose.ai-dev*.yml, ai-dev.sh, …) into .adw/.
-// Moves are plain filesystem renames: content is never changed and nothing is ever overwritten —
-// when the target exists, both stay and the pair is reported as a conflict.
+// Moves are plain filesystem renames: content is never changed and a move never overwrites — when
+// the target exists, both stay and the pair is reported as a conflict. The old launchers are deleted
+// (the generator writes adw.sh/adw.ps1) and AI-DEV.md is rendered fresh as .adw/README.md.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,7 +61,7 @@ export function migrateLayout(projectRoot, { dryRun = false } = {}) {
   }
   const ensureAdw = () => { if (!dryRun) fs.mkdirSync(adwDir, { recursive: true }); };
 
-  // Inputs of the launcher/README rewrite, read before anything moves so a broken project file
+  // Inputs of the README rewrite, read before anything moves so a broken project file
   // aborts with the tree untouched. Each file is read where it is now or will be after its move.
   const willRewrite = LEGACY_REWRITES.some(([from, to]) => present(projectRoot, from) && !present(projectRoot, to));
   const where = (to) => (present(projectRoot, to) ? to : LEGACY_MOVES.find(([, t]) => t === to)[0]);

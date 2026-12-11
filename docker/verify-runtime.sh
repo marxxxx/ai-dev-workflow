@@ -13,5 +13,6 @@ for variant in base node dotnet; do
     --entrypoint bash "$image" /opt/adw-verify/verify-tools.sh "$variant"
 done
 node docker/tests/devcontainer-smoke.mjs
+node docker/tests/devcontainer-certs.mjs
 # Serena C# through the entrypoint and adw-configure: offline, fresh volumes, pre-provisioned Roslyn.
 AGENT_IMAGE=ai-dev-workflow-dotnet node docker/tests/semantic-csharp.mjs

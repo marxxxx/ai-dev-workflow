@@ -14,6 +14,7 @@
     "agent-src/skills",
     "agent-src/includes",
     "agent-src/container",
+    "agent-src/container/launch.mjs",
     "agent-src/generate.mjs",
     "agent-src/lib/constants.mjs",
     "agent-src/lib/serialize.mjs",

@@ -70,8 +70,9 @@ container the same way.
 A TLS-inspecting proxy needs its root certificates before the tools install. With certificates
 configured, `.devcontainer/Dockerfile` copies the files in `.devcontainer/certs/` (`*.crt`,
 `*.pem`, `*.cer`, `*.cert`; PEM bundles are fine) into the image's trust store, and
-`devcontainer.json` builds from it. `.devcontainer/certs/` is git-ignored; commit it when your
-team shares one public root certificate. Rebuild with `./adw.sh rebuild` after you change it.
+`devcontainer.json` builds from it. The certificates in `.devcontainer/certs/` are git-ignored
+(the folder keeps a `.gitkeep`); to share one public root certificate with your team, add it with
+`git add -f`. Rebuild with `./adw.sh rebuild` after you change it.
 
 ## 5. Docker inside the container (opt-in)
 

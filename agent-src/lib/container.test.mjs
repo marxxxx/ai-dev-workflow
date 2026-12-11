@@ -254,7 +254,7 @@ test('writeContainerFiles writes the Dev Container files into an empty root and 
     const { written, skipped } = writeContainerFiles(root, { ...args, certs: true });
     assert.deepEqual(written, [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE, '.gitignore', '.gitattributes']);
     assert.deepEqual(skipped, []);
-    assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.adw/.env\n.devcontainer/certs/\n');
+    assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n');
     assert.equal(fs.readFileSync(path.join(root, '.gitattributes'), 'utf8'), 'adw.sh text eol=lf\n');
     assert.ok(!fs.existsSync(path.join(root, 'adw.sh')), 'the launchers are not written here');
   } finally { cleanup(); }
@@ -265,7 +265,7 @@ test('writeContainerFiles never overwrites an existing devcontainer.json', () =>
   try {
     fs.mkdirSync(path.join(root, '.devcontainer'));
     fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '// mine\n{}\n');
-    fs.writeFileSync(path.join(root, '.gitignore'), '.adw/.env\n.devcontainer/certs/\n');
+    fs.writeFileSync(path.join(root, '.gitignore'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n');
     const { written, skipped } = writeContainerFiles(root, args);
     assert.equal(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), '// mine\n{}\n');
     assert.deepEqual(skipped, [DEVCONTAINER_FILE]);
@@ -316,4 +316,42 @@ test('nextSteps names the Dev Container files to commit and the VS Code command'
   const text = nextSteps({ backend: 'github', version: '1' });
   assert.match(text, /Commit \.devcontainer\/, \.adw\/, adw\.sh, adw\.ps1 and the generated dirs\./);
   assert.match(text, /Dev Containers: Reopen in Container/);
+});
+
+test('nextSteps lists the versioned generate command and the backend login, numbered without gaps', () => {
+  const steps = (text) => text.split('\n').map((l) => l.match(/^ {2}(\d+)\. /)?.[1]).filter(Boolean).map(Number);
+  const github = nextSteps({ backend: 'github', version: '1.2.3' });
+  assert.match(github, /^ {2}1\. npx @strobl_dev\/adw@1\.2\.3 generate/m);
+  assert.ok(github.includes('./adw.sh gh auth login && ./adw.sh gh auth setup-git'));
+  assert.deepEqual(steps(github), [1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(nextSteps({ backend: 'gitea', version: '1' }).includes('./adw.sh tea login add'));
+  assert.ok(nextSteps({ backend: 'azure-devops', version: '1' }).includes('./adw.sh az login --use-device-code'));
+  const file = nextSteps({ backend: 'file', version: '1' });
+  assert.doesNotMatch(file, /gh auth|tea login|az login/);
+  assert.deepEqual(steps(file), [1, 2, 3, 4, 5, 6]);
+});
+
+test('devcontainerConfig and featureIds throw on a missing pin, an unknown backend or an unknown stack', () => {
+  const unpinned = { ...features, features: { ...features.features, tea: undefined } };
+  assert.throws(() => devcontainerConfig({ ...args, features: unpinned }), /pins no version for the Feature 'tea'/);
+  assert.throws(() => featureIds({ ...args, backend: 'gitlab' }), /Unknown ticketing backend 'gitlab'/);
+  assert.throws(() => devcontainerConfig({ ...args, stack: 'rust' }), /Unknown container stack 'rust'/);
+});
+
+test('writeContainerFiles with certs keeps a .gitkeep and copies AGENT_CA_DIR; a bad directory does not throw', () => {
+  const { root, cleanup } = makeTmpRoot();
+  const ca = fs.mkdtempSync(path.join(root, 'ca-'));
+  try {
+    fs.writeFileSync(path.join(ca, 'root.crt'), 'x');
+    const r = writeContainerFiles(root, { ...args, certs: true, env: { AGENT_CA_DIR: ca } });
+    assert.deepEqual(r.synced, { copied: ['root.crt'], removed: [] });
+    assert.ok(fs.existsSync(path.join(root, '.devcontainer/certs/.gitkeep')));
+    assert.ok(fs.existsSync(path.join(root, '.devcontainer/certs/root.crt')));
+    const bad = makeTmpRoot();
+    try {
+      const r2 = writeContainerFiles(bad.root, { ...args, certs: true, env: { AGENT_CA_DIR: 'relative' } });
+      assert.equal(r2.synced, null);
+      assert.ok(fs.existsSync(path.join(bad.root, '.devcontainer/certs/.gitkeep')));
+    } finally { bad.cleanup(); }
+  } finally { cleanup(); }
 });
