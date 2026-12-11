@@ -1,6 +1,6 @@
 # Synthetic fixture (regenerate with ../../regenerate.mjs): a node project that builds its own
-# image, runs two database sidecars, masks thirteen node_modules directories and publishes its
-# ports through a customised dind overlay.
+# image, runs two database sidecars, masks thirteen node_modules directories and publishes ports
+# and extra hosts, which its customised dind overlay moves to the docker service.
 name: fixture-ai
 services:
   ai-dev-workflow:
@@ -26,6 +26,10 @@ services:
       - KILL
       - SETUID
       - SETGID
+    ports:
+      - "3000:3000"
+      - "5173:5173"
+      - "127.0.0.1:9229:9229"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

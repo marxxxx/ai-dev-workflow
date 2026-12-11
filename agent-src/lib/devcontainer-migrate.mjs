@@ -73,8 +73,12 @@ export function parseSize(value) {
   return Number(m[1]) * 1024 ** ' kmg'.indexOf(m[2].toLowerCase() || ' ');
 }
 
-/** A port object of the config as the short syntax `[ip:]published:target[/proto]`; null when it has more. */
+/**
+ * A port of the config in the short syntax `[ip:]published:target[/proto]`; null when it has more.
+ * Compose prints objects, but keeps every entry a string once one holds an interpolation.
+ */
 function portString(p) {
+  if (typeof p === 'string') return p;
   const { host_ip: ip, published, target, protocol = 'tcp', mode = 'ingress', ...rest } = p;
   if (Object.keys(rest).length || mode !== 'ingress' || target === undefined) return null;
   const proto = protocol === 'tcp' ? '' : `/${protocol}`;
@@ -141,7 +145,7 @@ function dindDifferences(svc, root) {
   for (const [key, value] of Object.entries(svc)) {
     const differs = (what) => out.push(`${at}.${key}: ${what} differs from the adw dind overlay; carry it over by hand`);
     switch (key) {
-      case 'image': case 'ports': break;
+      case 'image': case 'ports': case 'extra_hosts': break;
       case 'privileged': if (value !== true) differs(`privileged: ${value}`); break;
       case 'command':
         if (!(Array.isArray(value) && value.length === 3 && isDeepStrictEqual(value.slice(0, 2), DIND_COMMAND)
@@ -210,7 +214,11 @@ export function classify(config, { root, env = {} } = {}) {
     else unknown.push(`${key}: top-level ${key} has no Dev Container mapping; carry it over by hand`);
   }
   for (const [vol, spec] of Object.entries(topVolumesAll)) {
-    if (!STANDARD_TOP_VOLUMES.includes(vol)) result.topVolumes[vol] = spec;
+    if (!STANDARD_TOP_VOLUMES.includes(vol)) { result.topVolumes[vol] = spec; continue; }
+    // agent-home is still read once (by its name) for the logins; the dind volumes go with the sidecar.
+    const kept = vol === 'agent-home' ? ['name', 'external'] : ['name'];
+    const extra = Object.keys(spec ?? {}).filter((k) => !kept.includes(k));
+    if (extra.length) unknown.push(`volumes.${vol}: ${extra.join(', ')} on this adw volume would be dropped with it; carry it over by hand`);
   }
   result.homeVolume = topVolumesAll['agent-home'] ? (topVolumesAll['agent-home'].name ?? `${name}_agent-home`) : null;
   for (const [net, spec] of Object.entries(config.networks ?? {})) {
@@ -229,12 +237,25 @@ export function classify(config, { root, env = {} } = {}) {
       else unknown.push(`services.${DIND_SERVICE}.ports: ${JSON.stringify(p)} has no short form; carry it over by hand`);
     }
     if (ports.length) resolved.push(`services.${DIND_SERVICE}.ports: ports move back to the dev container (${ports.map(([, s]) => s).filter(Boolean).join(', ')})`);
+    const hosts = hostEntries(dindSvc.extra_hosts);
+    result.extraHosts.push(...hosts);
+    if (hosts.length) resolved.push(`services.${DIND_SERVICE}.extra_hosts: extra hosts move back to the dev container (${hosts.join(', ')})`);
   }
   for (const [svcName, svc] of Object.entries(svcs)) {
     if (svcName === DEV_SERVICE || (svcName === DIND_SERVICE && dindSvc)) continue;
     result.services[svcName] = structuredClone(svc);
+    const at = `services.${svcName}`;
     for (const m of svc.volumes ?? []) {
-      if (typeof m.source === 'string' && m.source.includes('$')) unknown.push(...mountProblems(m, `services.${svcName}.volumes`, root));
+      if (typeof m.source === 'string' && m.source.includes('$')) unknown.push(...mountProblems(m, `${at}.volumes`, root));
+      else if (m.type === 'volume' && STANDARD_TOP_VOLUMES.includes(m.source)) {
+        unknown.push(`${at}.volumes: ${describe(m, root)} uses an adw volume the Dev Container drops; carry it over by hand`);
+      }
+    }
+    if (dindSvc && svc.network_mode === `service:${DIND_SERVICE}`) {
+      unknown.push(`${at}.network_mode: service:${DIND_SERVICE} joins the dind sidecar, which the Dev Container drops; carry it over by hand`);
+    }
+    if (dindSvc && svc.depends_on && Object.hasOwn(svc.depends_on, DIND_SERVICE)) {
+      unknown.push(`${at}.depends_on: ${DIND_SERVICE} is the dind sidecar, which the Dev Container drops; carry it over by hand`);
     }
   }
   result.shape = Object.keys(result.services).length ? 'compose' : 'image';
@@ -308,6 +329,11 @@ export function classify(config, { root, env = {} } = {}) {
   }
   result.dind = Boolean(dindSvc) || env.AGENT_DIND === '1';
   result.certs = certsBind || Boolean(env.AGENT_CA_DIR);
+  const hardened = isDeepStrictEqual(dev.cap_drop, ['ALL'])
+    && (dev.security_opt ?? []).some((o) => o === 'no-new-privileges:true' || o === 'no-new-privileges');
+  if (!hardened && !result.dind) {
+    notes.push(`${devAt}: the old setup ran without the adw hardening (cap_drop: [ALL], no-new-privileges); the Dev Container applies it now, with the adw capability set`);
+  }
   if (certsBind) resolved.push(`${devAt}.volumes: the certificates bind (AGENT_CA_DIR → /etc/agent-certs) becomes the certificates build step`);
   if (result.homeVolume) resolved.push(`${devAt}.volumes: agent-home (${result.homeVolume}) is mounted read-only as the legacy home, so logins can be copied once`);
 
@@ -325,11 +351,15 @@ export function classify(config, { root, env = {} } = {}) {
     result.build = { context, dockerfile, args: otherArgs };
     const file = path.resolve(context ?? root, dockerfile);
     let base = null;
+    let text = null;
     try {
-      base = baseImageArg(fs.readFileSync(file, 'utf8'));
+      text = fs.readFileSync(file, 'utf8');
+    } catch (err) {
+      unknown.push(`${devAt}.build: ${withoutRoot(file, root)} cannot be read (${err.code ?? err.message})`);
+    }
+    if (text !== null) {
+      base = baseImageArg(text);
       if (base === null) unknown.push(`${devAt}.build: ${withoutRoot(file, root)} does not build on ARG BASE_IMAGE (\`ARG BASE_IMAGE\` used in \`FROM\`), so the adw base image cannot be put under it; add those two lines`);
-    } catch {
-      unknown.push(`${devAt}.build: ${withoutRoot(file, root)} cannot be read`);
     }
     result.stack = stackOf(baseArg) ?? stackOf(base) ?? imageStack ?? 'generic';
     if (!stackOf(baseArg) && !stackOf(base) && !imageStack) notes.push(`${devAt}.build: the stack could not be told from BASE_IMAGE; generic assumed`);

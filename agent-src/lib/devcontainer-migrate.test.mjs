@@ -169,10 +169,64 @@ test('classify: an unknown top-level key is reported, x- extension fields are a 
   assert.match(c.notes.join('\n'), /x-common/);
 });
 
-test('classify: dind ports are resolved, not unknown', () => {
-  const c = classify(load('compose-sidecars.json', SIDECARS_ROOT), { root: SIDECARS_ROOT, env: {} });
-  assert.deepEqual(c.ports, ['3000:3000', '5173:5173', '127.0.0.1:9229:9229']);
+test('classify: dind ports and extra hosts are resolved, not unknown', () => {
+  // the dind overlay `!reset`s them on the dev service and sets them on docker (network_mode conflict)
+  const config = load('compose-sidecars.json', SIDECARS_ROOT);
+  assert.equal(dev(config).ports, undefined);
+  assert.equal(dev(config).extra_hosts, undefined);
+  const c = classify(config, { root: SIDECARS_ROOT, env: {} });
+  assert.deepEqual(c.ports, ['${WEB_PORT:-3000}:3000', '5173:5173', '127.0.0.1:9229:9229']);
+  assert.deepEqual(c.extraHosts, ['host.docker.internal:host-gateway']);
   assert.match(c.resolved.join('\n'), /services\.docker\.ports.*ports move back to the dev container/);
+  assert.match(c.resolved.join('\n'), /services\.docker\.extra_hosts.*move back to the dev container/);
+  assert.deepEqual(c.unknown, []);
+});
+
+test('classify: a port with an interpolation comes as a string and is kept verbatim', () => {
+  const config = withoutDind();
+  dev(config).ports = ['${PORT:-3000}:3000', '8080:80'];
+  const c = classify(config, { root: '/p', env: {} });
+  assert.deepEqual([c.ports, c.unknown], [['${PORT:-3000}:3000', '8080:80'], []]);
+});
+
+test('classify: a sidecar that leans on a dropped adw part is unknown', () => {
+  const config = template();
+  config.services.builder = {
+    image: 'docker:29-cli',
+    network_mode: 'service:docker',
+    depends_on: { docker: { condition: 'service_healthy', required: true } },
+    volumes: [{ type: 'volume', source: 'docker-socket', target: '/run/dind' }],
+  };
+  const c = classify(config, { root: '/p', env: ALL });
+  assert.equal(c.shape, 'compose');
+  const text = c.unknown.join('\n');
+  assert.equal(c.unknown.length, 3, text);
+  assert.match(text, /services\.builder\.network_mode: service:docker/);
+  assert.match(text, /services\.builder\.depends_on: docker/);
+  assert.match(text, /services\.builder\.volumes: .*docker-socket/);
+});
+
+test('classify: a non-default spec on a standard top-level volume is unknown', () => {
+  const config = template();
+  config.volumes['docker-data'] = { name: 'fixture-ai_docker-data', driver: 'local', driver_opts: { type: 'none' } };
+  config.volumes['agent-home'] = { name: 'shared-home', external: true };
+  const c = classify(config, { root: '/p', env: ALL });
+  assert.equal(c.unknown.length, 1, c.unknown.join('\n'));
+  assert.match(c.unknown[0], /^volumes\.docker-data: driver, driver_opts/);
+  assert.equal(c.homeVolume, 'shared-home');
+});
+
+test('classify: a dev service without the hardening gets a note', () => {
+  const config = withoutDind();
+  delete dev(config).cap_drop;
+  delete dev(config).security_opt;
+  const c = classify(config, { root: '/p', env: {} });
+  assert.deepEqual(c.unknown, []);
+  assert.match(c.notes.join('\n'), /hardening/);
+  assert.doesNotMatch(classify(withoutDind(), { root: '/p', env: {} }).notes.join('\n'), /hardening/);
+  const dind = template();
+  delete dev(dind).cap_drop;
+  assert.doesNotMatch(classify(dind, { root: '/p', env: ALL }).notes.join('\n'), /hardening/);
 });
 
 test('classify: a dind overlay that differs from the template beyond ports is unknown', () => {
@@ -196,6 +250,9 @@ test('classify: a build without ARG BASE_IMAGE is unknown', () => {
     const c = classify(config, { root, env: ALL });
     assert.equal(c.unknown.length, 1);
     assert.match(c.unknown[0], /services\.ai-dev-workflow\.build.*ARG BASE_IMAGE/);
+
+    const missing = classify({ ...config, services: { [DEV_SERVICE]: { ...dev(config), build: { context: root, dockerfile: 'nope' } } } }, { root, env: ALL });
+    assert.match(missing.unknown.join('\n'), /services\.ai-dev-workflow\.build: nope cannot be read \(ENOENT\)/);
 
     fs.writeFileSync(path.join(root, '.adw', 'Dockerfile'), 'ARG BASE_IMAGE=marxx/ai-dev-workflow:dotnet-latest\nFROM --platform=linux/amd64 $BASE_IMAGE AS dev\n');
     const ok = classify(config, { root, env: ALL });

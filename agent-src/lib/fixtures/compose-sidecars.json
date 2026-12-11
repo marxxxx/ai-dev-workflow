@@ -62,9 +62,6 @@
         "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/dind/docker.sock",
         "TESTCONTAINERS_HOST_OVERRIDE=localhost"
       ],
-      "extra_hosts": [
-        "host.docker.internal:host-gateway"
-      ],
       "init": true,
       "network_mode": "service:docker",
       "security_opt": [
@@ -252,6 +249,9 @@
         "https_proxy": "${https_proxy:-}",
         "no_proxy": "${no_proxy:-}"
       },
+      "extra_hosts": [
+        "host.docker.internal:host-gateway"
+      ],
       "healthcheck": {
         "interval": "2s",
         "retries": 60,
@@ -269,25 +269,9 @@
         "default": null
       },
       "ports": [
-        {
-          "mode": "ingress",
-          "protocol": "tcp",
-          "published": "3000",
-          "target": 3000
-        },
-        {
-          "mode": "ingress",
-          "protocol": "tcp",
-          "published": "5173",
-          "target": 5173
-        },
-        {
-          "host_ip": "127.0.0.1",
-          "mode": "ingress",
-          "protocol": "tcp",
-          "published": "9229",
-          "target": 9229
-        }
+        "${WEB_PORT:-3000}:3000",
+        "5173:5173",
+        "127.0.0.1:9229:9229"
       ],
       "privileged": true,
       "volumes": [

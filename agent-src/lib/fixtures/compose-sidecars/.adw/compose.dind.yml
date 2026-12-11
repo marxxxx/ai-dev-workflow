@@ -1,13 +1,15 @@
-# Synthetic fixture: the init dind overlay, customised to publish the project's ports on the
-# docker service (the dev service shares its network namespace).
+# Synthetic fixture: the init dind overlay, customised to move the project's ports and extra hosts
+# to the docker service (the dev service shares its network namespace, which conflicts with both).
 services:
   docker:
     image: docker:29-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f
     privileged: true
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
       - "5173:5173"
       - "127.0.0.1:9229:9229"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     # Unix socket only, owned by the runtime group; no TCP listener.
     command: ["dockerd", "--host=unix:///run/dind/docker.sock", "--group=${HOST_GID:-1000}"]
     environment:
@@ -39,6 +41,8 @@ services:
 
   ai-dev-workflow:
     network_mode: service:docker
+    ports: !reset []
+    extra_hosts: !reset []
     depends_on:
       docker:
         condition: service_healthy
