@@ -424,7 +424,8 @@ test('translate compose shape keeps the compose name, sidecars, depends_on and t
   assert.equal(dc.name, 'fixture-ai');
   assert.equal(dc.dockerComposeFile, 'compose.yml');
   assert.equal(dc.service, 'ai-dev-workflow');
-  assert.deepEqual(dc.runServices, ['ai-dev-workflow', 'db', 'db-test']);
+  // Only the dev service, as `compose run` did: compose up starts its depends_on, never an unrelated or profiled service.
+  assert.deepEqual(dc.runServices, ['ai-dev-workflow']);
   assert.equal(dc.workspaceFolder, '/workspace');
   assert.equal(dc.remoteUser, 'dev');
   assert.equal(dc.containerEnv.CONTEXT7_API_KEY, '${localEnv:CONTEXT7_API_KEY}');

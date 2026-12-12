@@ -750,7 +750,9 @@ function composeShape(c, { root, features, harnesses, backend, newMasks, unknown
     name: c.name,
     dockerComposeFile: 'compose.yml',
     service: DEV_SERVICE,
-    runServices: Object.keys(services),
+    // Only the dev service, as the old `compose run` did: compose up adds its depends_on; naming a
+    // profiled service or a one-off job here would start it on every launch.
+    runServices: [DEV_SERVICE],
     workspaceFolder: '/workspace',
     features: base.features,
     remoteUser: base.remoteUser,
