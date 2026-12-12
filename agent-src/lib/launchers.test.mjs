@@ -82,12 +82,12 @@ const withDevcontainer = (root) => {
   fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}');
 };
-const runMain = (argv, root, env = {}, statuses = []) => {
+const runMain = (argv, root, env = {}, statuses = [], onSpawn = () => {}) => {
   const calls = [];
   const logs = [];
   const status = main(argv, {
     root, env, platform: 'linux', log: (m) => logs.push(m),
-    spawn: (c, a, o) => { calls.push({ c, a, o }); return { status: statuses.shift() ?? 0 }; },
+    spawn: (c, a, o) => { calls.push({ c, a, o }); onSpawn(a); return { status: statuses.shift() ?? 0 }; },
   });
   return { calls, logs, status };
 };
@@ -277,6 +277,28 @@ test('configHash covers every file under .devcontainer/ (nested, .gitkeep) and i
     assert.notEqual(configHash(root), h2);
     const { root: empty, cleanup: c2 } = makeTmpRoot();
     try { assert.match(configHash(empty), /^[0-9a-f]{64}$/, 'no .devcontainer/ still hashes'); } finally { c2(); }
+  } finally { cleanup(); }
+});
+
+test('configHash ignores the devcontainer-lock.json the Dev Container CLI writes', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    const h0 = configHash(root);
+    fs.writeFileSync(path.join(root, '.devcontainer', 'devcontainer-lock.json'), '{"features":{}}');
+    assert.equal(configHash(root), h0);
+  } finally { cleanup(); }
+});
+
+test('main: files up writes into .devcontainer/ do not recreate the container on the next start', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    const writeDuringUp = (a) => { if (a[2] === 'up') fs.writeFileSync(path.join(root, '.devcontainer', 'cli-state.json'), '{}'); };
+    runMain(['x'], root, {}, [], writeDuringUp);
+    const { calls, logs } = runMain(['x'], root);
+    assert.deepEqual(logs, []);
+    assert.ok(!calls[0].a.includes('--remove-existing-container'));
   } finally { cleanup(); }
 });
 

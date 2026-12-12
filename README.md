@@ -19,6 +19,7 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `AGENTS.md` | **you** — create with your coding agent's native `/init`; `agent-dev` reads it first (add an [End-to-end testing](#end-to-end-testing) section for agent-run e2e checks) | yes |
 | `.adw/custom/` | **you** (optional) — per-project tweaks to the skill body (see [Customizing the skill](#customizing-the-skill)) | yes |
 | `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards, `upgrade` only moves the version pins in them (see [Run in a container](#run-in-a-container)) | yes |
+| `.devcontainer/devcontainer-lock.json` | written by the Dev Container CLI on the first start: the digest of each Feature; it updates itself when `upgrade` moves the pins | yes |
 | `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | the launchers: generated, with a `DO NOT EDIT` banner; `generate` writes them and `check` flags drift | yes |
 | `.adw/.env` | per-machine container settings | no (git-ignored) |
 | `docs/superpowers/{specs,plans}/` | written by superpowers when a change needs them; the agreed scope is also posted to the ticket | yes |

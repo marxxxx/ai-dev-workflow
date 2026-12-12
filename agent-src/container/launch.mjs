@@ -61,9 +61,12 @@ export function buildsWithCerts(root) {
   return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('COPY certs/');
 }
 
+/** Written by the Dev Container CLI itself (on every `up`, also VS Code's): never a config change of the project's. */
+const CLI_LOCKFILE = 'devcontainer-lock.json';
+
 /**
- * SHA-256 over every file under `.devcontainer/` (sorted relative paths, each with its bytes;
- * links followed), hex. A missing folder hashes as empty.
+ * SHA-256 over every file under `.devcontainer/` but the CLI's lockfile (sorted relative paths, each
+ * with its bytes; links followed), hex. A missing folder hashes as empty.
  */
 export function configHash(root) {
   const base = path.join(root, '.devcontainer');
@@ -73,7 +76,7 @@ export function configHash(root) {
       const r = rel ? `${rel}/${name}` : name;
       const st = fs.statSync(path.join(base, r), { throwIfNoEntry: false });
       if (st?.isDirectory()) walk(r);
-      else if (st?.isFile()) files.push(r);
+      else if (st?.isFile() && r !== CLI_LOCKFILE) files.push(r);
     }
   };
   if (fs.existsSync(base)) walk('');
@@ -161,15 +164,15 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   };
   const rebuild = argv.length === 1 && argv[0] === 'rebuild';
   const hashFile = path.join(root, HASH_FILE);
-  const hash = configHash(root);
   const stored = fs.existsSync(hashFile) ? fs.readFileSync(hashFile, 'utf8').trim() : null;
-  const changed = stored !== null && stored !== hash;
+  const changed = stored !== null && stored !== configHash(root);
   if (changed && !rebuild) log(CHANGED);
   // up prints its result as JSON: on stderr, so the command's stdout stays its own.
   const up = run(upArgs(root, { rebuild: rebuild || changed }), ['inherit', 2, 'inherit']);
   if (up === 0) {
+    // Hashed after up: what up itself wrote into .devcontainer/ is part of the state it started.
     fs.mkdirSync(path.dirname(hashFile), { recursive: true });
-    fs.writeFileSync(hashFile, `${hash}\n`);
+    fs.writeFileSync(hashFile, `${configHash(root)}\n`);
   }
   if (up !== 0 || rebuild) return up;
   return run(execArgs(root, argv), 'inherit');
