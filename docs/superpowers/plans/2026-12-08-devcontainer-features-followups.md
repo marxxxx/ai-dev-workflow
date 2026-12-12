@@ -223,5 +223,5 @@ fixed ones are listed at the end.
 - Login-shell PATH: reproduced with `docker run --user dev ai-dev-workflow:latest bash -lc 'command -v claude adw-configure'`
   (Debian's `/etc/profile` resets PATH; only `/usr/local/bin/adw-configure` was found). Not checked under
   `devcontainer exec` (whether `userEnvProbe` already restores PATH) or in a VS Code integrated terminal. The
-  `/etc/profile.d` snippets are harmless if it does. The dotnet-stack Feature scenario was not run during this
-  change, so its login-shell check in `features/test/dotnet-stack/test.sh` is unexecuted: run it before a release.
+  `/etc/profile.d` snippets are harmless if it does. The dotnet-stack Feature scenario passed locally on 2026-12-12
+  (`node features/run-tests.mjs -f dotnet-stack -i ai-dev-workflow-base:latest`), including its login-shell check.
