@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROJECT_FILE, CUSTOM_DIR } from './constants.mjs';
+import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
+import { writeAll, checkAll } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
 function writeProject(root, config) {
@@ -556,3 +557,21 @@ test('a gitea login containing a space stays one shell argument in the rendered 
   }
 });
 
+test('generate writes the launchers and check reports a stale one', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+    fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}');
+    const log = console.log;
+    const err = console.error;
+    console.log = () => {};
+    console.error = () => {};
+    try {
+      writeAll(renderAll(root), root);
+      assert.equal(fs.statSync(path.join(root, LAUNCHERS.sh)).mode & 0o111, 0o111);
+      assert.equal(checkAll(renderAll(root), root), 0);
+      fs.appendFileSync(path.join(root, LAUNCHERS.mjs), '// edited\n');
+      assert.equal(checkAll(renderAll(root), root), 1);
+    } finally { console.log = log; console.error = err; }
+  } finally { cleanup(); }
+});

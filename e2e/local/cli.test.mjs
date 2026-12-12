@@ -16,13 +16,15 @@ import { USAGE, main, parseE2eArgs, runE2e, timestamp } from './cli.mjs';
 import { runSetup } from './setup.mjs';
 import { OPENCODE_LOGIN_HELP, composeProject } from './session.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
+import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
 
 const GENERATE = fileURLToPath(new URL('../../agent-src/generate.mjs', import.meta.url));
 const E2E_SECTION = '# Agents\n\n## End-to-end testing\n\nStart with `npm start`, open http://localhost:3000/.\n';
 const DEPS = { ...metrics, ccusageUsage: () => ({ ccusageTotal: null, deviation: null, warning: null, cost: 0.5, models: null }) };
 const TICKET_FILE = '---\nstatus: review\n---\n\nbody\n\n---\n## Approved Spec\n\nthe spec\n\n---\n## Implementation Summary\n\nTested end to end.\n\n---\n## Cost Summary\n\n$1\n';
 
-// A consumer project root with compose file and .adw/project.json; `e2e` is its e2e block.
+// A consumer project root with compose file and .adw/project.json; `e2e` is its e2e block. adw e2e still runs on
+// the compose setup, which assertCurrentLayout refuses since upgrade migrates it: stubs() skips that check.
 function project(e2e = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-cli-'));
   mkdirSync(path.join(root, '.adw'), { recursive: true });
@@ -39,6 +41,7 @@ function stubs(root, over = {}) {
   const rec = (name, fn) => (...a) => { calls.push(name); return fn(...a); };
   const session = { prompt: async () => 'ok', close: rec('close', () => null), appListening: rec('appListening', () => 0), cliVersion: (h) => `${h} 1.0` };
   const deps = {
+    assertCurrentLayout: () => {},
     isTTY: { stdin: false, stdout: false },
     env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok-secret', PATH: process.env.PATH }, home: path.join(root, 'home'), uid: 1000, gid: 1000,
     exec: (cmd, args, opts = {}) => {
@@ -127,7 +130,7 @@ test('non-TTY run without compose file asks nothing and fails as today', async (
   s.deps.cmdInit = async () => { asked++; return 0; };
   const code = await runE2e(opts(root), s.deps);
   assert.equal(code, 1);
-  assert.ok(s.out.some((l) => /^✗ preflight: .*\.adw[\\/]compose\.yml not found/.test(l)), s.out.join('\n'));
+  assert.ok(s.out.some((l) => /^✗ preflight: adw e2e does not support the Dev Container setup yet .*\.adw[\\/]compose\.yml is not there/.test(l)), s.out.join('\n'));
   assert.equal(asked, 0);
   rmSync(root, { recursive: true });
 });
@@ -135,11 +138,23 @@ test('non-TTY run without compose file asks nothing and fails as today', async (
 test('adw e2e refuses the old layout before any setup step', async () => {
   const root = project();
   writeFileSync(path.join(root, 'compose.ai-dev.yml'), 'services: {}\n');
-  const s = stubs(root);
+  const s = stubs(root, { assertCurrentLayout });
   let setups = 0;
   s.deps.runSetup = async () => { setups++; return { envAdditions: {} }; };
   assert.equal(await runE2e(opts(root), s.deps), 1);
   assert.ok(s.out.some((l) => l.startsWith('✗ Old adw layout found: ') && l.includes('compose.ai-dev.yml') && l.includes('upgrade')), s.out.join('\n'));
+  assert.equal(setups, 0);
+  assert.equal(s.exec.length, 0);
+  rmSync(root, { recursive: true });
+});
+
+test('adw e2e refuses an old compose setup before any setup step', async () => {
+  const root = project();
+  const s = stubs(root, { assertCurrentLayout });
+  let setups = 0;
+  s.deps.runSetup = async () => { setups++; return { envAdditions: {} }; };
+  assert.equal(await runE2e(opts(root), s.deps), 1);
+  assert.ok(s.out.includes("✗ Old compose setup found (.adw/compose.yml). Run adw's `upgrade` command to move it to a Dev Container."), s.out.join('\n'));
   assert.equal(setups, 0);
   assert.equal(s.exec.length, 0);
   rmSync(root, { recursive: true });
@@ -270,7 +285,7 @@ test('preflight: an unset e2e.env name, a missing compose file and an unresolvab
     assert.equal(await runE2e(opts(root), s.deps), 1);
     const text = s.out.join('\n');
     assert.match(text, /e2e\.env: AZURE_API_KEY is not set/);
-    assert.match(text, /\.adw[\\/]compose\.yml not found/);
+    assert.match(text, /adw e2e does not support the Dev Container setup yet .*\.adw[\\/]compose\.yml is not there/);
     assert.match(text, /base commit HEAD does not resolve/);
     assert.deepEqual(s.calls, []);
     assert.equal(s.exec.some((c) => c.argv.includes('compose')), false);

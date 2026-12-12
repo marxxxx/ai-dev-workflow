@@ -18,7 +18,9 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `.adw/project.json` | **you** — project identity + ticketing backend choice | yes |
 | `AGENTS.md` | **you** — create with your coding agent's native `/init`; `agent-dev` reads it first (add an [End-to-end testing](#end-to-end-testing) section for agent-run e2e checks) | yes |
 | `.adw/custom/` | **you** (optional) — per-project tweaks to the skill body (see [Customizing the skill](#customizing-the-skill)) | yes |
-| `.adw/compose*.yml`, `.adw/README.md`, `adw.sh`, `adw.ps1` | dev-container files, written once by `init` when you set up the container; yours afterwards (see [Run in a container](#run-in-a-container)) | yes |
+| `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards, `upgrade` only moves the version pins in them (see [Run in a container](#run-in-a-container)) | yes |
+| `.devcontainer/devcontainer-lock.json` | written by the Dev Container CLI on the first start: the digest of each Feature; it updates itself when `upgrade` moves the pins | yes |
+| `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | the launchers: generated, with a `DO NOT EDIT` banner; `generate` writes them and `check` flags drift | yes |
 | `.adw/.env` | per-machine container settings | no (git-ignored) |
 | `docs/superpowers/{specs,plans}/` | written by superpowers when a change needs them; the agreed scope is also posted to the ticket | yes |
 | `docs/adr/` (or your project's ADR folder) | **you** — [architecture decision records](#architecture-decisions-adrs), written by the `adr` skill, for example when an `agent-dev` run makes an architecture decision | yes |
@@ -85,7 +87,7 @@ and logged in — see [Gitea backend setup](docs/gitea-backend-setup.md).
 |---|---|
 | `generate` (default) | Render all platform files to the project root |
 | `check` | Render in memory and diff against disk; exit 1 on drift (CI / pre-commit gate) |
-| `upgrade` | The command for every version bump. First moves the files of the pre-v0.40 layout into `.adw/` and renames the launchers, listing each. Deletes the files the pre-v0.23 workflow generated and strips obsolete keys from `.adw/project.json`, then `generate`s, then installs or updates the pinned [show-me](#reviewing-specs-and-plans-with-show-me) skill (unless `"skills": { "show-me": false }`). Only deletes files carrying the generator's banner for a removed unit; other skills and subagents are never touched. A failed skill install is a warning with the manual command, never an error. `--dry-run` lists the changes without writing anything. See [Updating](#updating). |
+| `upgrade` | The command for every version bump. First moves the files of the pre-v0.40 layout into `.adw/` and deletes the old launchers (the generator writes `adw.sh` / `adw.ps1`), listing each, then moves a Docker Compose container setup to a Dev Container. Deletes the files the pre-v0.23 workflow generated and strips obsolete keys from `.adw/project.json`, then `generate`s, then installs or updates the pinned [show-me](#reviewing-specs-and-plans-with-show-me) skill (unless `"skills": { "show-me": false }`). Only deletes files carrying the generator's banner for a removed unit; other skills and subagents are never touched. A failed skill install is a warning with the manual command, never an error. `--dry-run` lists the changes without writing anything. See [Updating](#updating). |
 | `init` | Interactive onboarding: prompts for project name, repository, ticketing backend (for azure-devops, the org/project and process template, pre-filling the state mapping; for gitea, the `tea` login profile), asks whether to install the [show-me](#reviewing-specs-and-plans-with-show-me) skill (default yes; runs `npx skills add`), then writes `.adw/project.json`. It prints the [tooling](#tooling) for you to install, and points you to create `AGENTS.md` with your coding agent's native `/init`. Falls back to a template scaffold when stdin is not a TTY. Never overwrites without confirmation. |
 | `e2e` | `adw e2e <base-commit\|.> <ticket> [harness]`: replay `agent-dev` on one of your tickets in a throwaway clone and score the result. See [E2E on your project](#e2e-on-your-project). |
 
@@ -297,6 +299,8 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
+**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `adw e2e` does not support the Dev Container setup yet. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept.
+
 **Upgrading to v0.44.1.** `architecture` gives a boundary and a node different ids, so diagrams whose
 cluster is named after one of its modules render again. `upgrade` does it.
 
@@ -440,9 +444,10 @@ and asks nothing, the run tells it to carry on (counted as `nudged`) instead of 
 Prerequisites: Docker and a git repo. On the first run `adw e2e` asks for the rest and writes it:
 
 - `.adw/project.json`, if there is none: it offers the `init` interview first;
-- the container files (`.adw/compose.yml`), if `init` did not write them. The run builds a thin layer with
+- the container files, if `init` did not write them. The run builds a thin layer with
   `acpx` and the ACP adapters on your dev image (about 480 MB, cached until the image or the pins change; older
-  layers are removed; the build uses your proxy variables and `AGENT_CA_DIR`);
+  layers are removed; the build uses your proxy variables and `AGENT_CA_DIR`). `adw e2e` does not support the
+  Dev Container setup (`.devcontainer/`) yet;
 - the `e2e` block of `.adw/project.json`: the agent's harness and model, the judge model, `testCommand`, provider
   variables and the language, shown before it is written;
 - values that `e2e.env` names but nothing sets (secrets are read without echo). They can be saved to `.adw/.env`
@@ -516,39 +521,75 @@ the report warns that it is self-judging.
 The workflow ships a **container runtime** with Claude Code, Codex, OpenCode, Serena,
 Playwright/Chromium, Context7, Azure DevOps MCP, Azure CLI (with the `azure-devops` extension),
 Superpowers and ccusage.
-Answer **yes** to *Set up the dev container?* during `init`: it writes `.adw/compose.yml`
-(preset with the published image for the detected stack: Node, .NET or generic), a
-certificate overlay, the launchers `adw.sh` / `adw.ps1` and `.adw/README.md` with the logins
-for your coding agents and ticketing backend, then prints the exact next steps. It also asks
-whether to enable the Docker overlay (`AGENT_DIND=1`, root-equivalent) and company root
-certificates (`AGENT_CA_DIR`), and writes those to the git-ignored `.adw/.env`. These files are
-project-owned. Run the generator on the host; the image does not install or run it. The launchers
-pull the newest build of the image before each start, or rebuild a project image that
-`.adw/compose.yml` builds (`build:`) on the newest base image.
+Answer **yes** to *Set up the dev container?* during `init`: it writes `.devcontainer/devcontainer.json`
+(the published base image and the Features for your harnesses, detected stack and ticketing backend), the launchers
+`adw.sh` / `adw.ps1` (with `.adw/launch.mjs`) and `.adw/README.md` with the logins for your coding agents and
+ticketing backend, then prints the exact next steps. It also asks whether to add the Docker daemon
+(the `docker-in-docker` Feature, root-equivalent) and company root certificates (`AGENT_CA_DIR`, in the
+git-ignored `.adw/.env`; a `.devcontainer/Dockerfile` then trusts them). `devcontainer.json` and the README are
+project-owned; `upgrade` only moves the Feature and base image pins in `devcontainer.json`. Run the generator on
+the host; the container does not install or run it. The launchers start the container with the pinned Dev
+Container CLI (they need Node.js 24 or later on the host), and VS Code opens the same container with
+*Dev Containers: Reopen in Container*.
 
 ```bash
 ./adw.sh claude --dangerously-skip-permissions   # PowerShell: .\adw.ps1 …
 ```
 
-Two derived images add app-facing runtimes (`ai-dev-workflow-node`, `ai-dev-workflow-dotnet`). The
-container assets live under `docker/` and are **hand-maintained, not generated**. See
-[`docker/README.md`](docker/README.md) for the run model, mounts, auth/persistence, UID/GID mapping,
-and how a consuming project extends the base.
+The container is composed from Dev Container Features, so a project takes only what it uses. Each of these
+goes into the `features` of `.devcontainer/devcontainer.json`; `init` writes the version pins
+(`ghcr.io/marxxxx/ai-dev-workflow/<id>:<version>`, shown here as `<v>`).
 
-To work on **this repository itself** in a container — tool stack only, without the generated
-`agent-dev` skill — use the repo-root `compose.ai-dev.yml` (it sets
-`AGENT_TOOLSTACK_ONLY=1`):
+Claude Code only:
+
+```json
+"features": {
+  "ghcr.io/marxxxx/ai-dev-workflow/toolstack:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/claude-code:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/superpowers:<v>": {}
+}
+```
+
+All three harnesses with the MCP servers:
+
+```json
+"features": {
+  "ghcr.io/marxxxx/ai-dev-workflow/toolstack:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/claude-code:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/codex:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/opencode:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/superpowers:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/serena:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/playwright:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/context7:<v>": {}
+}
+```
+
+Plain toolstack, no harness (for a project that only wants the tools and the state volume):
+
+```json
+"features": { "ghcr.io/marxxxx/ai-dev-workflow/toolstack:<v>": {} }
+```
+
+Stack and backend Features (`node-stack`, `dotnet-stack`, `github-cli`, `tea`, `azure-cli`, `docker-in-docker`)
+add to any of these. The container assets live under `docker/` and `features/` and are **hand-maintained, not
+generated**. See [`docker/README.md`](docker/README.md) for the run model, mounts, auth/persistence and how a
+consuming project extends the base, and each Feature's README under `features/src/<id>/`.
+
+To work on **this repository itself** in a container, use its own `./adw.sh` (it dogfoods the same
+`.devcontainer/devcontainer.json`, without the generated `agent-dev` skill):
 
 ```bash
-export PROJECT_ROOT="$(pwd)" HOST_UID="$(id -u)" HOST_GID="$(id -g)"
-docker compose -f compose.ai-dev.yml run --rm ai-dev-workflow bash
+./adw.sh claude --dangerously-skip-permissions
 ```
 
 See [`docker/README.md`](docker/README.md) → *Working on this repo in a container*.
 
 Behind a TLS-inspecting corporate proxy, set `AGENT_CA_DIR` and the proxy variables in the
-project's git-ignored `.adw/.env`; the launchers add the certificate overlay and the published
-images install the certificates at startup, so no per-company image build is needed. See
+project's git-ignored `.adw/.env`; the launchers copy the certificates into `.devcontainer/certs/`, which the
+`.devcontainer/Dockerfile` that `init` writes trusts before the Features install (to switch certificates on
+later, see the project's `.adw/README.md` section 4). A changed `.devcontainer/` recreates the container on
+the next start. See
 [`docker/README.md`](docker/README.md) → *Corporate TLS inspection*.
 
 **End-to-end self-test.** `node e2e/run.mjs run` exercises the whole workflow in Claude Code, Codex

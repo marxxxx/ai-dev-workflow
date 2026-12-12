@@ -9,10 +9,10 @@
 //   ai-dev-workflow check                        render in-memory, diff against disk, exit 1 on drift
 //   ai-dev-workflow init                          interactive onboarding → .adw/project.json
 //   ai-dev-workflow init --answers <file.json>    non-interactive onboarding from a JSON answers file
-//   ai-dev-workflow upgrade [--dry-run]           move the old root layout into .adw/, delete ≤0.22 generated files +
-//                                                 obsolete config keys, generate, then install/update the pinned
-//                                                 third-party skills (show-me) and name fixes the project-owned
-//                                                 .adw/compose.yml needs
+//   ai-dev-workflow upgrade [--dry-run]           move the old root layout into .adw/, move an old compose setup
+//                                                 (.adw/compose*.yml) to a Dev Container, delete ≤0.22 generated
+//                                                 files + obsolete config keys, bump the adw pins in .devcontainer/,
+//                                                 generate, then install/update the pinned third-party skills (show-me)
 //   ai-dev-workflow e2e <base-commit|.> <ticket> [harness] [--repetitions n] [--model m] [--ticket-file f] [--baseline runDir]
 //                                                 [--no-input] [--answers file] [--reconfigure]
 //                                                 replayable E2E run of agent-dev on a ticket (e2e/local/cli.mjs)
@@ -30,21 +30,23 @@
 // re-exports the public API for back-compat with in-process tests and external importers.
 // The implementation lives in the feature modules under agent-src/lib/:
 //   constants · serialize · identity · config · tokens · units · ticketing · renderers ·
-//   onboard · pipeline · upgrade · skills · layout · container
+//   onboard · pipeline · upgrade · skills · layout · container · devcontainer-migrate · pins
 //
 // Zero dependencies: node builtins only. Writes LF line endings on every platform.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { argValue, PROJECT_FILE, README_FILE } from './lib/constants.mjs';
+import { argValue, CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, LAUNCHERS, PROJECT_FILE, README_FILE } from './lib/constants.mjs';
 import { assertCurrentLayout, migrateLayout } from './lib/layout.mjs';
 import { cmdInit } from './lib/onboard.mjs';
 import { renderAll, writeAll, checkAll } from './lib/pipeline.mjs';
 import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from './lib/upgrade.mjs';
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
-import { containerWarnings } from './lib/container.mjs';
+import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
+import { migrateCompose } from './lib/devcontainer-migrate.mjs';
+import { keepOwnLaunchers, keptLauncherNote } from './lib/launchers.mjs';
 
 // ---------------------------------------------------------------------------
 // Aggregated public API — re-exported so importers keep using `generate.mjs`.
@@ -125,24 +127,36 @@ function main() {
     console.error(`Generation failed: ${err.message}`);
     process.exit(1);
   }
+  if (command === 'generate') {
+    // A launcher of the user's own is kept as <file>.orig before the generated one is written.
+    try {
+      for (const rel of keepOwnLaunchers(projectRoot, outputs.map((o) => o.path))) console.log(keptLauncherNote(rel, false));
+    } catch (err) {
+      console.error(err.message);
+      process.exit(1);
+    }
+  }
   const status = command === 'check' ? checkAll(outputs, projectRoot) : (writeAll(outputs, projectRoot), 0);
-  // Missing skills and container fixes are not drift: point at them, keep the exit status.
+  // Missing skills are not drift: point at them, keep the exit status.
   const project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
   for (const line of skillWarnings(projectRoot, project)) console.warn(line);
-  for (const line of containerWarnings(projectRoot)) console.warn(line);
+  for (const line of pinWarnings(projectRoot)) console.warn(line);
   process.exit(status);
 }
 
 /**
- * Move the old root layout into .adw/, remove what the ≤0.22 workflow left behind, write the
- * current outputs, then bring the pinned third-party skills up to date (see lib/skills.mjs).
- * Renders after the migration and before any deletion, so a config the generator rejects aborts
- * before anything is deleted. A conflict between an old and a new file stops everything.
+ * Move the old root layout into .adw/, move an old compose setup to a Dev Container, remove what the
+ * ≤0.22 workflow left behind, write the current outputs, then bring the pinned third-party skills up
+ * to date (see lib/skills.mjs). The config is rendered once before the compose migration and again
+ * after it, before any obsolete output is deleted, so a config the generator rejects aborts before
+ * anything is deleted. A conflict between an old and a new file, or a compose setup that could not
+ * be migrated completely, stops everything with exit 1.
  */
 function upgrade(projectRoot, dryRun) {
   const { changes, conflicts, edits } = migrateLayout(projectRoot, { dryRun });
   // Print what was done before any conflict stops the run: the moves already happened.
   for (const { from, to, kind } of changes) {
+    if (kind === 'delete') { console.log(`${dryRun ? 'Would delete' : 'Deleted'} ${from} (the launchers are generated now)`); continue; }
     const verb = kind === 'rewrite' ? (dryRun ? 'Would rewrite' : 'Rewrote') : (dryRun ? 'Would move' : 'Moved');
     console.log(`${verb} ${from} → ${to}`);
   }
@@ -158,9 +172,33 @@ function upgrade(projectRoot, dryRun) {
     console.log('Dry run: the remaining upgrade steps are listed once the files are in .adw/.');
     return 0;
   }
+  try {
+    renderAll(projectRoot); // validates the config before the compose migration writes or deletes anything
+  } catch (err) {
+    console.error(`Generation failed: ${err.message}`);
+    return 1;
+  }
+  // A launcher of the user's own whose <file>.orig exists already stops the run before anything is written.
+  if (fs.existsSync(path.join(projectRoot, DEVCONTAINER_FILE)) || fs.existsSync(path.join(projectRoot, COMPOSE_FILES.base))) {
+    keepOwnLaunchers(projectRoot, Object.values(LAUNCHERS), { dryRun: true });
+  }
+  const compose = migrateCompose(projectRoot, { dryRun });
+  if (compose.status === 'none') reportRetired(compose, dryRun);
+  else if (!reportCompose(compose, dryRun, changes)) return 1;
+  if (dryRun && compose.status === 'migrated') {
+    console.log('Dry run: the remaining upgrade steps are listed once the compose setup is migrated.');
+    return 0;
+  }
+  const bumped = bumpProjectPins(projectRoot, { dryRun });
+  for (const { file, changes: pins } of bumped) {
+    console.log(`${dryRun ? 'Would bump' : 'Bumped'} ${file}: ${pins.map((c) => `${c.from} → ${c.to}`).join(', ')}`);
+  }
+  if (bumped.length && !dryRun) {
+    console.log(`The next ./${LAUNCHERS.sh} recreates the container with the new pins; logins and caches on volumes are kept.`);
+  }
   let outputs;
   try {
-    outputs = renderAll(projectRoot);
+    outputs = renderAll(projectRoot); // again: the launchers render once devcontainer.json exists
   } catch (err) {
     console.error(`Generation failed: ${err.message}`);
     return 1;
@@ -174,12 +212,96 @@ function upgrade(projectRoot, dryRun) {
     console.warn(`Note: ${rel} belongs to the removed workflow; it is project-owned, so review and delete it yourself.`);
   }
   if (deleted.length === 0 && removed.length === 0) console.log('Nothing obsolete found.');
+  // The old compose files and launchers go only now that the outputs rendered, right before they are written.
+  for (const rel of compose.deleted) {
+    fs.rmSync(path.join(projectRoot, rel), { force: true });
+    console.log(`Deleted ${rel}${rel.startsWith('.adw/') ? '' : ' (the launchers are generated now)'}`);
+  }
+  for (const rel of keepOwnLaunchers(projectRoot, outputs.map((o) => o.path), { dryRun })) console.log(keptLauncherNote(rel, dryRun));
   if (!dryRun) writeAll(outputs, projectRoot);
   reportSkills(syncSkills(projectRoot, { dryRun }), { dryRun });
-  // The container files are project-owned: name the fixes, never apply them.
-  for (const line of containerWarnings(projectRoot)) console.warn(line);
+  if (!dryRun) for (const line of pinWarnings(projectRoot)) console.warn(line);
+  if (compose.status === 'migrated') printComposeFollowUps(compose, console.log);
   if (dryRun) console.log(`Dry run: would generate ${outputs.length} file(s); nothing was written.`);
   return 0;
+}
+
+/** Notes and the docs that still describe the compose setup (listed, never edited). */
+function printComposeFollowUps({ notes, docs }, print) {
+  if (notes.length) {
+    print('Notes on the migration:');
+    for (const note of notes) print(`  - ${note.replace(/\n/g, '\n    ')}`);
+  }
+  if (docs.length) {
+    print('These docs describe the old compose setup; update them by hand:');
+    for (const doc of docs) print(`  - ${doc}`);
+  }
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+const listOf = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+
+/**
+ * Print what the compose migration did (or, with `dryRun`, would do). Returns whether upgrade goes
+ * on: false for `partial` and `conflict`, after the task list (exit 1, nothing rendered).
+ * `layout` holds the changes of the old root layout migration that ran just before.
+ */
+function reportCompose(r, dryRun, layout = []) {
+  if (r.taken.length) {
+    console.error(`The old compose setup was not migrated: ${r.taken.join(', ')} already ${r.taken.length > 1 ? 'exist' : 'exists'}. Move ${r.taken.length > 1 ? 'them' : 'it'} aside, then run upgrade again; nothing was written.`);
+    return false;
+  }
+  if (r.status === 'conflict') {
+    console.error(`${DEVCONTAINER_FILE} already exists next to the old compose setup: finish the remaining items, then delete .adw/compose*.yml and run upgrade again. If ${DEVCONTAINER_FILE} is not from adw, move it aside and run upgrade again.`);
+    printTasks(r);
+    return false;
+  }
+  const would = (done, planned) => (dryRun ? planned : done);
+  if (dryRun) {
+    console.log(`Old compose setup (${r.files.join(', ')}): ${r.summary}`);
+    for (const [label, items] of [['standard', r.standard], ['carried', r.carried], ['unknown', r.unknown]]) {
+      if (!items.length) { console.log(`  ${label}: none`); continue; }
+      console.log(`  ${label}:`);
+      for (const item of items) console.log(`    - ${item}`);
+    }
+  } else {
+    console.log(`${r.status === 'migrated' ? 'Migrated' : 'Partly migrated'} the old compose setup (${r.files.join(', ')}) to a Dev Container:`);
+  }
+  for (const rel of r.written) console.log(`  ${would('Wrote', 'Would write')} ${rel}`);
+  for (const rel of r.replaced) console.log(`  ${would('Replaced', 'Would replace')} ${rel} (the old template described the compose setup)`);
+  if (r.ignored.length) console.log(`  ${would('Added', 'Would add')} ${r.ignored.join(', ')} to .gitignore`);
+  if (r.certs?.copied.length) console.log(`  Copied ${r.certs.copied.join(', ')} from AGENT_CA_DIR to ${CERTS_DIR}/`);
+  if (dryRun && r.certsFrom) console.log(`  Would copy certificates from AGENT_CA_DIR to ${CERTS_DIR}/`);
+  if (r.envKeys.length) console.log(`  ${would('Commented out', 'Would comment out')} ${r.envKeys.join(', ')} in ${ENV_FILE} (obsolete with the Dev Container)`);
+  // The deletion itself happens once the outputs rendered (upgrade prints it then).
+  if (dryRun) for (const rel of r.deleted) console.log(`  Would delete ${rel}${rel.startsWith('.adw/') ? '' : ' (the launchers are generated now)'}`);
+  if (r.status === 'migrated') return true;
+  // The old root layout migration already deleted its launchers and rendered the new README.
+  const rootLaunchers = layout.filter((c) => c.kind === 'delete').map((c) => c.from);
+  const readmeRendered = layout.some((c) => c.kind === 'rewrite' && c.to === README_FILE);
+  const stay = ['.adw/compose*.yml', ...(rootLaunchers.length ? [] : ['the old launchers']), ENV_FILE, ...(readmeRendered ? [] : [README_FILE])];
+  console.error(`The old compose setup ${dryRun ? 'would not be' : 'could not be'} migrated completely: ${listOf(stay)} stay as they are${dryRun ? '' : '; the new files above are written'}.`);
+  if (rootLaunchers.length) {
+    console.error(`${listOf(rootLaunchers)} ${rootLaunchers.length > 1 ? 'were' : 'was'} removed with the old root layout (${rootLaunchers.length > 1 ? 'they' : 'it'} named the root compose files); until you finish, start the old setup with: PROJECT_ROOT="$PWD" docker compose --project-directory . -f .adw/compose.yml run --rm ai-dev-workflow`);
+  }
+  printTasks(r);
+  return false;
+}
+
+/** What the run after a finished migration retired (status `none`): obsolete .adw/.env keys, the old README. */
+function reportRetired(r, dryRun) {
+  if (r.envKeys.length) console.log(`${dryRun ? 'Would comment out' : 'Commented out'} ${r.envKeys.join(', ')} in ${ENV_FILE} (obsolete with the Dev Container)`);
+  for (const rel of r.replaced) console.log(`${dryRun ? 'Would replace' : 'Replaced'} ${rel} (the old template described the compose setup)`);
+}
+
+/** The numbered items left to the user, the notes and the docs to update, then how to finish. */
+function printTasks({ unknown, notes, docs }) {
+  if (unknown.length) {
+    console.error('To finish the migration by hand (in .devcontainer/):');
+    unknown.forEach((item, i) => console.error(`  ${i + 1}. ${item}`));
+  }
+  printComposeFollowUps({ notes, docs }, console.error);
+  console.error('Carry everything above over, then delete .adw/compose*.yml and run upgrade again.');
 }
 
 // Realpath argv[1] before comparing: when this file is invoked through a symlinked bin

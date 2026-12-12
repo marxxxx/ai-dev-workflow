@@ -1,6 +1,6 @@
 {
   "id": "dotnet-stack",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "name": "ADW .NET stack",
   "description": "The pinned .NET SDK, dotnet-ef and the ASP.NET Core HTTPS development certificate, trusted at every start (IMAGE_VARIANT=dotnet). Needs Debian 12 (bookworm).",
   "containerEnv": {

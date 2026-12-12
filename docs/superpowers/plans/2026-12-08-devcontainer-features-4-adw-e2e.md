@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-07-devcontainer-features-design.md` (section "`adw e2e`"). Overview: `docs/superpowers/plans/2026-12-08-devcontainer-features-overview.md`.
 
-**Branch:** `feat/143-4-adw-e2e` from `feat/143-devcontainer-features` after PR 1 and PR 3 are merged there; PR targets `feat/143-devcontainer-features`.
+**Branch:** `feat/143-4-adw-e2e` from `feat/143-devcontainer-features` after PR 1, PR 2 and PR 3 are merged there; PR targets `feat/143-devcontainer-features`.
 
 ## Global Constraints
 
@@ -27,7 +27,7 @@
 1. **Two trials (or a trial and its judge) in compose mode at the same time**: they must not share a compose project, database volume or state volume. Test in Task 2 (`overrideConfig: compose mode names a per-trial compose project`) and Task 3 (`agent and judge containers get different compose projects and id labels`).
 2. **Ctrl-C during `devcontainer up`** (the image build of a large project): nothing of the trial may stay behind. Test in Task 2 (`startSession tears down after a failed up, including named volumes`) and Task 3 (`onSignal removes every active dev container`).
 3. **A project's `devcontainer.json` that publishes ports** (`appPort`, `-p` in `runArgs`, compose `ports:`): trials running side by side must not collide. Test in Task 1 (`overrideConfig strips published ports in both modes`).
-4. **A project without `.devcontainer/devcontainer.json`** (not migrated yet, or no container): the setup offers to write it, and a scripted run fails with a clear message instead of a compose error. Test in Task 4 (`stepContainerFiles: offers init's container questions when devcontainer.json is missing`).
+4. **A project without `.devcontainer/devcontainer.json`** (not migrated yet, or no container): the setup offers to write it, and a scripted run fails with a clear message instead of a compose error. PR 3 already moved `stepContainerFiles` to the Dev Container (Plan 3 Tasks 4 and 9, tests `stepContainerFiles: offers init's container questions when devcontainer.json is missing` and `… an old compose setup fails with the upgrade message`); Task 4 here only checks that the later steps work on what it writes.
 5. **Logins copied from the project's own dev container** (the user logged in with `./adw.sh claude`): they come from the state volume's home tree and are deleted after the run. Test in Task 4 (`copyProjectLogins reads /var/lib/adw/state/home and the caller removes the copy`).
 
 ---
@@ -145,7 +145,7 @@ test('onSignal removes every active dev container', () => {});
 - Modify: `e2e/local/setup.mjs`, `e2e/local/setup.test.mjs`
 
 **Interfaces:**
-- `stepContainerFiles({ root, prompter })`: checks `DEVCONTAINER_FILE`. When it is missing, it asks `No dev container (.devcontainer/devcontainer.json). Set it up now? (Y/n)` and then runs PR 3's `askContainer`/`setUpContainer`. If `.adw/compose.yml` exists instead, it fails with the upgrade message from `assertCurrentLayout`.
+- `stepContainerFiles` is done in PR 3 (Plan 3 Tasks 4 and 9): it checks `DEVCONTAINER_FILE`, offers `askContainer`/`setUpContainer` and refuses `.adw/compose.yml` with the upgrade message. Nothing to change here.
 - `projectExec({ root, env, exec, argv, stdio = 'pipe', tty = false }) -> spawnSync result`: `devcontainer up --workspace-folder <root>` (the project's own container, as `./adw.sh` would start it) + `docker exec [-it] -u <remoteUser> -w <remoteWorkspaceFolder> <containerId> …argv`. Replaces `ownComposeRun`; used by the ticket import (`stepTicket`) and by `claude setup-token` (`tty: true`, `stdio: 'inherit'`).
 - `copyProjectLogins({ root, env, exec, harnesses, into }) -> string[]` (relative paths copied): finds the project's dev container (`docker ps -aq --filter label=devcontainer.local_folder=<root>`), `docker cp <id>:/var/lib/adw/state/home/<rel>` for `.codex/auth.json` and `.config/adw/opencode-credentials.json` (the files `stageCredentials` looks for) into `into` (the run's `fallbackHome`); a missing container or file is skipped. Replaces `projectVolume` and the volume copy.
 - The AGENTS.md draft (`setup` project): `upDevcontainer` on the clone with `idLabel: adw.e2e.setup=<composeProject(root,'setup')>`; teardown `removeDevcontainer`.
@@ -153,8 +153,6 @@ test('onSignal removes every active dev container', () => {});
 - [ ] **Step 1: Write the failing tests**
 
 ```js
-test('stepContainerFiles: offers init\'s container questions when devcontainer.json is missing', () => {});
-test('stepContainerFiles: an old compose setup fails with the upgrade message', () => {});
 test('copyProjectLogins reads /var/lib/adw/state/home and the caller removes the copy', () => {});
 test('the ticket import falls back to the CLI inside the project dev container', () => {});
 test('claude setup-token runs interactively in the project dev container', () => {});

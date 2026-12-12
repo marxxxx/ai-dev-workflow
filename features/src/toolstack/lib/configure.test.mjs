@@ -646,7 +646,7 @@ test('configure imports the legacy home once, before the Codex base config', t =
   writeFileSync(path.join(legacy, '.codex', 'auth.json'), '{"token":"old"}');
   const r = configure(options);
   assert.deepEqual(r.failed, []);
-  assert.match(logs.join('\n'), /\.codex/);
+  assert.ok(logs.includes('imported .codex (2 files) from the old home'));
   const config = readCodexConfig(home);
   assert.equal(config.model, 'old');
   assert.equal(config.projects['/work'].trust_level, 'trusted');

@@ -9,9 +9,9 @@ every remaining item has an issue.
 | PR | Branch | State |
 |---|---|---|
 | 1 | `feat/143-1-features` | merged (#149) into `feat/143-devcontainer-features`; the first GHCR publish succeeded on 2026-12-10. |
-| 2 | `feat/143-2-internal` | implemented on `feat/143-2-internal`, not pushed; Harbor regression run pending (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
-| 3 | `feat/143-3-generator` | not started (`2026-12-08-devcontainer-features-3-generator.md`); read "Carry to Plan 3" below first |
-| 4 | `feat/143-4-adw-e2e` | not started (`2026-12-08-devcontainer-features-4-adw-e2e.md`); needs 1 and 3 |
+| 2 | `feat/143-2-internal` | merged (#152) into `feat/143-devcontainer-features` on 2026-12-11 (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
+| 3 | `feat/143-3-generator` | branched from the integration branch on 2026-12-11; plan checked against the code and updated (`2026-12-08-devcontainer-features-3-generator.md`) |
+| 4 | `feat/143-4-adw-e2e` | not started (`2026-12-08-devcontainer-features-4-adw-e2e.md`); needs 1, 2 and 3 |
 
 The integration branch `feat/143-devcontainer-features` is pushed, with the Step 0 CI commit.
 
@@ -33,7 +33,7 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
   `publishedBase` is pinned to `base@sha256:deba12d8…` (`2026.12.10`). The collection metadata
   `ghcr.io/marxxxx/ai-dev-workflow:latest` can stay private. `node docker/build.mjs published` works once every
   version in `features.json` is on GHCR, i.e. after the merge of a Feature change has run `features.yml`.
-- [ ] Plan 2 is implemented on `feat/143-2-internal` (not pushed). Before its PR merges:
+- [ ] Plan 2 is merged (#152, 2026-12-11). Confirm that these are settled:
   - CVE-2026-128145 (.NET SDK 10.0.405's `dotnet-user-jwts`) is accepted in `docker/.trivyignore.yaml` until
     2027-03-11; drop the entry when an SDK with the fixed Microsoft.Bcl.Cryptography is pinned.
   - The node, dotnet and dind images were scanned locally only as a rootfs (disk space); CI runs the first
@@ -41,7 +41,8 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
   - Run the Harbor regression (`e2e-run` skill) on all three harnesses. Watch the seed hook: `adw-configure` runs
     startup hooks with a 120 s timeout, and the seed waits for Gitea; if it times out, run the seed from
     `adw-e2e-entrypoint.sh` directly.
-- [ ] Start Plan 3 on its own branch from the integration branch.
+- [x] Start Plan 3 on its own branch from the integration branch after #152 (PR 3 needs PR 2's `publishedBase` pin
+  and `devcontainer-fixture`/`devcontainer-smoke`): `feat/143-3-generator`, 2026-12-11.
 
 ## Decisions taken during Plan 1
 
@@ -66,6 +67,12 @@ Also open to veto: `docker/.trivyignore.yaml` accepts CVE-2026-109461 (msal-node
 until 2027-03-01. Its statement that only the Entra login path is affected was not verified.
 
 ## Carry to Plan 3 (generator)
+
+Folded into Plan 3 on 2026-12-11: `localizeFeatures` (Task 10), the compose-shape mask advice (Task 6), the workspace
+default and `ADW_WORKSPACE` docs (Tasks 1 and 11), `importLegacyHome` (Task 6), the login-shell PATH (Task 6, reproduce
+first), the dogfood migration incl. `AGENT_TOOLSTACK_ONLY` (Tasks 7 and 10), the certificates test (Task 2; the full
+TLS-inspecting proxy stays a manual release check). Not folded in: the toolstack `install.sh` home-link parents (only
+matters when a nested home entry is added). Delete each item below once its task is done.
 
 - `localizeFeatures` (Task 9): the same `installsAfter` rewrite as in Plan 2; reuse `copyFeatures`.
 - The `check-host-artifacts` recipe now names a `devcontainer.json` mount `adw-nm-${devcontainerId}-<slug>`, the name
@@ -210,3 +217,11 @@ fixed ones are listed at the end.
 - `inventory.mjs check` reports a `versions.json` entry without its Feature, and `sync` removes it.
 - CVE-2026-109461 is accepted for `azure-cli/package-lock.json` only; the `purls` scope had extended the image's own
   entry for the same CVE to 2027-03-01.
+
+## Task 6 findings (2026-12-11)
+
+- Login-shell PATH: reproduced with `docker run --user dev ai-dev-workflow:latest bash -lc 'command -v claude adw-configure'`
+  (Debian's `/etc/profile` resets PATH; only `/usr/local/bin/adw-configure` was found). Not checked under
+  `devcontainer exec` (whether `userEnvProbe` already restores PATH) or in a VS Code integrated terminal. The
+  `/etc/profile.d` snippets are harmless if it does. The dotnet-stack Feature scenario passed locally on 2026-12-12
+  (`node features/run-tests.mjs -f dotnet-stack -i ai-dev-workflow-base:latest`), including its login-shell check.

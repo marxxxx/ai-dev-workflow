@@ -27,3 +27,23 @@ remote user, then runs its arguments.
 It needs a Debian or Ubuntu base image with Node 24 or newer. On a base without Node, add
 `ghcr.io/devcontainers/features/node` with `"version": "24"`: every Feature of the collection that needs Node
 installs after it.
+
+## Without adw
+
+The workspace is `ADW_WORKSPACE`, else the git toplevel, else the working directory. adw mounts the project at
+`/workspace`; the root entrypoint takes that path by default. A plain Dev Container mounts it at
+`/workspaces/<name>`, so either mount it at `/workspace` as adw does:
+
+```json
+"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+"workspaceFolder": "/workspace"
+```
+
+or tell the Feature where it is:
+
+```json
+"containerEnv": { "ADW_WORKSPACE": "${containerWorkspaceFolder}" }
+```
+
+With that, a volume mounted below the workspace (for example `${containerWorkspaceFolder}/node_modules`) is owned by the
+remote user as well.

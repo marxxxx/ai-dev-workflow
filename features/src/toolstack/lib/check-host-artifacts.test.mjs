@@ -32,7 +32,18 @@ test('warns about an unmasked node_modules holding host packages', t => {
   assert.match(warning, /@rollup\/rollup-win32-x64-msvc/);
   assert.match(warning, /"mounts" in \.devcontainer\/devcontainer\.json/);
   assert.match(warning, /\{ "source": "adw-nm-\$\{devcontainerId\}-apps-web", "target": "\/workspace\/apps\/web\/node_modules", "type": "volume" \}/);
-  assert.doesNotMatch(warning, /compose\.yml/);
+});
+
+test('check-host-artifacts advice names the devcontainer.json mount and the compose volume', t => {
+  const root = fixture(t);
+  tree(root, { 'apps/web/node_modules/@esbuild/win32-x64/pkg.json': '' });
+  const [warning] = findHostArtifacts({ root });
+  const lines = warning.split('\n');
+  const mount = lines.findIndex(line => line.includes('{ "source"'));
+  assert.ok(mount > 0);
+  assert.equal(lines[mount + 1], "  or, if .devcontainer/compose.yml defines the container, under the dev service's volumes:");
+  assert.equal(lines[mount + 2], '      - deps-apps-web:/workspace/apps/web/node_modules');
+  assert.match(lines[mount + 3], /^  and declare deps-apps-web under the top-level volumes:/);
 });
 
 test('stays silent once the node_modules is masked by a mount', t => {

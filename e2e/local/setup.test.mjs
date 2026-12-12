@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
+import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
 import { detectTestCommand, e2eChanges, makePrompter, ownComposeRun, projectVolume, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
 import { composeProject } from './session.mjs';
@@ -38,27 +38,40 @@ test('stepProjectConfig: nothing to do with an .adw/project.json or without a pr
   rmSync(root, { recursive: true });
 });
 
-test('stepContainerFiles: writes the files on yes and git-ignores .adw/.env', async () => {
+test("stepContainerFiles: offers init's container questions when devcontainer.json is missing", async () => {
   const root = tmp();
   putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
-  const prompter = createScriptedPrompter({ setup: { container: 'y' }, container: { enabled: 'y', stack: 'node' } });
+  const prompter = createScriptedPrompter({ setup: { container: 'y' }, container: { enabled: 'y', stack: 'node', harnesses: 'claude' } });
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
-  assert.ok(existsSync(path.join(root, COMPOSE_FILES.base)));
+  assert.ok(existsSync(path.join(root, DEVCONTAINER_FILE)));
   assert.match(readFileSync(path.join(root, '.gitignore'), 'utf8'), /\.adw\/\.env/);
   rmSync(root, { recursive: true });
 });
 
-test('stepContainerFiles: no question when .adw/compose.yml exists; no write without an answer', async () => {
+test('stepContainerFiles: no question when devcontainer.json exists; no write without an answer', async () => {
   const root = tmp();
   const asked = [];
   const prompter = { ...createScriptedPrompter({}), ask: async (q) => { asked.push(q); return 'y'; } };
-  mkdirSync(path.join(root, '.adw'), { recursive: true });
-  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+  writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}\n');
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
   assert.deepEqual(asked, []);
-  rmSync(path.join(root, COMPOSE_FILES.base));
+  rmSync(path.join(root, DEVCONTAINER_FILE));
   await stepContainerFiles({ root, opts: {}, d: noop, prompter: createScriptedPrompter({}), state: {} });
-  assert.equal(existsSync(path.join(root, COMPOSE_FILES.base)), false);
+  assert.equal(existsSync(path.join(root, DEVCONTAINER_FILE)), false);
+  rmSync(root, { recursive: true });
+});
+
+test('stepContainerFiles: an old compose setup fails with the upgrade message', async () => {
+  const root = tmp();
+  putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
+  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  const asked = [];
+  const prompter = { ...createScriptedPrompter({}), ask: async (q) => { asked.push(q); return 'y'; } };
+  await assert.rejects(stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} }),
+    { message: "Old compose setup found (.adw/compose.yml). Run adw's `upgrade` command to move it to a Dev Container." });
+  assert.deepEqual(asked, []);
+  assert.equal(existsSync(path.join(root, DEVCONTAINER_FILE)), false);
   rmSync(root, { recursive: true });
 });
 

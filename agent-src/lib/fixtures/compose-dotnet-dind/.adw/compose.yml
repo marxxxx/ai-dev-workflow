@@ -1,12 +1,11 @@
-# Project-owned; written once by adw init. Start it with ./adw.sh or .\adw.ps1
-# (see .adw/README.md). Add services, ports and dependency volumes as your project needs; keep the
+# Synthetic fixture (regenerate with ../../regenerate.mjs): the first init template on the dotnet image, plus TZ.
+# Project-owned; written once by ai-dev-workflow init. Start it with ./ai-dev.sh or .\ai-dev.ps1
+# (see AI-DEV.md). Add services, ports and dependency volumes as your project needs; keep the
 # /workspace bind, agent-home, the capability set and the HOST_UID/HOST_GID settings.
-# Relative paths here resolve against the project root (the launchers pass --project-directory):
-# write ./db-init, not ../db-init.
-name: @@SLUG@@-ai
+name: fixture-ai
 services:
   ai-dev-workflow:
-    image: ${AGENT_IMAGE:-@@IMAGE@@}
+    image: ${AGENT_IMAGE:-marxx/ai-dev-workflow:dotnet-latest}
     working_dir: /workspace
     init: true
     stdin_open: true
@@ -16,13 +15,11 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # Root setup remaps dev and owns its home, then drops privileges. KILL lets the root init
-    # (tini) forward signals such as SIGWINCH to dev's processes; without it tini exits.
+    # Root setup remaps dev and owns its home, then drops privileges.
     cap_add:
       - CHOWN
       - DAC_OVERRIDE
       - FOWNER
-      - KILL
       - SETUID
       - SETGID
     environment:
@@ -37,6 +34,7 @@ services:
       http_proxy: ${http_proxy:-}
       https_proxy: ${https_proxy:-}
       no_proxy: ${no_proxy:-}
+      TZ: Europe/Vienna
     volumes:
       - type: bind
         source: ${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}
@@ -46,7 +44,6 @@ services:
       - type: volume
         source: agent-home
         target: /home/dev
-@@NODE_MOUNT@@
       # Container-only dependency trees. Each entry masks the host directory below it,
       # so the host install stays intact and Linux binaries never reach it. Add one per
       # node_modules of your project, and declare the volume at the bottom of this file.
@@ -57,5 +54,4 @@ services:
 
 volumes:
   agent-home:
-@@NODE_VOLUME@@
   # deps-apps-web:

@@ -1,12 +1,14 @@
 // Migration of the old root layout (ai-project.json, compose.ai-dev*.yml, ai-dev.sh, …) into .adw/.
-// Moves are plain filesystem renames: content is never changed and nothing is ever overwritten —
-// when the target exists, both stay and the pair is reported as a conflict.
+// Moves are plain filesystem renames: content is never changed and a move never overwrites — when
+// the target exists, both stay and the pair is reported as a conflict. The old launchers are deleted
+// (the generator writes adw.sh/adw.ps1) and AI-DEV.md is rendered fresh as .adw/README.md. The moved
+// compose files are then migrated to a Dev Container by `migrateCompose` (devcontainer-migrate.mjs).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { ADW_DIR, COMPOSE_FILES, CUSTOM_DIR, ENV_FILE, LAUNCHERS, PROJECT_FILE, README_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
-import { ensureLine, renderContainerFiles, replaceLine } from './container.mjs';
+import { HARNESSES, ensureLine, renderDevcontainerFiles, replaceLine } from './container.mjs';
 
 export const LEGACY_MOVES = [
   ['ai-project.json', PROJECT_FILE],
@@ -18,10 +20,11 @@ export const LEGACY_MOVES = [
   ['agent-custom', CUSTOM_DIR],
 ];
 
-// Rendered fresh from the current templates instead of moved: they were never customized.
+// Deleted: the generator writes the launchers (adw.sh, adw.ps1) itself now.
+export const LEGACY_DELETES = ['ai-dev.sh', 'ai-dev.ps1'];
+
+// Rendered fresh from the current template instead of moved: it was never customized.
 export const LEGACY_REWRITES = [
-  ['ai-dev.sh', LAUNCHERS.sh],
-  ['ai-dev.ps1', LAUNCHERS.ps1],
   ['AI-DEV.md', README_FILE],
 ];
 
@@ -35,13 +38,17 @@ function hasLine(file, line) {
 
 /** Existing old-layout paths, except .env.ai-dev (a teammate's local file stays until they upgrade). */
 export function legacyLayoutPaths(projectRoot) {
-  return [...LEGACY_MOVES, ...LEGACY_REWRITES].map(([from]) => from).filter((from) => from !== OLD_ENV && present(projectRoot, from));
+  return [...LEGACY_MOVES, ...LEGACY_DELETES.map((from) => [from]), ...LEGACY_REWRITES].map(([from]) => from).filter((from) => from !== OLD_ENV && present(projectRoot, from));
 }
 
+/** Throws for a project that `upgrade` has not moved yet: the old root layout, or the old compose setup. */
 export function assertCurrentLayout(projectRoot) {
   const found = legacyLayoutPaths(projectRoot);
   if (found.length) {
     throw new Error(`Old adw layout found: ${found.join(', ')}. Run adw's \`upgrade\` command to move them into .adw/.`);
+  }
+  if (present(projectRoot, COMPOSE_FILES.base)) {
+    throw new Error(`Old compose setup found (${COMPOSE_FILES.base}). Run adw's \`upgrade\` command to move it to a Dev Container.`);
   }
 }
 
@@ -59,18 +66,14 @@ export function migrateLayout(projectRoot, { dryRun = false } = {}) {
   }
   const ensureAdw = () => { if (!dryRun) fs.mkdirSync(adwDir, { recursive: true }); };
 
-  // Inputs of the launcher/README rewrite, read before anything moves so a broken project file
+  // Inputs of the README rewrite, read before anything moves so a broken project file
   // aborts with the tree untouched. Each file is read where it is now or will be after its move.
   const willRewrite = LEGACY_REWRITES.some(([from, to]) => present(projectRoot, from) && !present(projectRoot, to));
   const where = (to) => (present(projectRoot, to) ? to : LEGACY_MOVES.find(([, t]) => t === to)[0]);
   let project = {};
-  let slug;
   if (willRewrite) {
     const projectFile = where(PROJECT_FILE);
     project = readJson(abs(projectRoot, projectFile), projectFile, false) || {};
-    const composePath = abs(projectRoot, where(COMPOSE_FILES.base));
-    const composeText = fs.existsSync(composePath) && fs.statSync(composePath).isFile() ? fs.readFileSync(composePath, 'utf8') : '';
-    slug = /^name:\s*["']?(\S+?)-ai["']?\s*$/m.exec(composeText)?.[1];
   }
 
   for (const [from, to] of LEGACY_MOVES) {
@@ -81,17 +84,23 @@ export function migrateLayout(projectRoot, { dryRun = false } = {}) {
     changes.push({ from, to, kind: 'move' });
   }
 
+  for (const from of LEGACY_DELETES) {
+    if (!present(projectRoot, from)) continue;
+    if (!dryRun) fs.rmSync(abs(projectRoot, from), { force: true });
+    changes.push({ from, kind: 'delete' });
+  }
+
   let rendered;
   for (const [from, to] of LEGACY_REWRITES) {
     if (!present(projectRoot, from)) continue;
     if (present(projectRoot, to)) { conflicts.push({ from, to }); continue; }
-    rendered ??= renderContainerFiles({
+    rendered ??= renderDevcontainerFiles({
       name: project.project?.name || '',
       stack: 'generic',
+      harnesses: HARNESSES,
       backend: project.ticketing?.backend || 'file',
       giteaLogin: project.ticketing?.gitea?.login || '',
       projectDir: projectRoot,
-      slug,
     });
     const file = rendered.find((f) => f.path === to);
     if (!dryRun) {

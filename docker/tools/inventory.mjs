@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Container tool pins. tools/inventory.json is the single source of truth; this script
 // renders the derived pins (each Dev Container Feature's package.json + lockfile and pins.env, the base Dockerfile's
-// FROM/ARGs, the build tooling, the e2e ACP layer, the dind overlay's image, the agent skills config adw installs into
+// FROM/ARGs, the build tooling, the e2e ACP layer, the agent skills config adw installs into
 // projects, features/versions.json and features.json), checks them for drift and resolves upstream updates.
 // Host-side only; Node builtins only.
 //
@@ -36,8 +36,6 @@ export function versionOf(spec) {
 
 const DOCKER_DIR = fileURLToPath(new URL('..', import.meta.url));
 const INVENTORY = 'tools/inventory.json';
-// An init template; the inventory pins its image line.
-const DIND_OVERLAY = '../agent-src/container/compose.dind.yml';
 // Read by adw init/upgrade, which install these skills into consuming projects with `npx skills`.
 const SKILLS_CONFIG = '../agent-src/config/skills.json';
 // The ACP tooling adw e2e layers on a project's dev image (e2e/local/image), never part of the dev images.
@@ -101,7 +99,7 @@ const NPM_GROUPS = [
 const BASE_DOCKERFILE = 'base/Dockerfile';
 const FEATURES_CONFIG = '../agent-src/config/features.json';
 const FEATURE_REGISTRY = 'ghcr.io/marxxxx/ai-dev-workflow';
-const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), ...Object.keys(FEATURE_PINS).map(featurePinsFile), BASE_DOCKERFILE, DIND_OVERLAY, SKILLS_CONFIG];
+const DERIVED_FILES = [...NPM_GROUPS.map(group => group.manifest), ...Object.keys(FEATURE_PINS).map(featurePinsFile), BASE_DOCKERFILE, SKILLS_CONFIG];
 
 export const EXIT_REFRESH_DUE = 3;
 
@@ -167,8 +165,6 @@ export function renderDerivedFiles(inventory, current) {
     }
     rendered[file] = text;
   }
-  rendered[DIND_OVERLAY] = replaceLine(current[DIND_OVERLAY], /^ {4}image: docker:[^\r\n]*/m,
-    `    image: ${inventory.dindImage.reference}`, DIND_OVERLAY);
   rendered[SKILLS_CONFIG] = toJson({
     $comment: `Derived from docker/${INVENTORY} (agentSkills): edit that, then run node docker/tools/inventory.mjs sync.`,
     ...inventory.agentSkills,
@@ -437,7 +433,6 @@ export async function resolveUpdates(inventory, sources) {
     propose(name, [name], inventory[name], { reference: `${repoTag}@${digest}`, [key]: env[variable] });
   };
   await image('baseImage', 'node', 'NODE_VERSION');
-  await image('dindImage', 'docker', 'DOCKER_VERSION');
 
   const packuments = new Map();
   const packument = name => {
@@ -500,7 +495,7 @@ export async function resolveUpdates(inventory, sources) {
 }
 
 export function inventoryNames(inventory) {
-  return ['baseImage', 'dindImage', 'publishedBase', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.harnessNpmPackages ?? {}), ...Object.keys(inventory.e2eNpmPackages ?? {}),
+  return ['baseImage', 'publishedBase', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.harnessNpmPackages ?? {}), ...Object.keys(inventory.e2eNpmPackages ?? {}),
     ...Object.keys(inventory.buildNpmPackages ?? {}),
     ...Object.keys(inventory.systemTools), ...Object.keys(inventory.sourceRevisions), ...Object.keys(inventory.derivedImages),
     'skills', ...Object.keys(inventory.agentSkills.skills)];

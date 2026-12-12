@@ -9,8 +9,8 @@ generate the per-platform files.
 ## Workflow
 
 1. Edit a unit's `body.md` (shared, platform-neutral prose) or `manifest.json` (per-platform config).
-2. Run `npm test`, then render into a consuming project to inspect the output (this repo has no
-   `.adw/project.json` and no generated files of its own):
+2. Run `npm test`, then render into a consuming project to inspect the output (this repo commits no generated agent
+   units of its own):
 
    ```bash
    node agent-src/generate.mjs generate --root <project>
@@ -27,11 +27,13 @@ agent-src/
   lib/                         # feature modules the entrypoint composes:
     constants.mjs serialize.mjs identity.mjs config.mjs tokens.mjs units.mjs
     ticketing.mjs cost.mjs renderers.mjs onboard.mjs pipeline.mjs upgrade.mjs layout.mjs container.mjs skills.mjs
+    launchers.mjs pins.mjs devcontainer-migrate.mjs
   config/
     ai-workflow.json           # PACKAGE-owned config: ticket states/comment titles + runtime include paths
     ai-project.template.json   # scaffold template copied by `init` when non-interactive
     skills.json                # third-party skills (show-me) init/upgrade install with `npx skills`; derived from docker/tools/inventory.json
-  container/                   # dev-container templates `init` writes once (project-owned afterwards)
+  container/                   # devcontainer.json, certificates Dockerfile and .adw/README.md: templates `init` writes once
+                               # (project-owned afterwards); adw.sh, adw.ps1, launch.mjs: the launcher templates `generate` renders
                                # (container/README.md is the template for a project's .adw/README.md; it has @@...@@ placeholders)
   includes/
     ticketing-github.md        # ticket read/comment/status/PR — GitHub (gh CLI)
@@ -48,6 +50,8 @@ agent-src/
 <project-root>/
   .adw/project.json            # PROJECT-owned config: project/repository/git identity + ticketing backend choice
   .adw/custom/<agents|skills>/<name>/   # PROJECT-owned, optional: body.md (override) / append.md (extend)
+  .devcontainer/devcontainer.json       # PROJECT-owned, written once by `init`; `upgrade` only moves the adw version pins in it
+  adw.sh, adw.ps1, .adw/launch.mjs      # GENERATED launchers over the pinned devcontainer CLI (DO NOT EDIT banner, checked by `check`)
   .agents/skills/show-me/, .claude/skills/show-me/, skills-lock.json   # PROJECT-owned, written by `npx skills`
 ```
 

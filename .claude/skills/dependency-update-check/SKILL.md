@@ -21,8 +21,8 @@ upstream source, classify the available updates, and take the correct action for
 one adjustable-breaking PR, one (or a few) needs-a-decision issue(s). **Never mix unrelated change
 classes into one PR.**
 
-**The iron rule:** never hand-edit derived files (`e2e/local/image/package.json` and its lockfile, the `docker/base/Dockerfile` `ARG`/`FROM` lines, the `image:` line of
-`agent-src/container/compose.dind.yml`, `agent-src/config/skills.json`, `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
+**The iron rule:** never hand-edit derived files (`e2e/local/image/package.json` and its lockfile, the `docker/base/Dockerfile` `ARG`/`FROM` lines,
+`agent-src/config/skills.json`, `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
 `agent-src/config/features.json`, `docker/tools/build/`). Always go through `inventory.json` +
 `node docker/tools/inventory.mjs sync` (or `update`; both generate lockfiles with the base image's npm, so they need Docker), per `docker/README.md` and `AGENTS.md`.
 
@@ -125,7 +125,7 @@ there changes the image even when no changelog entry calls it breaking.
 ## Constraints
 
 - **Never hand-edit** the Feature pins and manifests, `e2e/local/image/package.json`, the `docker/base/Dockerfile`
-  `ARG`/`FROM` lines, the dind overlay's `image:` line or `agent-src/config/skills.json` — always route through `inventory.json` + `inventory.mjs sync`/`update`.
+  `ARG`/`FROM` lines or `agent-src/config/skills.json` — always route through `inventory.json` + `inventory.mjs sync`/`update`.
 - Keep the three outcome classes in **separate** PRs/issues; never combine a non-breaking bump and
   a breaking adjustment in one PR.
 - If `inventory.mjs check` reports drift you did not intend, **stop and fix it** before opening any

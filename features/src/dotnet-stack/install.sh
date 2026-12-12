@@ -36,6 +36,17 @@ rm -rf /var/lib/apt/lists/*
 install -d -m 0755 "$ADW/pins" "$ADW/startup.d"
 install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/dotnet-stack.env"
 
+# Debian's /etc/profile resets PATH, so a login shell (bash -l) would lose the Feature's containerEnv
+# prepends: put them back there, once.
+cat > /etc/profile.d/adw-dotnet-path.sh <<'PROFILE'
+for _adw_dir in /opt/dotnet-tools; do
+  case ":$PATH:" in *":$_adw_dir:"*) ;; *) PATH="$_adw_dir:$PATH" ;; esac
+done
+export PATH
+unset _adw_dir
+PROFILE
+chmod 0644 /etc/profile.d/adw-dotnet-path.sh
+
 # Honours the proxy and CA environment (curl, dotnet-install, NuGet).
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 DOTNET_NOLOGO=1 DOTNET_ROOT
 curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
