@@ -123,6 +123,26 @@ matters when a nested home entry is added). Delete each item below once its task
   until the trial ends; `projectExec` runs `up` once per copied login; `ticket-import` wraps an interrupt as a failed
   import; `cleanupSetup`'s unused `d`; renamed fixed-name volumes start empty in trials.
 
+## Test scenarios before the release
+
+- OpenCode showed Serena as `failed` in a dev container (reported 2026-12-13; project and moment unknown). Not
+  reproduced: in the WorkLog container (published Features, toolstack 1.0.6, OpenCode 2.4.4) `opencode mcp list` shows
+  `serena connected` (21 tools, 4.3 s), and no OpenCode log in any `adw-state-*` volume on the dev machine records a
+  Serena failure (Dursthelfer: 5.5–9 s). OpenCode's default MCP startup timeout is 30 s; Serena answers `tools/list`
+  in 1.4 s when run alone. Ruled out: the registration (`opencode.json` holds the right command, `SERENA_HOME` and
+  the `{env:…}` .NET variables, all set by `dotnet-stack`) and an empty `SERENA_HOME` (Serena still starts, but
+  degraded: `agent_interface: REPL`, 2 tools). Scenario at the end of #143, for a Node and a .NET project:
+  1. `./adw.sh rebuild`, then start `opencode` in the container at once (before and after `postStartCommand`
+     finished), and once from a VS Code terminal of the same container.
+  2. Open the MCP status in the TUI and run `opencode mcp list`; on `failed`, keep
+     `~/.local/share/opencode/log/opencode.log` (`mcp connect failed` lines) and the newest
+     `~/.cache/ai-dev-workflow/serena/logs/*/mcp_*.txt`.
+  3. With Claude Code and Codex running in the same container: each starts its own Serena on the same
+     `serena_config.yml`, which Serena rewrites at every start ("Legacy configuration was migrated").
+  A first, cold `opencode mcp list` printed "No MCP servers configured" while it started the background service; the
+  second call listed all three. Unrelated to the failure but seen: the pinned Serena logs that the OpenCode context
+  `ide-assistant` is deprecated and now named `claude-code` (`features/src/serena/install.sh`).
+
 ## Release PR
 
 - Stale code-scanning categories `container-image/{generic,node,dotnet}/` from the Docker Hub scans: close their
