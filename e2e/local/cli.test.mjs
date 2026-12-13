@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
+import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { fileURLToPath } from 'node:url';
 import * as metrics from '../lib/metrics.mjs';
 import { makeClaudeTrial } from '../lib/fixtures/make.mjs';
@@ -14,7 +14,8 @@ import { buildLocalTrialRecord } from './record.mjs';
 import { confirmAcceptance } from './acceptance.mjs';
 import { USAGE, main, parseE2eArgs, runE2e, timestamp } from './cli.mjs';
 import { runSetup } from './setup.mjs';
-import { OPENCODE_LOGIN_HELP, composeProject } from './session.mjs';
+import { OPENCODE_LOGIN_HELP, composeProject, startSession } from './session.mjs';
+import { uidImageName } from './devcontainer.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
 import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
 
@@ -23,21 +24,26 @@ const E2E_SECTION = '# Agents\n\n## End-to-end testing\n\nStart with `npm start`
 const DEPS = { ...metrics, ccusageUsage: () => ({ ccusageTotal: null, deviation: null, warning: null, cost: 0.5, models: null }) };
 const TICKET_FILE = '---\nstatus: review\n---\n\nbody\n\n---\n## Approved Spec\n\nthe spec\n\n---\n## Implementation Summary\n\nTested end to end.\n\n---\n## Cost Summary\n\n$1\n';
 
-// A consumer project root with compose file and .adw/project.json; `e2e` is its e2e block. adw e2e still runs on
-// the compose setup, which assertCurrentLayout refuses since upgrade migrates it: stubs() skips that check.
+// A consumer project root with .devcontainer/devcontainer.json and .adw/project.json; `e2e` is its e2e block.
 function project(e2e = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-cli-'));
   mkdirSync(path.join(root, '.adw'), { recursive: true });
-  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  mkdirSync(path.join(root, '.devcontainer'));
+  writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "image": "base" }\n');
   writeFileSync(path.join(root, PROJECT_FILE), JSON.stringify({ ticketing: { backend: 'file' }, e2e }));
   writeFileSync(path.join(root, 'issue.md'), '# Fälligkeitsdatum\n\nTodos bekommen ein Datum, das nicht leer ist und mit der Liste erscheint.\n');
   mkdirSync(path.join(root, 'home'));
   return root;
 }
 
-// Every external effect stubbed; `calls` is the order of the orchestration steps, `exec` every docker/git call.
+// The devcontainer CLI's result line of `up`.
+const upResult = (containerId) => ({ status: 0, stdout: `log\n${JSON.stringify({ outcome: 'success', containerId, remoteUser: 'dev', remoteWorkspaceFolder: '/workspace' })}\n`, stderr: '' });
+const IMAGE_DEVCONTAINER = (root) => ({ config: { image: 'base' }, file: path.join(root, DEVCONTAINER_FILE), dir: path.join(root, '.devcontainer'), composeMode: false });
+
+// Every external effect stubbed; `calls` is the order of the orchestration steps, `exec` every docker/git/npx call.
+// `up` returns the container ids cid-1, cid-2, … in order.
 function stubs(root, over = {}) {
-  const calls = []; const exec = []; const out = []; const seen = {};
+  const calls = []; const exec = []; const out = []; const seen = {}; let ups = 0;
   const rec = (name, fn) => (...a) => { calls.push(name); return fn(...a); };
   const session = { prompt: async () => 'ok', close: rec('close', () => null), appListening: rec('appListening', () => 0), cliVersion: (h) => `${h} 1.0` };
   const deps = {
@@ -45,8 +51,9 @@ function stubs(root, over = {}) {
     isTTY: { stdin: false, stdout: false },
     env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok-secret', PATH: process.env.PATH }, home: path.join(root, 'home'), uid: 1000, gid: 1000,
     exec: (cmd, args, opts = {}) => {
-      exec.push({ argv: [cmd, ...args], env: opts.env });
+      exec.push({ argv: [cmd, ...args], env: opts.env, input: opts.input });
       if (cmd === 'git') return { status: 0, stdout: 'abc123\n', stderr: '' };
+      if (cmd === 'npx' && args.includes('up')) return upResult(`cid-${++ups}`);
       return { status: 0, stdout: '', stderr: '' };
     },
     createSandbox: rec('sandbox', ({ trialDir }) => {
@@ -57,7 +64,7 @@ function stubs(root, over = {}) {
       return { work, origin: path.join(trialDir, 'origin.git') };
     }),
     startSession: rec('session', (a) => { seen.session = a; return session; }),
-    ensureE2eImage: rec('image', (a) => { seen.image = a; return { image: 'img:1', imageId: 'sha256:1', tag: 'adw-e2e:abc', overrideFile: '/run/o.yml', mountPoints: [{ path: 'n_m', file: false }] }; }),
+    ensureE2eImage: rec('image', (a) => { seen.image = a; return { image: 'img:1', imageId: 'sha256:1', tag: 'adw-e2e:abc', devcontainer: IMAGE_DEVCONTAINER(root), mountPoints: [{ path: 'n_m', file: false }] }; }),
     makeDecide: rec('makeDecide', (a) => { seen.decide = a; return () => ({ action: 'done', stuck: false }); }),
     runConversation: rec('conversation', async (a) => { seen.conversation = a; return { turns: 2, humanAsked: 0, done: true, stuck: false, error: null }; }),
     askHuman: () => 'x',
@@ -87,6 +94,10 @@ function stubs(root, over = {}) {
 const opts = (root, over = {}) => ({ baseCommit: 'HEAD', ticket: 7, harness: 'claude-code', repetitions: 1, model: null,
   ticketFile: path.join(root, 'issue.md'), baseline: null, root, ...over });
 const downs = (exec) => exec.filter((c) => c.argv.includes('down')).map((c) => c.argv[c.argv.indexOf('-p') + 1]);
+const ups = (exec) => exec.filter((c) => c.argv[0] === 'npx' && c.argv.includes('up'));
+const flag = (argv, name) => argv[argv.indexOf(name) + 1];
+const removed = (exec) => exec.filter((c) => c.argv[1] === 'rm' && c.argv[2] === '-f').map((c) => c.argv.at(-1));
+const imagesRemoved = (exec) => exec.filter((c) => c.argv[1] === 'image' && c.argv[2] === 'rm').map((c) => c.argv[3]);
 const runJson = (root) => JSON.parse(readFileSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/run.json'), 'utf8'));
 
 test('parseE2eArgs: positionals and flags; the harness is optional', () => {
@@ -122,16 +133,17 @@ test('main: a usage error exits 2 with the usage line first; --help exits 0', as
   assert.equal(await main(['--help'], { log: (s) => out.push(s) }), 0);
 });
 
-test('non-TTY run without compose file asks nothing and fails as today', async () => {
+test('preflight: a project without .devcontainer/devcontainer.json fails with the init message', async () => {
   const root = project();
-  rmSync(path.join(root, COMPOSE_FILES.base));
+  rmSync(path.join(root, DEVCONTAINER_FILE));
   const s = stubs(root);
   let asked = 0;
   s.deps.cmdInit = async () => { asked++; return 0; };
   const code = await runE2e(opts(root), s.deps);
   assert.equal(code, 1);
-  assert.ok(s.out.some((l) => /^✗ preflight: adw e2e does not support the Dev Container setup yet .*\.adw[\\/]compose\.yml is not there/.test(l)), s.out.join('\n'));
+  assert.ok(s.out.includes('✗ preflight: no .devcontainer/devcontainer.json: run adw init (an old compose setup: adw upgrade)'), s.out.join('\n'));
   assert.equal(asked, 0);
+  assert.deepEqual(s.calls, []);
   rmSync(root, { recursive: true });
 });
 
@@ -150,6 +162,7 @@ test('adw e2e refuses the old layout before any setup step', async () => {
 
 test('adw e2e refuses an old compose setup before any setup step', async () => {
   const root = project();
+  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
   const s = stubs(root, { assertCurrentLayout });
   let setups = 0;
   s.deps.runSetup = async () => { setups++; return { envAdditions: {} }; };
@@ -276,19 +289,19 @@ test('preflight: a judge harness without login fails before any compose call, na
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('preflight: an unset e2e.env name, a missing compose file and an unresolvable base commit fail before any compose call', async () => {
+test('preflight: an unset e2e.env name, a missing devcontainer.json and an unresolvable base commit fail before any container', async () => {
   const root = project({ env: ['AZURE_API_KEY'] });
   try {
-    rmSync(path.join(root, COMPOSE_FILES.base));
+    rmSync(path.join(root, DEVCONTAINER_FILE));
     const s = stubs(root);
     s.deps.exec = (cmd, args) => { s.exec.push({ argv: [cmd, ...args] }); return cmd === 'git' ? { status: 128, stdout: '', stderr: 'bad' } : { status: 0, stdout: '' }; };
     assert.equal(await runE2e(opts(root), s.deps), 1);
     const text = s.out.join('\n');
     assert.match(text, /e2e\.env: AZURE_API_KEY is not set/);
-    assert.match(text, /adw e2e does not support the Dev Container setup yet .*\.adw[\\/]compose\.yml is not there/);
+    assert.match(text, /no \.devcontainer\/devcontainer\.json: run adw init/);
     assert.match(text, /base commit HEAD does not resolve/);
     assert.deepEqual(s.calls, []);
-    assert.equal(s.exec.some((c) => c.argv.includes('compose')), false);
+    assert.equal(s.exec.some((c) => c.argv[0] === 'docker' && c.argv[1] !== 'version'), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -317,8 +330,7 @@ test('runE2e: the order of a first run; the ticket is imported, acceptance draft
     assert.equal(run.trials[0].acceptance, 1);
     assert.equal(run.trials[0].reward, 1);
     assert.ok(s.seen.signalOff, 'signal handlers restored');
-    // Judge project torn down, summary printed with no baseline.
-    assert.ok(downs(s.exec).some((p) => p.endsWith('-judge')));
+    // Summary printed with no baseline.
     const text = s.out.join('\n');
     assert.match(text, /reward\s+1/);
     assert.match(text, /no earlier fully replayed run; this run is the new baseline/);
@@ -332,9 +344,10 @@ test('runE2e: the order of a first run; the ticket is imported, acceptance draft
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runE2e: judges and answerer get their own role harness, provider env by name and the judge compose project', async () => {
+test('runE2e: judges and answerer get their own role harness and provider env by name; their docker client gets launchEnv', async () => {
   const root = project({ verifier: { harness: 'opencode', model: 'azure/gpt' }, review: { harness: 'codex' }, answerer: { harness: 'codex' }, env: ['AZURE_API_KEY'] });
   try {
+    writeFileSync(path.join(root, ENV_FILE), 'FROM_FILE=1\n');
     const s = stubs(root);
     s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x', AZURE_API_KEY: 'az' };
     assert.equal(await runE2e(opts(root), s.deps), 0);
@@ -344,18 +357,18 @@ test('runE2e: judges and answerer get their own role harness, provider env by na
     assert.equal(pv.config.review.harness, 'codex');
     assert.equal(s.seen.decide.harness, 'codex');
     assert.equal(s.seen.draft.harness, 'codex');
-    const argv = pv.buildArgs({ name: 'n', checkout: '/c', argv: ['x'] });
-    const project = argv[argv.indexOf('-p') + 1];
-    assert.match(project, /-judge$/);
-    assert.ok(argv.includes('AZURE_API_KEY') && argv.includes('OPENAI_API_KEY'));
+    const argv = pv.buildArgs({ name: 'n', checkout: '/c', readOnly: true, argv: ['x'] });
+    assert.equal(argv[argv.indexOf('AZURE_API_KEY') - 1], '-e');
+    assert.equal(argv[argv.indexOf('OPENAI_API_KEY') - 1], '-e');
     assert.equal(argv.some((a) => a.includes('sk-x') || a.includes('=az')), false, 'values never in argv');
-    assert.equal(pv.env.PROJECT_ROOT, s.seen.session.work);
+    assert.equal(pv.env.FROM_FILE, '1');
+    assert.equal(pv.env.AZURE_API_KEY, 'az');
     assert.deepEqual(s.seen.session.envNames, ['AZURE_API_KEY']);
-    // The answerer's docker calls get the compose env (PROJECT_ROOT) too.
-    const env = {};
+    // The answerer's docker calls get launchEnv (.adw/.env under the process env), so -e NAME finds the values.
     s.seen.decide.run('docker', ['x'], { env: { A: '1' } });
-    Object.assign(env, s.exec.at(-1).env);
-    assert.equal(env.PROJECT_ROOT, s.seen.session.work);
+    const env = s.exec.at(-1).env;
+    assert.equal(env.FROM_FILE, '1');
+    assert.equal(env.AZURE_API_KEY, 'az');
     assert.equal(env.A, '1');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -398,7 +411,6 @@ test('runE2e: Ctrl-C at the acceptance prompt (readline AbortError) aborts with 
     assert.equal(await runE2e(opts(root), s.deps), 130);
     assert.equal(existsSync(path.join(root, '.adw/e2e/7/acceptance.md')), false);
     assert.equal(s.calls.includes('postVerify'), false);
-    assert.ok(downs(s.exec).some((p) => p.endsWith('-judge')));
     assert.doesNotMatch(s.out.join('\n'), /acceptance draft failed/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -423,19 +435,42 @@ test('runE2e: no PR head gives the empty outcome; a human answer marks the run n
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runE2e: own tests run in the work tree through compose when testCommand is set', async () => {
+test('the own test command runs in a dev container on the work tree', async () => {
   const root = project({ testCommand: 'npm test' });
   try {
+    writeFileSync(path.join(root, ENV_FILE), 'FROM_FILE=1\n');
     const s = stubs(root);
     const exec = s.deps.exec;
     s.deps.exec = (cmd, args, o) => (args.includes('bash') ? (s.exec.push({ argv: [cmd, ...args], env: o?.env }), { status: 1, stdout: 'fail', stderr: '' }) : exec(cmd, args, o));
     assert.equal(await runE2e(opts(root), s.deps), 0);
+    const work = s.seen.session.work;
+    const [up] = ups(s.exec);
+    assert.equal(flag(up.argv, '--workspace-folder'), work);
+    const p = composeProject(root, '7-2026-10-19T1000Z-1-judge-1');
+    assert.equal(flag(up.argv, '--id-label'), `adw.e2e.trial=${p}`);
+    assert.equal(flag(up.argv, '--override-config'), path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/containers', p, 'devcontainer.json'));
     const call = s.exec.find((c) => c.argv.includes('bash'));
-    assert.deepEqual(call.argv.slice(-7), ['run', '--rm', '-T', 'ai-dev-workflow', 'bash', '-lc', 'npm test']);
-    assert.match(call.argv[call.argv.indexOf('-p') + 1], /-judge$/);
-    assert.equal(call.env.PROJECT_ROOT, s.seen.session.work);
+    assert.deepEqual(call.argv, ['docker', 'exec', '-u', 'dev', '-w', '/workspace', 'cid-1', 'bash', '-lc', 'npm test']);
+    assert.equal(call.env.FROM_FILE, '1');
     assert.equal(s.seen.record.ownTests, 0);
+    assert.equal(readFileSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/claude-code-1/own-tests.txt'), 'utf8'), 'fail');
     assert.equal(runJson(root).trials[0].reward, 0);
+    // Torn down at the end of the trial: the container, its compose project and the uid image of the work tree.
+    assert.ok(removed(s.exec).includes('cid-1'));
+    assert.ok(downs(s.exec).includes(p));
+    assert.ok(imagesRemoved(s.exec).includes(uidImageName(work)));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the own tests: exit 130 is an interrupt; the dev container still goes', async () => {
+  const root = project({ testCommand: 'npm test' });
+  try {
+    const s = stubs(root);
+    const exec = s.deps.exec;
+    s.deps.exec = (cmd, args, o) => (args.includes('bash') ? { status: 130, stdout: '', stderr: '' } : exec(cmd, args, o));
+    assert.equal(await runE2e(opts(root), s.deps), 130);
+    assert.ok(removed(s.exec).includes('cid-1'));
+    assert.equal(existsSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/run.json')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -486,7 +521,6 @@ test('runE2e: an error in a later repetition keeps the finished trials in an abo
     assert.equal(run.comparable, false);
     assert.match(run.error, /claude-code-2: docker exploded/);
     assert.equal(n, 2, 'no further repetitions');
-    assert.ok(downs(s.exec).filter((p) => p.endsWith('-judge')).length >= 2);
     assert.match(s.out.join('\n'), /claude-code-2: docker exploded/);
     assert.match(s.out.join('\n'), /not comparable: aborted \(error\)/);
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -537,9 +571,13 @@ test('runE2e: every distinct answerer/judge harness and model is probed once, be
     assert.deepEqual(s.seen.probes.map((p) => [p.harness, p.model]), [['claude-code', null], ['claude-code', 'opus-x']]);
     assert.ok(s.calls.lastIndexOf('probe') < s.calls.indexOf('sandbox'));
     assert.ok(s.calls.indexOf('image') < s.calls.indexOf('probe'));
-    const judge = s.seen.probes[1].buildArgs({ name: 'n', checkout: '/c', argv: ['x'] });
-    assert.equal(judge[judge.indexOf('-p') + 1], composeProject(root, '7-2026-10-19T1000Z-probe'));
-    assert.ok(downs(s.exec).includes(composeProject(root, '7-2026-10-19T1000Z-probe')));
+    const p = s.seen.probes[1];
+    assert.equal(p.name, `${composeProject(root, '7-2026-10-19T1000Z-probe')}-claude-code`);
+    const judge = p.buildArgs({ name: p.name, checkout: p.checkout, readOnly: true, argv: ['x'] });
+    assert.deepEqual(judge.slice(0, 3), ['run', '--rm', '-i']);
+    assert.deepEqual(judge.slice(-2), ['adw-e2e:abc', 'x']);
+    assert.ok(judge.includes(`${p.checkout}:/workspace:ro`));
+    assert.equal(ups(s.exec).length, 0, 'probes start no dev container');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -552,7 +590,7 @@ test('runE2e: a failing probe stops before any trial and names the roles', async
     assert.equal(await runE2e(opts(root), s.deps), 1);
     assert.match(s.out.join('\n'), /✗ preflight: verifier, review use claude-code\/opus-5-5: probe \(claude-code\): exit 1: .*opus-5-5/);
     assert.equal(s.calls.includes('sandbox'), false);
-    assert.ok(downs(s.exec).includes(composeProject(root, '7-2026-10-19T1000Z-probe')));
+    assert.equal(ups(s.exec).length, 0);
     assert.equal(existsSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/run.json')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -568,13 +606,12 @@ test('runE2e: files close() could not scrub are named in a warning; the session 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runE2e: a throwing conversation still closes the session and tears the judge project down', async () => {
+test('runE2e: a throwing conversation still closes the session', async () => {
   const root = project();
   try {
     const s = stubs(root, { runConversation: async () => { throw new Error('no answer: input closed'); } });
     assert.equal(await runE2e(opts(root), s.deps), 1);
     assert.ok(s.calls.includes('close'));
-    assert.ok(downs(s.exec).some((p) => p.endsWith('-judge')));
     assert.match(s.out.join('\n'), /input closed/);
     assert.ok(s.seen.signalOff);
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -586,38 +623,53 @@ test('runE2e: an InterruptError exits 130 after teardown, nothing recorded', asy
     const s = stubs(root, { runConversation: async () => { throw new InterruptError('SIGINT'); } });
     assert.equal(await runE2e(opts(root), s.deps), 130);
     assert.ok(s.calls.includes('close'));
-    assert.ok(downs(s.exec).some((p) => p.endsWith('-judge')));
     assert.equal(existsSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/run.json')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runE2e: SIGINT during the conversation tears down every started compose project and exits 130', async () => {
+test('onSignal removes every active dev container', async () => {
   const root = project();
   try {
     const s = stubs(root);
+    const agent = composeProject(root, '7-2026-10-19T1000Z-1');
+    const judge = composeProject(root, '7-2026-10-19T1000Z-1-judge-1');
+    const exec = s.deps.exec;
+    // The session's container is found by its id label (the stub session never reports its id).
+    s.deps.exec = (cmd, args, o) => (args[0] === 'ps' && args.includes(`label=adw.e2e.trial=${agent}`)
+      ? (s.exec.push({ argv: [cmd, ...args] }), { status: 0, stdout: 'agent-cid\n', stderr: '' }) : exec(cmd, args, o));
+    let atExit = null;
+    s.deps.exit = (code) => { s.seen.exit = code; atExit = s.exec.length; };
     s.deps.runConversation = async () => {
+      // A judge container on its own checkout is up while the session runs.
+      s.seen.decide.buildArgs({ name: 'n', checkout: '/c/verify', argv: ['x'] });
       s.seen.signal();
       return { turns: 1, humanAsked: 0, done: false, stuck: false, error: null };
     };
     await runE2e(opts(root), s.deps);
     assert.equal(s.seen.exit, 130);
-    const projects = downs(s.exec);
-    assert.ok(projects.some((p) => p.endsWith('-judge')));
-    assert.ok(projects.some((p) => !p.endsWith('-judge')), projects.join(','));
-    assert.ok(s.exec.some((c) => c.argv[1] === 'rm' && c.argv.at(-1).endsWith('-agent')));
+    const before = s.exec.slice(0, atExit);
+    assert.deepEqual(removed(before), ['agent-cid', 'cid-1']);
+    assert.deepEqual(downs(before), [agent, judge]);
+    assert.deepEqual(imagesRemoved(before), [uidImageName(s.seen.session.work), uidImageName('/c/verify')]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('the e2e layer is ensured once, before the first sandbox, and the session gets its override', async () => {
+test('the e2e layer is ensured once, before the first sandbox, and the session gets its dev container config', async () => {
   const root = project();
   const { deps, calls, seen } = stubs(root);
   await runE2e(opts(root, { repetitions: 2 }), deps);
   assert.equal(calls.filter((c) => c === 'image').length, 1);
   assert.ok(calls.indexOf('image') < calls.indexOf('sandbox'));
-  assert.equal(seen.session.overrideFile, '/run/o.yml');
+  assert.deepEqual(seen.session.devcontainer, IMAGE_DEVCONTAINER(root));
+  assert.equal(seen.session.tag, 'adw-e2e:abc');
+  assert.equal(seen.session.containerDir, path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/containers'));
+  assert.equal(seen.session.exec, deps.exec);
+  assert.equal('overrideFile' in seen.session, false);
   assert.match(seen.session.origin, /origin\.git$/);
-  assert.deepEqual(seen.image.composeFiles, [path.join(root, COMPOSE_FILES.base)]);
+  assert.deepEqual(Object.keys(seen.image).sort(), ['env', 'exec', 'log', 'root']);
   assert.equal(seen.image.root, root);
+  assert.deepEqual(seen.image.env, deps.env);
+  assert.equal(seen.image.exec, deps.exec);
 });
 
 test('a failed layer build stops before any trial', async () => {
@@ -667,18 +719,140 @@ test('base ".": a clean working tree is HEAD, without a worktree key; a failed s
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('judge-side compose calls (answerer, judges, own tests, teardown) use the e2e override too', async () => {
+test('readOnly judge calls and calls with mounts use docker run of the layer image', async () => {
+  const root = project({ answerer: { harness: 'codex' } });
+  try {
+    mkdirSync(path.join(root, 'home/.codex'), { recursive: true });
+    writeFileSync(path.join(root, 'home/.codex/auth.json'), '{"tokens":{"refresh_token":"r"}}');
+    const s = stubs(root);
+    assert.equal(await runE2e(opts(root), s.deps), 0);
+    const auth = `${path.join(root, 'home/.codex/auth.json')}:/home/dev/.codex/auth.json:ro`;
+    const answerer = s.seen.decide.buildArgs({ name: 'a', checkout: '/c', readOnly: true, argv: ['codex', 'exec'], env: { K: 'v' } });
+    assert.deepEqual(answerer.slice(0, 5), ['run', '--rm', '-i', '--name', 'a']);
+    assert.deepEqual(answerer.slice(-3), ['adw-e2e:abc', 'codex', 'exec']);
+    assert.ok(answerer.includes('/c:/workspace:ro') && answerer.includes(auth) && answerer.includes('K=v'));
+    assert.equal(answerer[answerer.indexOf('CLAUDE_CODE_OAUTH_TOKEN') - 1], '-e');
+    const mounted = s.seen.postVerify.buildArgs({ name: 'r', checkout: '/c', mounts: ['/d:/diff:ro'], argv: ['x'] });
+    assert.equal(mounted[0], 'run');
+    assert.equal(mounted.at(-2), 'adw-e2e:abc');
+    assert.ok(mounted.includes('/c:/workspace') && mounted.includes('/d:/diff:ro'));
+    assert.equal(ups(s.exec).length, 0, 'no dev container for them');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the verifier execs into a dev container on its own checkout, removed right after postVerify', async () => {
   const root = project({ testCommand: 'npm test' });
   try {
     const s = stubs(root);
+    const verify = path.join(root, 'pv', 'verify');
+    s.deps.postVerify = (a) => {
+      s.seen.verifierArgv = a.buildArgs({ name: 'v', checkout: verify, argv: ['claude', '-p'], env: { K: 'v' } });
+      a.buildArgs({ name: 'v2', checkout: verify, argv: ['true'] });
+      s.seen.removedInPostVerify = removed(s.exec);
+      return { acceptanceCriteria: { AC1: 'pass' }, acceptanceEvidence: { AC1: 'seen' }, acceptance: 1, verifierError: null,
+        review: { scope: 5 }, reviewReasons: {}, reviewError: null };
+    };
+    assert.equal(await runE2e(opts(root), s.deps), 0);
+    // cid-1 is the own tests' container on the work tree, cid-2 the verifier's on its checkout.
+    const [tests, verifier] = ups(s.exec);
+    assert.equal(flag(tests.argv, '--workspace-folder'), s.seen.session.work);
+    assert.equal(flag(verifier.argv, '--workspace-folder'), verify);
+    assert.equal(flag(verifier.argv, '--id-label'), `adw.e2e.trial=${composeProject(root, '7-2026-10-19T1000Z-1-judge-2')}`);
+    assert.equal(ups(s.exec).length, 2, 'one dev container per checkout');
+    assert.deepEqual(s.seen.verifierArgv, ['exec', '-i', '-u', 'dev', '-w', '/workspace', '-e', 'CLAUDE_CODE_OAUTH_TOKEN', '-e', 'K=v', 'cid-2', 'claude', '-p']);
+    assert.deepEqual(s.seen.removedInPostVerify, []);
+    // Removed right after postVerify, before the own tests' container at the end of the trial.
+    assert.deepEqual(removed(s.exec), ['cid-2', 'cid-1']);
+    assert.ok(imagesRemoved(s.exec).includes(uidImageName(verify)));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the verifier\'s dev container goes also when postVerify throws', async () => {
+  const root = project();
+  try {
+    const s = stubs(root);
+    s.deps.postVerify = (a) => {
+      a.buildArgs({ name: 'v', checkout: path.join(root, 'pv', 'verify'), argv: ['x'] });
+      throw new Error('checkout exploded');
+    };
+    assert.equal(await runE2e(opts(root), s.deps), 1);
+    assert.deepEqual(removed(s.exec), ['cid-1']);
+    assert.match(s.out.join('\n'), /checkout exploded/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a failed up of a judge container is still torn down (by id label and checkout)', async () => {
+  const root = project();
+  try {
+    const s = stubs(root);
+    const exec = s.deps.exec;
+    const verify = path.join(root, 'pv', 'verify');
+    s.deps.exec = (cmd, args, o) => (cmd === 'npx' && args.includes('up') ? (s.exec.push({ argv: [cmd, ...args] }), { status: 1, stdout: '', stderr: 'boom' }) : exec(cmd, args, o));
+    s.deps.postVerify = (a) => {
+      assert.throws(() => a.buildArgs({ name: 'v', checkout: verify, argv: ['x'] }), /devcontainer up failed/);
+      return { acceptanceCriteria: { AC1: null }, acceptanceEvidence: null, acceptance: null, verifierError: null, review: { scope: 5 }, reviewReasons: {}, reviewError: null };
+    };
     await runE2e(opts(root), s.deps);
-    const judge = s.seen.decide.buildArgs({ name: 'n', checkout: '/c', argv: ['x'] });
-    assert.deepEqual(judge.slice(judge.indexOf('-p') - 2, judge.indexOf('-p')), ['-f', '/run/o.yml']);
-    const compose = s.exec.filter((c) => c.argv[1] === 'compose');
-    assert.ok(compose.some((c) => c.argv.includes('bash')) && compose.some((c) => c.argv.includes('down')));
-    for (const c of compose) assert.equal(c.argv[c.argv.indexOf('-p') - 1], '/run/o.yml', c.argv.join(' '));
-    assert.deepEqual(judge.slice(0, 3), ['compose', '--project-directory', root]);
-    for (const c of compose) assert.deepEqual(c.argv.slice(1, 4), ['compose', '--project-directory', root], c.argv.join(' '));
+    const p = composeProject(root, '7-2026-10-19T1000Z-1-judge-1');
+    assert.ok(s.exec.some((c) => c.argv[1] === 'ps' && c.argv.includes(`label=adw.e2e.trial=${p}`)));
+    assert.ok(downs(s.exec).includes(p));
+    assert.ok(imagesRemoved(s.exec).includes(uidImageName(verify)));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('judge dev containers get the login files by stdin, never as mounts', async () => {
+  const root = project({ verifier: { harness: 'codex' } });
+  try {
+    const login = '{"tokens":{"refresh_token":"r-secret"}}';
+    mkdirSync(path.join(root, 'home/.codex'), { recursive: true });
+    writeFileSync(path.join(root, 'home/.codex/auth.json'), login);
+    const s = stubs(root);
+    const verify = path.join(root, 'pv', 'verify');
+    s.deps.postVerify = (a) => {
+      s.seen.verifierArgv = a.buildArgs({ name: 'v', checkout: verify, argv: ['codex', 'exec'] });
+      return { acceptanceCriteria: { AC1: 'pass' }, acceptanceEvidence: { AC1: 'seen' }, acceptance: 1, verifierError: null,
+        review: { scope: 5 }, reviewReasons: {}, reviewError: null };
+    };
+    assert.equal(await runE2e(opts(root), s.deps), 0);
+    const write = s.exec.find((c) => c.input !== undefined);
+    assert.deepEqual(write.argv.slice(0, 6), ['docker', 'exec', '-i', '-u', 'dev', 'cid-1']);
+    assert.equal(write.argv.at(-1), '/home/dev/.codex/auth.json');
+    assert.equal(String(write.input), login);
+    const [up] = ups(s.exec);
+    const config = readFileSync(flag(up.argv, '--override-config'), 'utf8');
+    for (const text of [up.argv.join(' '), config, s.seen.verifierArgv.join(' ')]) {
+      assert.doesNotMatch(text, /auth\.json|r-secret/);
+    }
+    assert.equal(JSON.parse(config).mounts, undefined);
+    assert.equal(s.seen.verifierArgv.includes('-v'), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('agent and judge containers get different compose projects and id labels', async () => {
+  const root = project({ testCommand: 'npm test' });
+  try {
+    const devcontainer = { config: { dockerComposeFile: 'compose.yml', service: 'dev', workspaceFolder: '/workspace' }, file: path.join(root, DEVCONTAINER_FILE),
+      dir: path.join(root, '.devcontainer'), composeMode: true, services: ['dev', 'db'] };
+    const s = stubs(root);
+    const exec = s.deps.exec;
+    s.deps.exec = (cmd, args, o = {}) => {
+      if (args.includes('command -v claude')) return { status: 0, stdout: '/usr/bin/claude\n', stderr: '' };
+      return exec(cmd, args, o);
+    };
+    s.deps.ensureE2eImage = (a) => ({ image: 'img:1', imageId: 'sha256:1', tag: 'adw-e2e:abc', devcontainer, mountPoints: [] });
+    // The real session: its `up` goes through the same exec as the judge's.
+    s.deps.startSession = (a) => { s.seen.session = a; return startSession(a); };
+    assert.equal(await runE2e(opts(root), s.deps), 0, s.out.join('\n'));
+    const [agent, judge] = ups(s.exec);
+    const work = s.seen.session.work;
+    assert.equal(flag(agent.argv, '--workspace-folder'), work);
+    assert.equal(flag(judge.argv, '--workspace-folder'), work);
+    const projects = [agent.env.COMPOSE_PROJECT_NAME, judge.env.COMPOSE_PROJECT_NAME];
+    assert.deepEqual(projects, [composeProject(root, '7-2026-10-19T1000Z-1'), composeProject(root, '7-2026-10-19T1000Z-1-judge-1')]);
+    assert.deepEqual([agent, judge].map((u) => flag(u.argv, '--id-label')), projects.map((p) => `adw.e2e.trial=${p}`));
+    // Each has its own override config and compose file.
+    assert.notEqual(flag(agent.argv, '--override-config'), flag(judge.argv, '--override-config'));
+    assert.deepEqual(downs(s.exec), projects);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
