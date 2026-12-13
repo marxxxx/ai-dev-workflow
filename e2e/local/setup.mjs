@@ -13,7 +13,7 @@ import { createMountPoints } from '../lib/postverify.mjs';
 import { e2eSectionOf } from './contract.mjs';
 import { LANGUAGES, detectLanguage, textsFor } from './language.mjs';
 import { loadLocalConfig } from './config.mjs';
-import { launchEnv, projectExec } from './devcontainer.mjs';
+import { launchEnv, projectContainerExists, projectExec } from './devcontainer.mjs';
 import { OPENCODE_LOGIN, authMounts, composeProject, stageCredentials } from './session.mjs';
 import { openCodeExport } from '../lib/secrets.mjs';
 import { readLocalState, readTicket, ticketDir, writeLocalState, writeTicket } from './store.mjs';
@@ -253,6 +253,7 @@ export async function stepLogins({ root, opts, d, prompter, state }) {
   const fromProject = readLocalState(root).loginFromVolume ?? {};
   const ask = (label, key) => prompter.ask(label, key, prompter.scripted ? 'n' : 'y');
   const copy = [];
+  let container;
   // opencode's login is optional, so it is never "missing": offered when it is used and no login file exists.
   const wanted = [...state.creds.missing.map((m) => m.harness),
     ...(harnesses.includes('opencode') && !state.creds.authFiles.some((f) => f.harness === 'opencode') ? ['opencode'] : [])];
@@ -284,6 +285,9 @@ export async function stepLogins({ root, opts, d, prompter, state }) {
     } else if (PROJECT_LOGINS[harness]) {
       const stored = fromProject[harness];
       if (stored === false || (stored !== true && !prompter)) continue;
+      // Neither asked nor read without a container that `./adw.sh` started (and the user could have logged into).
+      container ??= projectContainerExists({ root, env: env(), exec: d.exec });
+      if (!container) continue;
       if (stored !== true) {
         const question = harness === 'opencode'
           ? "Export the OpenCode login of this project's dev container? A trial may refresh it; then log in again with ./adw.sh. (Y/n)"

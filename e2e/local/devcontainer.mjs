@@ -163,6 +163,20 @@ function upResult(r) {
   return { containerId: result.containerId, remoteUser: result.remoteUser, remoteWorkspaceFolder: result.remoteWorkspaceFolder };
 }
 
+// The label `up` (CLI 0.92.0, no --id-label) gives the project's own container and finds it again by: the workspace
+// folder, its drive letter lower-cased on Windows.
+const localFolderLabel = (root) => {
+  const folder = path.resolve(root);
+  return `devcontainer.local_folder=${process.platform === 'win32' && folder[1] === ':' ? folder[0].toLowerCase() + folder.slice(1) : folder}`;
+};
+
+// Whether the project's own dev container exists (running or stopped: `up` starts it). Without it, `up` would build
+// and start one just to look inside. `env` is the process env; a failing docker counts as none.
+export function projectContainerExists({ root, env, exec }) {
+  const r = exec('docker', ['ps', '-aq', '--filter', `label=${localFolderLabel(root)}`], { env: launchEnv(root, env), encoding: 'utf8' });
+  return !r.error && r.status === 0 && String(r.stdout ?? '').trim() !== '';
+}
+
 const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
 
 /**

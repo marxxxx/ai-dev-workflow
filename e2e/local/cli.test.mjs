@@ -219,6 +219,7 @@ test('runE2e: Ctrl-C at a setup question after the logins returns 130 and leaves
       // The project's own dev container holds the codex login.
       exec: (cmd, args) => {
         if (cmd === 'npx' && args.includes('up')) return upResult('own');
+        if (args[0] === 'ps') return { status: 0, stdout: 'own\n' };
         if (args.at(-1) === 'cat "$HOME/.codex/auth.json"') return { status: 0, stdout: '{"tokens":{"refresh_token":"r"}}' };
         return { status: 0, stdout: '', stderr: '' };
       },

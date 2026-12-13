@@ -334,7 +334,8 @@ const CODEX_LOGIN = '{"tokens":{"refresh_token":"r"}}';
 const READ_CODEX = ['sh', '-c', 'cat "$HOME/.codex/auth.json"'];
 const EXPORT_OPENCODE = ['sh', '-c', 'cd /tmp && opencode --standalone auth export'];
 
-function loginsFixture(harness, { setupExit = 0, catStatus = 0, cat = CODEX_LOGIN, envFile = null, exportOut = EXPORT, exportStatus = 0, up = `${UP_OK}\n` } = {}) {
+function loginsFixture(harness, { setupExit = 0, catStatus = 0, cat = CODEX_LOGIN, envFile = null, exportOut = EXPORT, exportStatus = 0, up = `${UP_OK}\n`,
+  container = true } = {}) {
   const root = tmp();
   const home = tmp();
   putProject(root, JSON.stringify({ ticketing: { backend: 'file' }, e2e: { agent: { harness }, answerer: { harness }, verifier: { harness }, review: { harness } } }));
@@ -344,6 +345,7 @@ function loginsFixture(harness, { setupExit = 0, catStatus = 0, cat = CODEX_LOGI
   const exec = (cmd, args, o = {}) => {
     calls.push([cmd, args, o]);
     if (cmd === 'npx') return { status: up.includes('success') ? 0 : 1, stdout: up };
+    if (args[0] === 'ps') return { status: 0, stdout: container ? 'own\n' : '' };
     const argv = args.slice(args.indexOf('c1') + 1).join(' ');
     if (argv === 'claude setup-token') return { status: setupExit };
     if (argv === EXPORT_OPENCODE.join(' ')) return { status: exportStatus, stdout: exportOut };
@@ -426,17 +428,33 @@ test('stepLogins: an unusable login of the project dev container leaves no login
   f.clean();
 });
 
-test('stepLogins: a declined login of the project dev container (or none scripted) reads nothing', async () => {
-  const f = loginsFixture('codex');
-  const state = await runLogins(f, {});
-  assert.deepEqual(f.calls, []);
-  assert.equal(state.fallbackHome, null);
-  f.clean();
-});
-
 // An interactive (not scripted) prompter answering every question with `answer`; `asked` lists the keys.
 const ttyPrompter = (answer, asked = [], questions = []) => ({ ...createScriptedPrompter({}), scripted: false,
   ask: async (q, key) => { asked.push(key); questions.push(q); return answer; } });
+
+test('stepLogins: no project dev container means no up and no question, also for a stored yes', async () => {
+  for (const stored of [undefined, true]) {
+    const f = loginsFixture('codex', { container: false });
+    if (stored) writeLocalState(f.root, { loginFromVolume: { codex: true } });
+    const asked = [];
+    const state = await runLogins(f, {}, ttyPrompter('y', asked));
+    // Only the lookup by the label `up` finds the project's container by; `up` would build and start one.
+    assert.deepEqual(f.calls.map(([cmd, a]) => [cmd, a.slice(0, 4)]), [['docker', ['ps', '-aq', '--filter', `label=devcontainer.local_folder=${f.root}`]]]);
+    assert.deepEqual(asked, []);
+    assert.equal(state.creds.missing.length, 1);
+    assert.equal(state.fallbackHome, null);
+    f.clean();
+  }
+});
+
+test('stepLogins: a declined login of the project dev container (or none scripted) reads nothing', async () => {
+  const f = loginsFixture('codex');
+  const state = await runLogins(f, {});
+  assert.equal(f.calls.some(([cmd]) => cmd === 'npx'), false);
+  assert.equal(f.execs().length, 0);
+  assert.equal(state.fallbackHome, null);
+  f.clean();
+});
 
 test("stepLogins: the question names this project's dev container; an interactive answer is stored in local.json", async () => {
   for (const [harness, answer, stored] of [['codex', 'y', true], ['codex', 'n', false], ['opencode', 'n', false]]) {

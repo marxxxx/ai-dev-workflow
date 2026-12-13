@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
+import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 
 function project(t, config) {
@@ -212,6 +212,19 @@ test('projectExec: a failed up throws its message and execs nothing; an interrup
   assert.throws(() => run({ status: 1, stdout: '', stderr: 'npx: not found' }), /devcontainer up failed \(exit 1\): npx: not found/);
   assert.throws(() => run({ status: 130, stdout: '' }), (e) => e.interrupted === true && e.signal === 'SIGINT');
   assert.throws(() => run({ status: null, signal: 'SIGTERM', stdout: '' }), (e) => e.interrupted === true && e.signal === 'SIGTERM');
+});
+
+test("projectContainerExists: a container (also a stopped one) labelled with the project's folder, as up finds it", (t) => {
+  const root = project(t, { image: 'b' });
+  mkdirSync(path.join(root, '.adw'));
+  writeFileSync(path.join(root, '.adw', '.env'), 'DOCKER_HOST=unix:///x.sock\n');
+  const r = recorder(() => ({ status: 0, stdout: 'abc\n' }));
+  assert.equal(projectContainerExists({ root: `${root}/./`, env: {}, exec: r.exec }), true);
+  assert.deepEqual([r.calls[0].cmd, r.calls[0].args], ['docker', ['ps', '-aq', '--filter', `label=devcontainer.local_folder=${root}`]]);
+  assert.equal(r.calls[0].opts.env.DOCKER_HOST, 'unix:///x.sock');
+  assert.equal(projectContainerExists({ root, env: {}, exec: () => ({ status: 0, stdout: '\n' }) }), false);
+  assert.equal(projectContainerExists({ root, env: {}, exec: () => ({ status: 1, stdout: '', stderr: 'no docker' }) }), false);
+  assert.equal(projectContainerExists({ root, env: {}, exec: () => ({ status: null, error: new Error('spawn docker ENOENT') }) }), false);
 });
 
 test('dockerExecArgs: names without values, settings with values', () => {
