@@ -108,6 +108,10 @@ matters when a nested home entry is added). Delete each item below once its task
 - The fake `tea` of the e2e layer accepts any flag. An agent that guessed `tea pulls create --draft` (the gitea
   include says tea has no draft flag and uses a `WIP:` title) got a PR recorded as not draft; a real `tea` without
   the flag would have failed and let it correct itself. Reject unknown `pulls create` flags with tea's error.
+- A committed `.adw/e2e/<ticket>/` (answers, acceptance criteria) reached the agent's clone; the codex agent of the
+  PR 4 compose-mode run listed `acceptance.md`, so that run's 7/7 acceptance is not a clean result. The sandbox now
+  drops `.adw/e2e/` from the trial's tree, but the base commit stays in the clone's history (`git show <base>:…`).
+  Closing that needs a base without the store (a rewritten base commit or a shallow, history-free clone).
 - `devcontainer build` in compose mode (the project image of `adw e2e`) leaves a
   `docker-compose.devcontainer.build-*.yml` in `/tmp/devcontainercli-<user>/` (build args only, no secrets); pass a
   private `--user-data-folder` there too if it accumulates.

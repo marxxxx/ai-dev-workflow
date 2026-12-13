@@ -33,7 +33,7 @@ function sandboxConfig(work, root) {
 
 // `adw e2e .`: the working tree as an unreferenced commit on top of HEAD, built in a throwaway index, so HEAD, branch,
 // index and stash stay as they are. Untracked files count, git-ignored ones (.adw/.env) never; .adw/e2e stays at
-// HEAD's state, so a ticket's acceptance criteria cannot reach the agent. A clean tree is HEAD itself (worktree null);
+// HEAD's state (createSandbox drops it from the trial's tree). A clean tree is HEAD itself (worktree null);
 // otherwise `worktree` is the snapshot's tree hash, the same for the same local state.
 export function snapshotWorkingTree(root, git = defaultGit) {
   const head = git(['-C', root, 'rev-parse', '--verify', 'HEAD^{commit}']).trim();
@@ -71,6 +71,9 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   }
   git(['-C', work, 'push', '-q', 'origin', 'main']);
 
+  // The ticket's store (answers, acceptance criteria, earlier runs) is for the answerer and the judges, never the agent.
+  // Gone from the tree only: the base commit's history still holds a committed store.
+  rmSync(path.join(work, '.adw', 'e2e'), { recursive: true, force: true });
   mkdirSync(path.join(work, '.adw'), { recursive: true });
   writeFileSync(path.join(work, PROJECT_FILE), `${JSON.stringify(sandboxConfig(work, root), null, 2)}\n`);
   const issues = path.join(work, '.tickets', 'issues');
