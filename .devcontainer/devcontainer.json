@@ -49,11 +49,6 @@
       "type": "volume"
     },
     {
-      "source": "ai-dev-workflow_deps-docker-tools",
-      "target": "/workspace/docker/tools/node_modules",
-      "type": "volume"
-    },
-    {
       "source": "adw-nm-${devcontainerId}-e2e-local-image",
       "target": "/workspace/e2e/local/image/node_modules",
       "type": "volume"
