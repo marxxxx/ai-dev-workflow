@@ -114,6 +114,8 @@ Open, in issues: the committed `.adw/e2e` store in the clone's history (#158), `
 
 ## Release PR
 
+- Once `features.yml` has published toolstack 1.0.7 and serena 1.0.1 (PR 5), move this repo's own
+  `.devcontainer/devcontainer.json` pins to them (`upgrade`'s `pins.mjs` does it).
 - Remove the integration branch from `ci.yml` (`on.*.branches`) and `features.yml` (`on.*.branches` and the
   publish job's `github.ref` condition, `features.yml:122`), and from the user docs (`docker/README.md:131`).
 - Code scanning: `main`'s open alerts in `container-image/node` (99) and `container-image/dotnet` (1) come from the
