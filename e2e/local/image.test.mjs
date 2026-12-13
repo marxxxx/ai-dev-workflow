@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { overrideConfig } from './devcontainer.mjs';
@@ -60,7 +60,7 @@ test('ensureE2eImage builds the project image with the devcontainer CLI, then th
   const out = ensureE2eImage(opts);
   const cli = calls[0];
   assert.equal(cli.cmd, 'npx');
-  assert.deepEqual(cli.args.slice(2), ['build', '--workspace-folder', root, '--image-name', projectImageTag(root)]);
+  assert.deepEqual(cli.args.slice(2, 7), ['build', '--workspace-folder', root, '--image-name', projectImageTag(root)]);
   assert.equal(cli.opts.stdio, 'inherit');
   const build = calls.find(isBuild);
   assert.deepEqual(build.args, ['build', '--build-arg', `BASE_IMAGE=${projectImageTag(root)}`, '--label', `adw.e2e.root=${root}`, '-t', tag, opts.imageDir]);
@@ -101,6 +101,24 @@ test('ensureE2eImage passes .adw/.env to the build under the process env; proxie
   const pairs = build.args.flatMap((a, i) => (a === '--build-arg' ? [build.args[i + 1]] : []));
   assert.deepEqual(pairs.filter((p) => !p.startsWith('BASE_')), ['HTTPS_PROXY', 'no_proxy']);
   assert.ok(!build.args.some((a) => a.includes('secret')), 'proxy values never reach argv');
+});
+
+// In compose mode the CLI writes a compose file with the build args into its user data folder (by default a shared /tmp
+// folder, never removed).
+test('ensureE2eImage gives the devcontainer build a private user data folder and removes it, also when the build fails', (t) => {
+  for (const fail of [false, true]) {
+    let folder; let mode;
+    const { opts } = setup(t, fail ? [[(a) => a[2] === 'build', { status: 1, stdout: null, stderr: null }]] : []);
+    const exec = (cmd, args, o) => {
+      if (cmd === 'npx') { folder = args[args.indexOf('--user-data-folder') + 1]; mode = statSync(folder).mode & 0o777; }
+      return opts.exec(cmd, args, o);
+    };
+    if (fail) assert.throws(() => ensureE2eImage({ ...opts, exec }), /npx build failed/);
+    else ensureE2eImage({ ...opts, exec });
+    assert.ok(folder, '--user-data-folder is passed');
+    assert.equal(mode, 0o700);
+    assert.equal(existsSync(folder), false, 'removed after the build');
+  }
 });
 
 test('a failed devcontainer build or layer build throws', (t) => {
