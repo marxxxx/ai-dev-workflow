@@ -29,6 +29,8 @@ export UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1
 export UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/opt/uv/bin UV_PYTHON_INSTALL_DIR=/opt/uv/python
 # uv needs the system trust store for a corporate CA or proxy, at install time as at runtime (containerEnv).
 export UV_NATIVE_TLS=1
+# Downloads and builds only: the installed tool keeps its own links or copies of the files, so the cache goes.
+export UV_CACHE_DIR=/tmp/adw-serena-uv-cache
 curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/install-uv.sh
 sh /tmp/install-uv.sh
 rm /tmp/install-uv.sh
@@ -36,6 +38,7 @@ uv --version | grep -F "$UV_VERSION"
 install -d -m 0755 /opt/uv/bin /opt/uv/tools /opt/uv/python
 uv tool install --python 3.12 "git+https://github.com/oraios/serena.git@${SERENA_REVISION}"
 /opt/uv/bin/serena --help >/dev/null
+rm -rf "$UV_CACHE_DIR"
 
 # The TypeScript language server and the TypeScript Serena pins its tsserver to.
 install -d -m 0755 "$TOOLS" "$PREFIX" "$ADW" "$ADW/features.d" "$ADW/startup.d" "$ADW/pins"
