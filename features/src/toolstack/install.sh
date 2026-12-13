@@ -50,7 +50,6 @@ for file in "$FEATURE_DIR"/lib/*.mjs; do
   case "$file" in *.test.mjs) continue ;; esac
   install -m 0644 "$file" "$ADW/lib/"
 done
-[[ ! -f "$FEATURE_DIR/pins.env" ]] || install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/toolstack.env"
 
 # The Feature's own npm prefix (honours HTTPS_PROXY / NODE_EXTRA_CA_CERTS from the environment).
 install -d -m 0755 "$TOOLS" "$TOOLS/toolstack" "$TOOLS/node_modules/.bin"
@@ -65,15 +64,22 @@ chmod -R a+rX "$TOOLS" "$ADW"
 
 # State volume layout, owned by the remote user, reached through links from the home directory. Docker copies it
 # into an empty volume only; state-dirs lets the entrypoint create what an existing volume lacks.
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/.config" "$STATE/home/.local" "$STATE/home/.local/share"
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME"
-# The parents of the links below, created one by one: `install -d` would leave the intermediate ones to root.
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME/.config" "$REMOTE_HOME/.local" "$REMOTE_HOME/.local/share"
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home" "$REMOTE_HOME"
+# Creates the directory $2 below $1 and every one between them, one by one, owned by the remote user: `install -d`
+# would leave the intermediate ones to root.
+owned_dirs() {
+  local dir="$1" part
+  local -a parts
+  IFS=/ read -ra parts <<< "$2"
+  for part in "${parts[@]}"; do
+    dir="$dir/$part"
+    install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$dir"
+  done
+}
 paths=(.claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea)
 for rel in "${paths[@]}"; do
-  install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
-  install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$(dirname "$REMOTE_HOME/$rel")"
+  owned_dirs "$STATE/home" "$rel"
+  [[ "$(dirname "$rel")" == . ]] || owned_dirs "$REMOTE_HOME" "$(dirname "$rel")"
   rm -rf "${REMOTE_HOME:?}/$rel"
   ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
   chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
