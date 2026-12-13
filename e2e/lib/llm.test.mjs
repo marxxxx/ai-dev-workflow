@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  HARNESSES, TOOL_PROFILES, answerJson, callLlm, composeRunArgs, dockerRunArgs, isCliQuota, isInterrupt, isQuotaError, oneShotCommand, parseOneShot,
+  HARNESSES, TOOL_PROFILES, answerJson, callLlm, dockerRunArgs, isCliQuota, isInterrupt, isQuotaError, oneShotCommand, parseOneShot,
 } from './llm.mjs';
 
 const fixture = (name) => readFileSync(path.join(import.meta.dirname, 'fixtures', 'llm', `${name}.jsonl`), 'utf8');
@@ -207,35 +207,4 @@ test('dockerRunArgs: the host ids for the dev remap, no AGENT_TOOLSTACK_ONLY, en
   for (const e of ['HOST_UID=1002', 'HOST_GID=1003']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   assert.ok(!args.join(' ').includes('AGENT_TOOLSTACK_ONLY'));
   assert.ok(!args.includes('--entrypoint'));
-});
-
-test('composeRunArgs: the project\'s compose service, last before the argv; env by name only; auth files read-only', () => {
-  const build = composeRunArgs({ composeFile: '/p/.adw/compose.yml', certsFile: '/p/.adw/compose.certs.yml', project: 'adw-e2e-1', uid: 1, gid: 2,
-    envNames: ['OPENAI_API_KEY'], authMounts: ['/h/auth.json:/home/dev/.adw-e2e/opencode-credentials.json'] });
-  const args = build({ name: 'n', checkout: '/c', mounts: [], argv: ARGV, env: {} });
-  assert.deepEqual(args.slice(0, 7), ['compose', '-f', '/p/.adw/compose.yml', '-f', '/p/.adw/compose.certs.yml', '-p', 'adw-e2e-1']);
-  assert.deepEqual(args.slice(7, 12), ['run', '--rm', '-T', '--name', 'n']);
-  assert.deepEqual(args.slice(-4), ['ai-dev-workflow', ...ARGV]);
-  assert.equal(args[args.indexOf('OPENAI_API_KEY') - 1], '-e');
-  assert.ok(!args.slice(0, -ARGV.length).some((a) => /^(OPENAI_API_KEY|CLAUDE_CODE_OAUTH_TOKEN)=/.test(a)), 'no provider value on argv');
-  for (const e of ['HOST_UID=1', 'HOST_GID=2', 'E2E_VERIFY=1', 'AGENT_TOOLSTACK_ONLY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
-  assert.equal(args[args.indexOf('/c:/workspace') - 1], '-v');
-  assert.equal(args[args.indexOf('/h/auth.json:/home/dev/.adw-e2e/opencode-credentials.json:ro') - 1], '-v');
-  const plain = composeRunArgs({ composeFile: 'c.yml', project: 'p', service: 'app', uid: 1, gid: 1 })({ name: 'n', checkout: '/c', mounts: [], argv: ARGV, env: {} });
-  assert.deepEqual(plain.slice(0, 5), ['compose', '-f', 'c.yml', '-p', 'p']);
-  assert.equal(plain.at(-ARGV.length - 1), 'app');
-  const ro = build({ name: 'n', checkout: '/c', readOnly: true, argv: ARGV });
-  assert.equal(ro[ro.indexOf('/c:/workspace:ro') - 1], '-v', 'a read-only checkout');
-});
-
-test('composeRunArgs: a project directory goes right after compose, before the compose files', () => {
-  const args = composeRunArgs({ composeFile: '/p/.adw/compose.yml', projectDirectory: '/p', project: 'p', uid: 1, gid: 1 })(
-    { name: 'n', checkout: '/c', argv: ARGV });
-  assert.deepEqual(args.slice(0, 6), ['compose', '--project-directory', '/p', '-f', '/p/.adw/compose.yml', '-p']);
-});
-
-test('composeRunArgs: an override file comes last among the compose files', () => {
-  const args = composeRunArgs({ composeFile: 'c.yml', certsFile: 'certs.yml', overrideFile: '/run/o.yml', project: 'p', uid: 1, gid: 1 })(
-    { name: 'n', checkout: '/c', argv: ARGV });
-  assert.deepEqual(args.slice(0, 9), ['compose', '-f', 'c.yml', '-f', 'certs.yml', '-f', '/run/o.yml', '-p', 'p']);
 });

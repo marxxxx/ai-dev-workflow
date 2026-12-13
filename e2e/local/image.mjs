@@ -8,8 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { devcontainerCli, launchEnv, readDevcontainer, syncProjectCerts, workspaceMounts } from './devcontainer.mjs';
 
 export const IMAGE_DIR = fileURLToPath(new URL('./image', import.meta.url));
-// Still used by setup.mjs (a compose config); goes with that module's rewiring.
-export const devImage = (config) => config.services?.['ai-dev-workflow']?.image ?? `${config.name}-ai-dev-workflow`;
 const LABEL = 'adw.e2e.root';
 // Passed to the build by name, so their values (which may hold credentials) never reach argv.
 const PROXY_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];

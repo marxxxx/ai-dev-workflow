@@ -216,14 +216,15 @@ test('runE2e: Ctrl-C at a setup question after the logins returns 130 and leaves
     const s = stubs(root, {
       makePrompter: () => prompter,
       runSetup: (a) => { state = a.state; return runSetup(a); },
+      // The project's own dev container holds the codex login.
       exec: (cmd, args) => {
-        if (args.includes('config')) return { status: 0, stdout: '{"name":"proj"}' };
-        if (args.includes('cat')) return { status: 0, stdout: '{"tokens":{"refresh_token":"r"}}' };
+        if (cmd === 'npx' && args.includes('up')) return upResult('own');
+        if (args.at(-1) === 'cat "$HOME/.codex/auth.json"') return { status: 0, stdout: '{"tokens":{"refresh_token":"r"}}' };
         return { status: 0, stdout: '', stderr: '' };
       },
     });
     assert.equal(await runE2e(opts(root, { harness: null }), s.deps), 130);
-    assert.ok(state.fallbackHome, 'the volume login was copied before the interrupt');
+    assert.ok(state.fallbackHome, 'the login of the project dev container was copied before the interrupt');
     assert.equal(existsSync(state.fallbackHome), false);
     assert.equal(existsSync(path.join(root, '.adw/e2e/agents-e2e-section.md')), false);
     assert.equal(s.calls.includes('image'), false);
@@ -231,7 +232,7 @@ test('runE2e: Ctrl-C at a setup question after the logins returns 130 and leaves
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runE2e: a signal during the setup cleans up (login copy, draft, setup compose project) and exits 130', async () => {
+test('runE2e: a signal during the setup cleans up (login copy, draft) and exits 130', async () => {
   const root = project();
   try {
     const fb = mkdtempSync(path.join(tmpdir(), 'adw-fb-'));
@@ -242,15 +243,14 @@ test('runE2e: a signal during the setup cleans up (login copy, draft, setup comp
         state.fallbackHome = fb;
         mkdirSync(path.dirname(draft), { recursive: true });
         writeFileSync(draft, 'x');
-        state.setupProject = { project: composeProject(root, 'setup'), env: {} };
         s.seen.signal();
         throw new InterruptError('SIGTERM');
       },
     });
-    s.deps.exit = (code) => { s.seen.exit = code; seenAtExit = { fb: existsSync(fb), draft: existsSync(draft), downs: downs(s.exec) }; };
+    s.deps.exit = (code) => { s.seen.exit = code; seenAtExit = { fb: existsSync(fb), draft: existsSync(draft) }; };
     assert.equal(await runE2e(opts(root), s.deps), 130);
     assert.equal(s.seen.exit, 130);
-    assert.deepEqual(seenAtExit, { fb: false, draft: false, downs: [composeProject(root, 'setup')] });
+    assert.deepEqual(seenAtExit, { fb: false, draft: false });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -261,8 +261,8 @@ test('runE2e: Ctrl-C in claude setup-token (exit 130) stops the setup with 130',
       env: { PATH: process.env.PATH },
       makePrompter: () => ({ ...createScriptedPrompter({ setup: { claudeToken: 'y' } }), closeReal() {} }),
       exec: (cmd, args) => {
+        if (cmd === 'npx' && args.includes('up')) return upResult('own');
         if (args.includes('setup-token')) return { status: 130 };
-        if (args.includes('config')) return { status: 0, stdout: '{"name":"proj","services":{"ai-dev-workflow":{"image":"dev:1"}}}' };
         return { status: 0, stdout: '', stderr: '' };
       },
     });

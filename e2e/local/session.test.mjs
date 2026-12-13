@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ENV_FILE } from '../../agent-src/lib/constants.mjs';
 import { OPENCODE_CREDENTIALS, scanForSecrets } from '../lib/secrets.mjs';
-import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, acpCommand, acpxConfig, authMounts, composeBaseArgs, composeEnv, composeProject, listening, stageCredentials, startSession } from './session.mjs';
+import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, acpCommand, acpxConfig, authMounts, composeProject, listening, stageCredentials, startSession } from './session.mjs';
 import { devcontainerId, uidImageName } from './devcontainer.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-session-'));
@@ -36,35 +36,6 @@ test('composeProject sanitizes and stays within 63 chars', () => {
   const long = composeProject(`/src/${'A'.repeat(100)}`, 'abc');
   assert.ok(long.length <= 63);
   assert.match(long, /^adw-e2e-a+-abc$/);
-});
-
-test('composeEnv reads .adw/.env without overriding set vars, then sets PROJECT_ROOT and ids', () => {
-  const root = tmp();
-  try {
-    mkdirSync(path.join(root, '.adw'));
-    writeFileSync(path.join(root, ENV_FILE), 'AGENT_CA_DIR=/ca\nHTTP_PROXY=file\nPROJECT_ROOT=/nope\n');
-    const env = composeEnv({ root, work: '/w', env: { HTTP_PROXY: '' }, uid: 11, gid: 12 });
-    assert.equal(env.AGENT_CA_DIR, '/ca');
-    assert.equal(env.HTTP_PROXY, '');
-    assert.equal(env.PROJECT_ROOT, '/w');
-    assert.equal(env.HOST_UID, '11');
-    assert.equal(env.HOST_GID, '12');
-    assert.equal(composeEnv({ root, work: '/w', env: { HOST_UID: '5' }, uid: 11, gid: 12 }).HOST_UID, '5');
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('composeEnv never reads .env.ai-dev', () => {
-  const root = tmp();
-  try {
-    writeFileSync(path.join(root, '.env.ai-dev'), 'OLD_ONLY=1\n');
-    assert.equal(composeEnv({ root, work: '/w', env: {}, uid: 1, gid: 1 }).OLD_ONLY, undefined);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('composeBaseArgs puts the root as project directory before the .adw compose files', () => {
-  assert.deepEqual(composeBaseArgs({ root: '/p', env: { AGENT_CA_DIR: '/c' } }),
-    ['compose', '--project-directory', '/p', '-f', path.join('/p', '.adw/compose.yml'), '-f', path.join('/p', '.adw/compose.certs.yml')]);
-  assert.deepEqual(composeBaseArgs({ root: '/p', env: {} }), ['compose', '--project-directory', '/p', '-f', path.join('/p', '.adw/compose.yml')]);
 });
 
 test('stageCredentials is a pure lookup per harness', () => {

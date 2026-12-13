@@ -175,27 +175,16 @@ const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
 // E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh).
 // `env` is the command's own non-secret settings (ADW_OPENCODE_CONFIG); `authMounts` are `host:container` login files.
 // `readOnly` mounts the checkout read-only (the review judge).
-// HOST_UID/HOST_GID map dev to the host's ids, so the host-owned checkout stays writable (the task image's entrypoint,
-// the old compose image's entrypoint). `legacy` adds AGENT_TOOLSTACK_ONLY=1, which the old compose image's wrapper reads;
-// Plan 4 (adw e2e on the devcontainer CLI) removes it together with composeRunArgs.
-function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env, legacy = false }) {
+// HOST_UID/HOST_GID map dev to the host's ids, so the host-owned checkout stays writable (the image's entrypoint).
+function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }) {
   return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1',
-    ...(legacy ? ['-e', 'AGENT_TOOLSTACK_ONLY=1'] : []),
     ...[...AUTH_ENV, ...envNames].flatMap((k) => ['-e', k]), ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     '-v', `${checkout}:/workspace${readOnly ? ':ro' : ''}`, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
 }
 
-// `docker run` of a prebuilt image (the Harbor task images).
+// `docker run` of a prebuilt image (the Harbor task images, adw e2e's layer image).
 export const dockerRunArgs = ({ image, uid, gid, envNames = [], authMounts = [] }) => ({ name, checkout, readOnly = false, mounts = [], argv, env = {} }) =>
   ['run', '--rm', '-i', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }), image, ...argv];
-
-// `docker compose run` of the project's own dev-container service; -T keeps stdin a pipe for the prompt.
-// `overrideFile` (adw e2e's compose.adw-e2e.yml) goes last; `projectDirectory`, when set, is compose's --project-directory.
-export const composeRunArgs = ({ composeFile, certsFile = null, overrideFile = null, projectDirectory = null, project, service = 'ai-dev-workflow', uid, gid, envNames = [],
-  authMounts = [] }) => ({ name, checkout, readOnly = false, mounts = [], argv, env = {} }) => ['compose',
-  ...(projectDirectory ? ['--project-directory', projectDirectory] : []), '-f', composeFile,
-  ...(certsFile ? ['-f', certsFile] : []), ...(overrideFile ? ['-f', overrideFile] : []), '-p', project,
-    'run', '--rm', '-T', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env, legacy: true }), service, ...argv];
 
 // `run` has spawnSync's signature, `buildArgs` makes the docker argv for the container command. Returns the answer's JSON
 // object or throws an error labelled `<role> (<harness>)`. `onStdout` gets the raw output before it is judged,

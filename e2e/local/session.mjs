@@ -5,15 +5,12 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES } from '../../agent-src/lib/constants.mjs';
 import { walk } from '../lib/fsutil.mjs';
 import { isCliQuota } from '../lib/llm.mjs';
 import { dockerExecArgs, launchEnv, removeDevcontainer, upDevcontainer, writeInContainer } from './devcontainer.mjs';
 import { OPENCODE_CREDENTIALS, openCodeExport, removeOpenCodeDbCredentials, scrubSecretsInTree, secretLeaves } from '../lib/secrets.mjs';
 
 const HOME = '/home/dev';
-// Still used by setup.mjs; goes with that module's rewiring.
-export const AGENT_BIN = '/opt/agent-tools/node_modules/.bin';
 const CLI = { 'claude-code': 'claude', codex: 'codex', opencode: 'opencode' };
 const OPENCODE_MODEL_FILE = `${HOME}/.adw-e2e/opencode.json`;
 const CLAUDE_SETTINGS = `${HOME}/.claude/settings.json`;
@@ -66,22 +63,8 @@ export function composeProject(root, trialId) {
   return `adw-e2e-${name}-${id}`;
 }
 
-// Still used by cli.mjs and setup.mjs (the old compose setup); they go with those modules' rewiring.
-// The start of every docker compose call: the project root is the project directory (relative paths and the
-// project name resolve there, not in .adw/), also when the trial's work tree is what the container mounts.
-export const composeBaseArgs = ({ root, env }) => ['compose', '--project-directory', root, '-f', path.join(root, COMPOSE_FILES.base),
-  ...(env.AGENT_CA_DIR ? ['-f', path.join(root, COMPOSE_FILES.certs)] : [])];
-
-// The compose env as adw.sh builds it: .adw/.env never overrides a set variable, PROJECT_ROOT is the work tree.
-export function composeEnv({ root, work, env = process.env, uid = process.getuid?.() ?? 1000, gid = process.getgid?.() ?? 1000 }) {
-  const out = { ...launchEnv(root, env), PROJECT_ROOT: work };
-  out.HOST_UID = String(out.HOST_UID ?? uid);
-  out.HOST_GID = String(out.HOST_GID ?? gid);
-  return out;
-}
-
 // Which logins exist for each harness; copies nothing. `secrets` are the values to scrub from collected logs.
-// A login missing under `home` is looked up under `fallbackHome` (a copy taken from the project's agent-home volume).
+// A login missing under `home` is looked up under `fallbackHome` (a copy taken from the project's own dev container).
 export function stageCredentials({ harnesses, env = process.env, home = homedir(), fallbackHome = null }) {
   const out = { envNames: [], authFiles: [], secrets: [], missing: [] };
   const authFile = (harness, rel, to = path.posix.join(HOME, rel)) => {

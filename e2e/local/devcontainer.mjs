@@ -1,6 +1,6 @@
 // The project's Dev Container as `adw e2e` uses it: the pinned CLI, the config, the certificate step of the launcher,
-// the per-trial config override, the workspace mount points and the lifecycle of a trial's dev container (up, exec,
-// remove). Node builtins plus agent-src modules only.
+// the per-trial config override, the workspace mount points, the lifecycle of a trial's dev container (up, exec,
+// remove) and commands in the project's own dev container (the setup). Node builtins plus agent-src and e2e/lib modules only.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
 import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
 import { buildsWithCerts, isUsableCaDir, loadEnv, syncCerts } from '../../agent-src/container/launch.mjs';
+import { InterruptError } from '../lib/llm.mjs';
 
 export const devcontainerCli = (features = loadFeaturesConfig()) =>
   ({ command: 'npx', prefix: ['--yes', `@devcontainers/cli@${features.devcontainerCli}`] });
@@ -145,6 +146,11 @@ export function upDevcontainer({ dir, checkout, devcontainer, tag, idLabel, comp
   const cli = devcontainerCli();
   const r = exec(cli.command, [...cli.prefix, 'up', '--workspace-folder', checkout, '--override-config', configFile, '--id-label', idLabel],
     { env: devcontainer.composeMode ? { ...env, COMPOSE_PROJECT_NAME: composeProject } : env, stdio: ['ignore', 'pipe', 'inherit'] });
+  return upResult(r);
+}
+
+// The container of a finished `up`: its result is the last JSON line of stdout; an outcome other than success throws.
+function upResult(r) {
   if (r.error) throw r.error;
   const last = String(r.stdout ?? '').trim().split('\n').reverse().find((l) => l.trim().startsWith('{'));
   let result = null;
@@ -155,6 +161,27 @@ export function upDevcontainer({ dir, checkout, devcontainer, tag, idLabel, comp
   }
   if (result.outcome !== 'success') throw new Error(`devcontainer up: ${result.message ?? result.outcome}`);
   return { containerId: result.containerId, remoteUser: result.remoteUser, remoteWorkspaceFolder: result.remoteWorkspaceFolder };
+}
+
+const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
+
+/**
+ * `argv` in the project's own dev container, the one ./adw.sh starts: the launcher's certificate step, `up` on the
+ * project's config (starts it, or finds it running; it stays running), then `docker exec` as its remote user. Not
+ * through .adw/launch.mjs: the setup may have just written devcontainer.json without the launchers. Nothing goes in
+ * by env: a login the command needs is the container's own (its state volume, the project's containerEnv).
+ * `env` is the process env; returns the spawnSync result of the exec. Ctrl-C during `up` is an InterruptError.
+ */
+export function projectExec({ root, env, exec, argv, stdio = 'pipe', tty = false, log = (m) => console.log(m) }) {
+  const lenv = launchEnv(root, env);
+  syncProjectCerts({ root, env: lenv, log });
+  const cli = devcontainerCli();
+  const r = exec(cli.command, [...cli.prefix, 'up', '--workspace-folder', root], { cwd: root, env: lenv, stdio: ['ignore', 'pipe', 'inherit'] });
+  const signal = ['SIGINT', 'SIGTERM'].includes(r.signal) ? r.signal : INTERRUPT_STATUS[r.status];
+  if (signal) throw new InterruptError(signal);
+  const { containerId, remoteUser, remoteWorkspaceFolder } = upResult(r);
+  return exec('docker', ['exec', ...(tty ? ['-i', '-t'] : []), '-u', remoteUser, '-w', remoteWorkspaceFolder, containerId, ...argv],
+    { env: lenv, encoding: 'utf8', stdio });
 }
 
 const gone = (r) => /no such/i.test(String(r.stderr ?? ''));

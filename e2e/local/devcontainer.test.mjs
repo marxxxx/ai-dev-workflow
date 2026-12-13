@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
+import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 
 function project(t, config) {
@@ -174,6 +174,44 @@ test('upDevcontainer: an outcome other than success throws its message', (t) => 
   assert.throws(() => up({ status: 1, stdout: '', stderr: 'npx: not found' }), /devcontainer up failed \(exit 1\): npx: not found/);
   assert.throws(() => up({ status: 1, stdout: '', stderr: null }), /devcontainer up failed \(exit 1\): see the output above/);
   assert.throws(() => up({ status: null, error: new Error('spawn npx ENOENT') }), /spawn npx ENOENT/);
+});
+
+test("projectExec: up on the project's own config, then docker exec as its remote user; certificates synced first", (t) => {
+  const root = project(t, { image: 'b' });
+  mkdirSync(path.join(root, '.adw'));
+  writeFileSync(path.join(root, '.adw', '.env'), 'FROM_FILE=1\nAGENT_CA_DIR=relative\n');
+  const logs = [];
+  const r = recorder((cmd) => (cmd === 'npx' ? { status: 0, stdout: `log\n${UP_OK}\n` } : { status: 0, stdout: 'out' }));
+  const out = projectExec({ root, env: { P: '1' }, exec: r.exec, argv: ['gh', 'issue', 'view', '7'], log: (s) => logs.push(s) });
+  assert.equal(out.stdout, 'out');
+  const cli = devcontainerCli();
+  const [up, exec] = r.calls;
+  // No override config, no id label: the container ./adw.sh starts, found again by its workspace folder.
+  assert.deepEqual([up.cmd, up.args], [cli.command, [...cli.prefix, 'up', '--workspace-folder', root]]);
+  assert.deepEqual(up.opts.stdio, ['ignore', 'pipe', 'inherit']);
+  assert.equal(up.opts.cwd, root);
+  assert.deepEqual(up.opts.env, { P: '1', FROM_FILE: '1', AGENT_CA_DIR: 'relative' });
+  assert.deepEqual([exec.cmd, exec.args], ['docker', ['exec', '-u', 'dev', '-w', '/workspace', 'c1', 'gh', 'issue', 'view', '7']]);
+  assert.deepEqual(exec.opts.env, up.opts.env);
+  assert.equal(exec.opts.stdio, 'pipe');
+  assert.equal(r.calls.length, 2);
+  // The launcher's certificate step ran (here: its message about the missing certificates Dockerfile).
+  assert.match(logs.join('\n'), /does not build from the certificates/);
+  projectExec({ root, env: {}, exec: r.exec, argv: ['claude', 'setup-token'], stdio: 'inherit', tty: true, log() {} });
+  assert.deepEqual(r.calls[3].args, ['exec', '-i', '-t', '-u', 'dev', '-w', '/workspace', 'c1', 'claude', 'setup-token']);
+  assert.equal(r.calls[3].opts.stdio, 'inherit');
+});
+
+test('projectExec: a failed up throws its message and execs nothing; an interrupted up is an interrupt', (t) => {
+  const root = project(t, { image: 'b' });
+  const run = (result) => {
+    const r = recorder(() => result);
+    try { return projectExec({ root, env: {}, exec: r.exec, argv: ['true'], log() {} }); } finally { assert.equal(r.calls.length, 1); }
+  };
+  assert.throws(() => run({ status: 1, stdout: '{"outcome":"error","message":"Command failed: docker build"}\n' }), /devcontainer up: Command failed: docker build/);
+  assert.throws(() => run({ status: 1, stdout: '', stderr: 'npx: not found' }), /devcontainer up failed \(exit 1\): npx: not found/);
+  assert.throws(() => run({ status: 130, stdout: '' }), (e) => e.interrupted === true && e.signal === 'SIGINT');
+  assert.throws(() => run({ status: null, signal: 'SIGTERM', stdout: '' }), (e) => e.interrupted === true && e.signal === 'SIGTERM');
 });
 
 test('dockerExecArgs: names without values, settings with values', () => {

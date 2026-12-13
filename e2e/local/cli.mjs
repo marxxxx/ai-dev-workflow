@@ -189,7 +189,7 @@ export async function runE2e(opts, deps = {}) {
     return 130;
   } finally { offSetup(); }
   d = { ...d, env: { ...d.env, ...setup.envAdditions } };
-  // The login copies taken from the agent-home volume live only for this run, also on every early return.
+  // The login copies taken from the project's dev container live only for this run, also on every early return.
   try { return await runPrepared({ opts, d, root, setup }); } finally {
     if (setup.fallbackHome) rmSync(setup.fallbackHome, { recursive: true, force: true });
   }
