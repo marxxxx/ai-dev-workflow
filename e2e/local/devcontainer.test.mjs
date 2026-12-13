@@ -93,7 +93,7 @@ const migratedMounts = [
   { source: 'old-home', target: `${LEGACY_HOME}/`, type: 'volume' },
 ];
 
-test('overrideConfig: image mode never mounts the old home, and gives every named volume the container\'s devcontainerId', () => {
+test('overrideConfig: image mode masks the old home with an empty tmpfs, and gives every named volume the container\'s devcontainerId', () => {
   const { config } = overrideConfig({ config: { image: 'b', mounts: migratedMounts }, composeMode: false },
     { tag: 't', checkout: '/w', mounts: ['source=/o,target=/o,type=bind'] });
   assert.deepEqual(config.mounts, [
@@ -104,8 +104,15 @@ test('overrideConfig: image mode never mounts the old home, and gives every name
     'type=volume,src=proj_data-${devcontainerId},dst=/data',
     'type=volume,target=/anon',
     { source: '${localWorkspaceFolder}/.env', target: '/workspace/.env', type: 'bind' },
+    // The image's devcontainer.metadata label still carries the project's old-home mounts, and `up` merges mounts by
+    // target with this config last: one mask per target, as written, replaces each.
+    `type=tmpfs,target=${LEGACY_HOME}`,
+    `type=tmpfs,target=${LEGACY_HOME}/`,
     'source=/o,target=/o,type=bind',
   ]);
+  // What the migration writes: the one entry on the old home's target is the mask.
+  const migrated = overrideConfig({ config: { image: 'b', mounts: [migratedMounts[6]] }, composeMode: false }, { tag: 't', checkout: '/w' });
+  assert.deepEqual(migrated.config.mounts, [`type=tmpfs,target=${LEGACY_HOME}`]);
   // A project without mounts gets none.
   assert.equal(overrideConfig({ config: { image: 'b' }, composeMode: false }, { tag: 't', checkout: '/w' }).config.mounts, undefined);
 });

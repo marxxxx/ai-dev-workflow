@@ -65,13 +65,18 @@ function ownVolume(m) {
  * `devcontainer.services` (every service of the project's compose config, set by workspaceMounts) is required: the
  * sidecars lose their published ports too.
  * A trial shares no state with the user's dev container: a migrated project's old home (LEGACY_HOME, whose logins and
- * sessions adw-configure would import into every fresh state volume) is not mounted, in compose mode masked by an empty
- * tmpfs (Compose merges a service's volumes by target), and in image mode every named volume becomes the container's own.
+ * sessions adw-configure would import into every fresh state volume) is masked by an empty tmpfs (image mode: in `mounts`,
+ * as the image's label still mounts it; compose mode: in the compose file, as Compose merges a service's volumes by
+ * target), and in image mode every named volume becomes the container's own.
  */
 export function overrideConfig({ config: base, dir, composeMode, services }, { tag, checkout, mounts = [], composeFile }) {
   const config = { ...base };
   const own = (base.mounts ?? []).filter((m) => !isLegacyHome(m));
-  if (base.mounts || mounts.length) config.mounts = [...(composeMode ? own : own.map(ownVolume)), ...mounts];
+  // Image mode: the image's devcontainer.metadata label still has the project's mounts, and `up` merges mounts by their
+  // target as written, this config last. An empty tmpfs on each old-home target replaces the label's entry.
+  const masks = composeMode ? [] : [...new Set((base.mounts ?? []).filter(isLegacyHome).map((m) => parseMount(m).target))]
+    .map((t) => `type=tmpfs,target=${t}`);
+  if (base.mounts || mounts.length) config.mounts = [...(composeMode ? own : own.map(ownVolume)), ...masks, ...mounts];
   if (!composeMode) {
     for (const k of ['build', 'dockerFile', 'features', 'appPort']) delete config[k];
     config.image = tag;
