@@ -17,6 +17,6 @@ RUN for t in gh tea az; do \
     done
 # Only a plain docker run uses this entrypoint; devcontainer up sets its own. Root: the uid remap and the toolstack
 # entrypoint need it; up takes remoteUser from the image metadata.
-COPY adw-e2e-entrypoint.sh /usr/local/bin/
+COPY --chmod=0755 adw-e2e-entrypoint.sh /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/adw-e2e-entrypoint.sh"]
 USER root

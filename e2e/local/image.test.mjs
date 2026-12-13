@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ensureE2eImage, layerTag, projectImageTag } from './image.mjs';
+import { overrideConfig } from './devcontainer.mjs';
+import { IMAGE_DIR, ensureE2eImage, layerTag, projectImageTag } from './image.mjs';
 
 const BASE_ID = 'sha256:1111';
 
@@ -112,4 +113,17 @@ test('a project without .devcontainer/devcontainer.json is refused before any bu
   rmSync(path.join(root, '.devcontainer'), { recursive: true });
   assert.throws(() => ensureE2eImage(opts), /run adw init/);
   assert.equal(calls.length, 0);
+});
+
+test('a compose project: the returned devcontainer carries the services, so the sidecars lose their ports', (t) => {
+  const { calls, opts } = setup(t, [[(a) => a[0] === 'compose', { status: 0, stdout: JSON.stringify({ services: {
+    dev: { volumes: [] }, mail: { ports: [{ target: 8025, published: '8025' }] } } }) }]], { dockerComposeFile: 'compose.yml', service: 'dev' });
+  const out = ensureE2eImage(opts);
+  assert.equal(calls.filter((c) => c.args[0] === 'compose').length, 1);
+  const { compose } = overrideConfig(out.devcontainer, { tag: out.tag, checkout: '/w', composeFile: '/r/c.yml' });
+  assert.match(compose, /  mail:\n    ports: !reset \[\]/);
+});
+
+test('the layer Dockerfile makes the entrypoint executable itself', () => {
+  assert.match(readFileSync(path.join(IMAGE_DIR, 'Dockerfile'), 'utf8'), /COPY --chmod=0755 adw-e2e-entrypoint\.sh /);
 });

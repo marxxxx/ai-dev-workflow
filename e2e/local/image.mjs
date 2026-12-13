@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { devcontainerCli, launchEnv, mountPoints, readDevcontainer, syncProjectCerts } from './devcontainer.mjs';
+import { devcontainerCli, launchEnv, readDevcontainer, syncProjectCerts, workspaceMounts } from './devcontainer.mjs';
 
 export const IMAGE_DIR = fileURLToPath(new URL('./image', import.meta.url));
 // Still used by setup.mjs (a compose config); goes with that module's rewiring.
@@ -26,7 +26,7 @@ export const projectImageTag = (root) => `adw-e2e-project:${createHash('sha256')
 
 // `env` is the process env; .adw/.env goes under it, like the launcher does.
 export function ensureE2eImage({ root, env: processEnv, exec, log, imageDir = IMAGE_DIR }) {
-  const devcontainer = readDevcontainer(root);
+  const project = readDevcontainer(root);
   const env = launchEnv(root, processEnv);
   // Streamed steps (stdio inherit) have no stderr to quote: their output is already on the terminal.
   const run = (cmd, args, opts = {}) => {
@@ -56,5 +56,7 @@ export function ensureE2eImage({ root, env: processEnv, exec, log, imageDir = IM
     // An image still in use stays; the next build tries again.
     for (const ref of old.split('\n').map((s) => s.trim()).filter((s) => s && s !== tag)) exec('docker', ['image', 'rm', ref]);
   }
-  return { image, imageId, tag, devcontainer, mountPoints: mountPoints({ devcontainer, env, exec }) };
+  // One `docker compose config` call gives the mount points and the compose services (overrideConfig needs them).
+  const { mountPoints, services } = workspaceMounts({ devcontainer: project, env, exec });
+  return { image, imageId, tag, devcontainer: services ? { ...project, services } : project, mountPoints };
 }

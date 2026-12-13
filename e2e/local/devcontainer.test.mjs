@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { devcontainerCli, launchEnv, mountPoints, overrideConfig, readDevcontainer, syncProjectCerts } from './devcontainer.mjs';
+import { devcontainerCli, launchEnv, workspaceMounts, overrideConfig, readDevcontainer, syncProjectCerts } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 
 function project(t, config) {
@@ -16,7 +16,7 @@ function project(t, config) {
 
 const composeDevcontainer = {
   config: { dockerComposeFile: ['compose.yml'], service: 'dev', workspaceFolder: '/workspace', features: { a: {} }, mounts: ['type=volume,target=/x'] },
-  dir: '/p/.devcontainer', composeMode: true,
+  dir: '/p/.devcontainer', composeMode: true, services: ['dev', 'mail'],
 };
 
 test('devcontainerCli pins the CLI version of features.json', () => {
@@ -60,9 +60,10 @@ test('syncProjectCerts mirrors AGENT_CA_DIR when the Dockerfile copies certs/, e
 test('overrideConfig strips published ports in both modes', () => {
   const { config } = overrideConfig({ config: { image: 'b', features: { a: {} }, runArgs: ['-p', '3000:3000', '--publish=4000:4000', '-p=5000:5000', '--publish', '6000:6000', '--init'], appPort: [3000], build: { dockerfile: 'D' } }, composeMode: false }, { tag: 't', checkout: '/w' });
   assert.deepEqual([config.image, config.features, config.appPort, config.build, config.runArgs], ['t', undefined, undefined, undefined, ['--init']]);
-  const { compose } = overrideConfig(composeDevcontainer, { tag: 't', checkout: '/w', composeFile: '/r/c.yml', services: ['dev', 'mail'] });
+  const { compose } = overrideConfig(composeDevcontainer, { tag: 't', checkout: '/w', composeFile: '/r/c.yml' });
   assert.match(compose, /ports: !reset \[\]/);
   assert.match(compose, /  mail:\n    ports: !reset \[\]/);
+  assert.throws(() => overrideConfig({ ...composeDevcontainer, services: undefined }, { tag: 't', checkout: '/w', composeFile: '/r/c.yml' }), /needs its services/);
 });
 
 test('overrideConfig: image mode adds the extra mounts to the project\'s', () => {
@@ -86,11 +87,11 @@ test('mountPoints: object and string mounts in image mode', () => {
     'type=volume,src=c,dst=/workspace/.cache/',
     'type=volume,source=home,target=/home/agent',
   ] } };
-  const out = mountPoints({ devcontainer: dc, env: {}, exec: () => assert.fail('no docker in image mode'), isFile: (p) => p === '/p/.env.local' });
+  const { mountPoints: out } = workspaceMounts({ devcontainer: dc, env: {}, exec: () => assert.fail('no docker in image mode'), isFile: (p) => p === '/p/.env.local' });
   assert.deepEqual(out, [{ path: 'apps/web/node_modules', file: false }, { path: '.env.local', file: true }, { path: '.cache', file: false }]);
 });
 
-test('mountPoints: the dev service volumes of docker compose config in compose mode', () => {
+test('workspaceMounts: the dev service volumes and the service names of one docker compose config in compose mode', () => {
   const calls = [];
   const volumes = [
     { type: 'bind', source: '/p', target: '/workspace' },
@@ -98,9 +99,11 @@ test('mountPoints: the dev service volumes of docker compose config in compose m
     { type: 'bind', source: '/p/.adw/.env', target: '/workspace/.env' },
   ];
   const exec = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { status: 0, stdout: JSON.stringify({ services: { dev: { volumes }, db: { volumes: [{ type: 'volume', target: '/workspace/db' }] } } }) }; };
-  const out = mountPoints({ devcontainer: composeDevcontainer, env: { E: '1' }, exec, isFile: (p) => p === '/p/.adw/.env' });
+  const { mountPoints: out, services } = workspaceMounts({ devcontainer: composeDevcontainer, env: { E: '1' }, exec, isFile: (p) => p === '/p/.adw/.env' });
   assert.deepEqual(out, [{ path: 'node_modules', file: false }, { path: '.env', file: true }]);
+  assert.deepEqual(services, ['dev', 'db']);
+  assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].args, ['compose', '-f', '/p/.devcontainer/compose.yml', 'config', '--format', 'json']);
   assert.deepEqual(calls[0].opts.env, { E: '1' });
-  assert.throws(() => mountPoints({ devcontainer: { ...composeDevcontainer, config: { ...composeDevcontainer.config, service: 'nope' } }, env: {}, exec }), /nope: no such service/);
+  assert.throws(() => workspaceMounts({ devcontainer: { ...composeDevcontainer, config: { ...composeDevcontainer.config, service: 'nope' } }, env: {}, exec }), /nope: no such service/);
 });
