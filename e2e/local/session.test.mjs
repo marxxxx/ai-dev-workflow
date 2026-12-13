@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ENV_FILE } from '../../agent-src/lib/constants.mjs';
 import { OPENCODE_CREDENTIALS, scanForSecrets } from '../lib/secrets.mjs';
 import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, acpCommand, acpxConfig, authMounts, composeBaseArgs, composeEnv, composeProject, listening, stageCredentials, startSession } from './session.mjs';
-import { devcontainerId } from './devcontainer.mjs';
+import { devcontainerId, uidImageName } from './devcontainer.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-session-'));
 
@@ -228,7 +228,18 @@ test('startSession tears down after a failed up, including named volumes and the
       /devcontainer up: Command failed: docker run/);
     assert.deepEqual(calls.slice(1).map((c) => c.args.join(' ')), [
       'ps -aq --no-trunc --filter label=adw.e2e.trial=p1', 'inspect c7', 'rm -f -v c7', 'compose -p p1 down -v',
-      `volume rm adw-state-${id}`, `volume rm adw-nm-${id}-root`, 'image rm vsc-work-0a1b-uid']);
+      `volume rm adw-state-${id}`, `volume rm adw-nm-${id}-root`, 'image rm vsc-work-0a1b-uid', `image rm ${uidImageName(work)}`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('startSession: an up that fails before any container still removes the trial\'s uid image', () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    // The CLI builds vsc-…-uid before docker run; a failing docker run (or Ctrl-C) leaves no container to inspect.
+    const { calls, exec } = recorder({ results: (a, cmd) => (cmd === 'npx' ? { status: 1, stdout: '{"outcome":"error","message":"Command failed: docker run"}\n' } : null) });
+    assert.throws(() => startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec, env: {} }), /docker run/);
+    assert.deepEqual(calls.slice(1).map((c) => c.args.join(' ')), ['ps -aq --no-trunc --filter label=adw.e2e.trial=p1', 'compose -p p1 down -v',
+      `image rm ${uidImageName(work)}`]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

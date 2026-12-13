@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, readDevcontainer, removeDevcontainer, syncProjectCerts, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
+import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 
 function project(t, config) {
@@ -122,6 +122,12 @@ test('devcontainerId is the CLI\'s ${devcontainerId} of the id label', () => {
   assert.equal(devcontainerId('adw.e2e.trial=adw-e2e-repo-t1'), '1skjgsqjffr36htkrescts1310j2gm36e3d0b62947hv6uulened');
 });
 
+test('uidImageName is the CLI\'s uid image of a workspace folder', () => {
+  // What @devcontainers/cli 0.92.0 tagged for `up --workspace-folder "/tmp/claude-1002/s/423775507775/scratchpad/My Work.Tree"`.
+  assert.equal(uidImageName('/tmp/claude-1002/s/423775507775/scratchpad/My Work.Tree'),
+    'vsc-mywork.tree-c04334c4cd734adfc4ac4170d8224a7c67b22007756a37889bbd0048690ba63f-uid');
+});
+
 test('upDevcontainer: image mode writes the override config and runs up on the checkout with the id label', (t) => {
   const dir = path.join(tmpDir(t), 'containers', 'p1');
   const r = recorder((cmd) => (cmd === 'npx' ? { status: 0, stdout: `log line\n${UP_OK}\n`, stderr: null } : null));
@@ -202,7 +208,7 @@ test('removeDevcontainer removes a container a failed up left behind, found by i
     return null;
   });
   const warnings = [];
-  removeDevcontainer({ composeProject: 'p1', idLabel, exec: r.exec, warn: (m) => warnings.push(m) });
+  removeDevcontainer({ composeProject: 'p1', idLabel, checkout: '/runs/work', exec: r.exec, warn: (m) => warnings.push(m) });
   assert.deepEqual(r.calls.map((c) => [c.cmd, ...c.args]), [
     ['docker', 'ps', '-aq', '--no-trunc', '--filter', `label=${idLabel}`],
     ['docker', 'inspect', 'c9'],
@@ -211,8 +217,18 @@ test('removeDevcontainer removes a container a failed up left behind, found by i
     ['docker', 'volume', 'rm', `adw-state-${id}`],
     ['docker', 'volume', 'rm', `adw-nm-${id}-root`],
     ['docker', 'image', 'rm', 'vsc-work-0a1b-uid'],
+    ['docker', 'image', 'rm', uidImageName('/runs/work')],
   ]);
   assert.deepEqual(warnings, []);
+});
+
+test('removeDevcontainer: the checkout\'s uid image goes when up failed before any container, once when inspect found it too', () => {
+  const r = recorder((cmd, args) => (args[0] === 'image' ? { status: 1, stderr: `Error response from daemon: No such image: ${args[2]}:latest` } : null));
+  removeDevcontainer({ composeProject: 'p1', idLabel: 'l=1', checkout: '/runs/work', exec: r.exec, warn: () => assert.fail('no warning') });
+  assert.deepEqual(r.calls.map((c) => c.args.join(' ')), ['ps -aq --no-trunc --filter label=l=1', 'compose -p p1 down -v', `image rm ${uidImageName('/runs/work')}`]);
+  const both = recorder((cmd, args) => (args[0] === 'inspect' ? { status: 0, stdout: inspected('c1', { image: uidImageName('/runs/work') }) } : null));
+  removeDevcontainer({ containerId: 'c1', idLabel: 'l=1', checkout: '/runs/work', exec: both.exec, warn: () => assert.fail('no warning') });
+  assert.deepEqual(both.calls.filter((c) => c.args[0] === 'image').map((c) => c.args[2]), [uidImageName('/runs/work')]);
 });
 
 test('removeDevcontainer: the given container and the labelled ones once each; the layer image stays', () => {

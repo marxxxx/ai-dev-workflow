@@ -120,6 +120,15 @@ export function devcontainerId(idLabel) {
   return BigInt(`0x${hash}`).toString(32).padStart(52, '0');
 }
 
+// The image `up` builds for the host uid on `--workspace-folder <checkout>` (CLI 0.92.0: vsc-<basename>-<sha256 of the
+// folder>, sanitized as an image name, plus -uid). It exists before the container does.
+export function uidImageName(checkout) {
+  const folder = path.resolve(checkout);
+  const name = `vsc-${path.basename(folder)}-${createHash('sha256').update(folder).digest('hex')}`.toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '').replace(/(\.[._-]|_[.-]|__[._-]|-+[._])[._-]*/g, (m, p) => p.slice(0, -1));
+  return `${name}-uid`;
+}
+
 /**
  * Starts the dev container of one trial (or judge) on `checkout`: the override config (and in compose mode the compose
  * file) goes into `dir`, one directory per container. `devcontainer` is ensureE2eImage's (compose mode: with services).
@@ -154,9 +163,10 @@ const gone = (r) => /no such/i.test(String(r.stderr ?? ''));
  * Removes a trial's dev container and everything `up` created for it, best effort (failures warn, "No such …" is
  * fine): `containerId` and every container of `idLabel` (one a failed or interrupted `up` left behind), their named
  * volumes of this devcontainerId (a project volume shared by name stays), the compose project `composeProject` (a no-op
- * for an image-mode container) and the CLI's `vsc-…-uid` image.
+ * for an image-mode container) and the CLI's `vsc-…-uid` image of the containers and of `checkout` (built before the
+ * container: a failed or interrupted `up` may leave it alone).
  */
-export function removeDevcontainer({ containerId, composeProject, idLabel, exec, warn = (m) => console.warn(m) }) {
+export function removeDevcontainer({ containerId, composeProject, idLabel, checkout, exec, warn = (m) => console.warn(m) }) {
   const step = (args) => {
     let r;
     try { r = exec('docker', args); } catch (e) { r = { error: e }; }
@@ -184,6 +194,7 @@ export function removeDevcontainer({ containerId, composeProject, idLabel, exec,
   // Compose finds the project by its label: no files needed.
   if (composeProject) step(['compose', '-p', composeProject, 'down', '-v']);
   for (const v of volumes) step(['volume', 'rm', v]);
+  if (checkout) images.add(uidImageName(checkout));
   for (const image of images) step(['image', 'rm', image]);
 }
 
