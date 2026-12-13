@@ -12,14 +12,14 @@ every remaining item has an issue.
 | 2 | `feat/143-2-internal` | merged (#152) into `feat/143-devcontainer-features` on 2026-12-11 (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
 | 3 | `feat/143-3-generator` | merged (#156) into `feat/143-devcontainer-features` on 2026-12-12 (`2026-12-08-devcontainer-features-3-generator.md`) |
 | 4 | `feat/143-4-adw-e2e` | merged (#157) into `feat/143-devcontainer-features` on 2026-12-13 (`2026-12-08-devcontainer-features-4-adw-e2e.md`) |
-| 5 | `feat/143-5-followups` | this list, branched from the integration branch on 2026-12-13 |
+| 5 | `feat/143-5-followups` | this list, branched from the integration branch on 2026-12-13; worked through on 2026-12-13 (fixes below, the rest in issues #158–#163) |
 
 Every item below was checked against the code of the integration branch on 2026-12-13 (after #157): done items were
 removed, stale wording was corrected.
 
 ## Next steps, in order
 
-- [ ] Work through this list on `feat/143-5-followups`: fix what the release needs, open issues for the rest.
+- [x] Work through this list on `feat/143-5-followups`: fix what the release needs, open issues for the rest.
 - [ ] Run the manual release checks of the overview (`2026-12-08-devcontainer-features-overview.md`) and the test
   scenarios below.
 - [ ] Release PR (see below).
@@ -71,44 +71,23 @@ recipes in `check-host-artifacts`, the `ADW_WORKSPACE` docs (toolstack README "W
 `importLegacyHome`, the `/etc/profile.d` PATH snippets, the dogfood migration and the certificates test
 (`docker/tests/devcontainer-certs.mjs`).
 
-- toolstack `install.sh:69,72` still hardcodes the home-link parents (`.config`, `.local`, `.local/share`). The loop
-  now creates each entry's direct parent, but not every ancestor: a deeper new home entry would bring back the
-  root-owned parent bug. Create every ancestor in the loop.
-- The toolstack README documents `"containerEnv": { "ADW_WORKSPACE": "${containerWorkspaceFolder}" }` for people who
-  use the Features without adw. Nothing proved it on a plain `devcontainer up` (Plan 3 Task 11 asked for that). Try
-  it once with a `/workspaces/<name>` project and a nested mask.
-- This repo's own `.devcontainer/devcontainer.json` still mounts `ai-dev-workflow_deps-docker-tools` at
-  `/workspace/docker/tools/node_modules`. `docker/tools` has no `package.json` any more (only `docker/tools/build/`,
-  which has its own mask): drop the mount.
 - The TLS-inspecting proxy with a company CA stays a manual release check (overview).
+
+Done in PR 5: the toolstack creates every ancestor of a home link; this repo's `devcontainer.json` no longer mounts
+`docker/tools/node_modules`; the README's `ADW_WORKSPACE` recipe was tried on a plain `devcontainer up` of a
+`/workspaces/<name>` project (local toolstack on `ai-dev-workflow-base:test`): with it, a top-level and a nested
+`node_modules` volume belong to `dev`, without it both stay `root`.
 
 ## From PR 4 (adw e2e)
 
-- An `adw e2e` trial container in compose mode runs `adw-configure` twice at once: the e2e layer's `ENTRYPOINT`
-  (`e2e/local/image/adw-e2e-entrypoint.sh:15`, which the compose override keeps) and the toolstack
-  `postStartCommand`. The second run warns "MCP server … exists and is not managed by adw" (`configure.mjs:145`)
-  because the first has not written `managed.json` yet; the end state is right. `./adw.sh` is not affected: the
-  toolstack entrypoint does not run `adw-configure`, and neither the base image nor the certificates `Dockerfile`
-  sets an `ENTRYPOINT`. Skip the e2e entrypoint's run when a `postStartCommand` follows, or serialize `adw-configure`
-  (a lock in the state dir).
-- The fake `tea` of the e2e layer accepts any flag. An agent that guessed `tea pulls create --draft` (the gitea
-  include says tea has no draft flag and uses a `WIP:` title) got a PR recorded as not draft; a real `tea` without
-  the flag would have failed and let it correct itself. Reject unknown `pulls create` flags with tea's error.
-- A committed `.adw/e2e/<ticket>/` (answers, acceptance criteria) reached the agent's clone; the codex agent of the
-  PR 4 compose-mode run listed `acceptance.md`, so that run's 7/7 acceptance is not a clean result. The sandbox now
-  drops `.adw/e2e/` from the trial's tree, but the base commit stays in the clone's history (`git show <base>:…`).
-  Closing that needs a base without the store (a rewritten base commit or a shallow, history-free clone).
-- `devcontainer build` in compose mode (the project image of `adw e2e`) leaves a
-  `docker-compose.devcontainer.build-*.yml` in `/tmp/devcontainercli-<user>/` (build args only, no secrets); pass a
-  private `--user-data-folder` there too if it accumulates.
-- The image-mode `docker run` of a trial container carries the project's resolved `containerEnv` values
-  (e.g. `CONTEXT7_API_KEY`) in its argv, exactly like `./adw.sh`; a series-level decision.
-- Deferred minors of the PR 4 reviews (non-blocking, see the PR description): attached `-p3000:3000` in `runArgs`;
-  unquoted checkout path in the per-container compose file; `${containerWorkspaceFolder}` mount targets; HOME assumes
-  remote user `dev`; a timed-out verifier keeps running until its container goes; the own-tests container lives
-  until the trial ends; `projectExec` runs `up` once per copied login; `ticket-import` wraps an interrupt as a failed
-  import; `cleanupSetup` lost its `d` parameter but `cli.mjs:184,188` and `setup.test.mjs:390` still pass it;
-  renamed fixed-name volumes start empty in trials (by design, not documented as a limitation).
+Done in PR 5: `adw-configure` runs once in a compose-mode trial container (the compose override sets
+`ADW_E2E_DEVCONTAINER_UP`, and the e2e entrypoint then only runs the command; not yet proven by a compose-mode
+`adw e2e` run); the fake `tea` knows `--draft` (tea 0.16.0 has it: it prepends `WIP: `) and rejects other unknown
+`pulls create` flags with tea's usage error, and the gitea include no longer claims tea has no draft flag;
+`devcontainer build` gets a private user data folder; `cleanupSetup`'s callers no longer pass `d`.
+
+Open, in issues: the committed `.adw/e2e` store in the clone's history (#158), `containerEnv` values in the
+`docker run` argv (#159, a series-level decision), the remaining review minors (#160).
 
 ## Test scenarios before the release
 
@@ -158,100 +137,9 @@ recipes in `check-host-artifacts`, the `ADW_WORKSPACE` docs (toolstack README "W
 
 ## Deferred findings (non-blocking)
 
-The reviews of Plan 1 found these and judged none of them blocking. Fix them when you touch the code, or
-open an issue when one starts to matter. Verified against the code on 2026-12-09: disproved items were removed, and
-fixed ones are listed at the end. Re-checked on 2026-12-13 (after #157): none was fixed by PRs 2–4 except the
-`docker/build.mjs` duplication; line references and stale comparisons with the retired runtime (`docker/Dockerfile`,
-`docker/launch-agent.mjs`, deleted in ead7f21) are corrected.
-
-**Behaviour**
-- The serena Feature leaves a 144 MB `/root/.cache/uv` in every image. Its `filelock` copy is a hardlink of the accepted
-  `opt/uv` path, so the scan gate passes only because image mode reads a hardlink once. Clean the uv cache in
-  `features/src/serena/install.sh` (bumps the version).
-- `docker/.trivyignore.yaml`: the azure-cli Python entries CVE-2026-69247, -69249, -118669, -97687, -97689 match
-  nothing in the Feature-built images; they expire 2027-01-04, let them lapse.
-- PATH repeats `/opt/agent-tools/node_modules/.bin` up to 8 times (azure-cli, claude-code, codex, context7,
-  node-stack, opencode, playwright and toolstack each prepend it in `containerEnv`); cosmetic. The login-shell
-  snippet `/etc/profile.d/adw-path.sh` only adds missing directories.
-- adw-configure rewrites Codex's `config.toml` through smol-toml and loses its comments
-  (`harness-config.mjs` `writeCodexConfig`).
-- toolstack `install.sh` (build time only): `install -d` re-modes an existing home directory (0700 → 0755). It also
-  `rm -rf`s a pre-existing `~/.config/gh` (and similar) on a foreign base before linking it into the state volume.
-  dotnet-stack does the same.
-- The toolstack entrypoint repairs ownership only where the root of a tree is foreign. A root-owned file inside a
-  state volume the user owns (from `docker exec -u root … adw-configure`) stays; managed.json then reads as broken.
-- `configure.mjs`:
-  - read errors (EACCES) are reported as "not valid JSON" (the real error is appended).
-  - If the state dir is unwritable, or the first run is interrupted, the CLI adds happen but are not recorded;
-    those servers are then the user's forever. Taking over an unmanaged entry that equals the desired one covers all
-    three causes.
-  - `atomicWrite` replaces a dangling file-level symlink with a regular file.
-  - adw owns its names while the Feature is installed: a user's edit of a managed entry is replaced, and removing
-    the Feature also deletes such an edited entry (plan-mandated).
-  - The 120 s timeout per call (CLIs, startup hooks, git) can stall postStart, which `devcontainer up` waits for.
-  - OpenCode: only one of `opencode.json` / `opencode.jsonc` is read; with both present, a user's server in
-    `.jsonc` gets a duplicate in `.json`.
-- plugins:
-  - `safe.directory --replace-all` wipes the user's other entries (`configure.mjs:326-328`).
-  - A reinstall after a Feature update re-enables a plugin the user disabled; OpenCode re-adds a removed plugin
-    path on every start.
-  - OpenCode logs a reinstall that changed nothing.
-- serena:
-  - the Roslyn step runs `python3 -m zipfile` (fails loudly without python3; the venv's own Python would do).
-  - The uv version check is a substring match.
-- `dotnet-install.sh` is not pinned by hash (`features/src/dotnet-stack/install.sh:52-55`).
-- The harness Features record a dist-tag version as the tag, not the resolved version.
-- toolstack `install.sh:53` guards a pins.env that toolstack does not have: dead code, delete it.
-
-**Tests**
-- `devcontainer features test` builds its autogenerated test image from every `-f` id and runs every listed
-  Feature's `test.sh`, scenarios and duplicate test; scenarios copy local Features whether listed or not. So the
-  `features` column of the CI matrix (comment at `features.yml:28-30`) only multiplies work: toolstack's tests run
-  in 11 rows, the serena row also runs dotnet-stack's, the dotnet-stack row playwright's. One id per row would end
-  the next two items too; checks that need toolstack (`dotnet-stack/test.sh`'s state links) then move into a scenario.
-- `toolstack/test.sh` asserts that adw-configure "writes nothing". It fails in an image that combines
-  toolstack, a harness and an MCP marker Feature. No CI row combines them today.
-- Most CI rows include toolstack, so only the `_global/without-toolstack` scenario proves the PATH contract.
-- proxy-env:
-  - phase 2 prints but does not assert the proxy request count (the `--internal` network already fails a bypass).
-  - There is a proxy startup race (wait for the listening line).
-  - The one-time retry is not recorded in the pass line.
-  - `NAMES_PROXY` also matches `127.0.0.1:9xxx`.
-- `build-output.sh`: "packages restored" passes on an empty dir (the test app has no PackageReference).
-- Local test runs leave the named state/dind/dotnet volumes behind (the CLI removes containers without `-v`).
-  Never clean up by an `adw-*` prefix: that hits real project volumes.
-- The scenarios hardcode `ai-dev-workflow-base:test` (19 places in the `scenarios.json` files, plus
-  `_global/dind-compose/compose.yml`, `toolstack/nested-mask-owner/Dockerfile` and the overridable default in
-  `_negative/lib.sh`); `-i` reaches only the autogenerated test, so a
-  stale local `:test` gives mixed-image results.
-- `features/install-validation.test.mjs` runs `install.sh` on the host. If validation regressed and the run
-  is root, it would install into `/opt`. Guard it with a stub npm on PATH.
-- `hello-world`/`nginx` pulls need Docker Hub (rate limits); `mirror.gcr.io/library/...` avoids that.
-- Untested paths:
-  - `runUpdate` changing `publishedBase` (and so `features.json.base`), the documented post-publish step;
-  - `run-tests.mjs` drops `result.error` on a spawn failure (exit 1, no message).
-- Nothing compares the CI matrix with `FEATURE_IDS` and the `features/src` dirs: a new Feature without a row is
-  published untested.
-
-**Code quality**
-- Duplicated code and lists:
-  - `install.sh`/`test.sh` are ~90% the same across the three harnesses;
-  - the Debian/Node guard blocks are duplicated;
-  - `HOME_ENTRIES` vs the install.sh paths;
-  - `isObject` is defined in `configure.mjs`, `harness-config.mjs` and `plugins.mjs`.
-- In `docker/build.mjs`, `buildBase` repeats `main`'s drift-check block and calls `findDrift` directly instead of
-  the injected `drifted` (the rest of the base/variant duplication went with 960a206).
-- `inventory.mjs`:
-  - `syncFeaturesConfig` also syncs versions, which the name hides;
-  - `featureHash` ignores mode bits: a commit that only changes `chmod +x` bumps no version, so it never ships.
-    Adding mode bits after the first publish bumps every Feature with an executable file;
-  - a symlink in a Feature dir is hashed as a file (a dir link throws);
-  - a missing root file reads as `''` and gives an unclear `replaceLine` error.
-- dotnet-stack `install.sh` runs `touch`/`grep` on every loop iteration, and its owned-mounts `echo` is not
-  deduplicated.
-- Docs: the dotnet-stack README should say that the static `SSL_CERT_DIR` and the hook's `$HOME` path are one
-  directory (the hook prepends the literal `$HOME/.aspnet/...`, which matches only the remote user's home).
-- `IMAGE_VARIANT` is set by both node-stack and dotnet-stack with no order between them (only one stack per project).
+The reviews of Plan 1 found these and judged none of them blocking. They are in issues now: behaviour (#161), tests
+(#162), code quality (#163). Done in PR 5: the serena Feature leaves no uv cache (~144 MB) in the image; toolstack
+`install.sh` lost its dead `pins.env` guard.
 
 **Fixed on 2026-12-09 (#149)**
 - docker-in-docker: the entrypoint stops waiting as soon as dockerd exits (it waited 30 s in every container without
