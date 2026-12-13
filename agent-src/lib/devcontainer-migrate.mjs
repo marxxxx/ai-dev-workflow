@@ -17,7 +17,7 @@ import {
 } from './container.mjs';
 import {
   CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE,
-  ENV_FILE, LAUNCHERS, PACKAGE_SPEC, PROJECT_FILE, README_FILE,
+  ENV_FILE, LAUNCHERS, LEGACY_HOME, PACKAGE_SPEC, PROJECT_FILE, README_FILE,
 } from './constants.mjs';
 import { isOldLauncher } from './launchers.mjs';
 import { readJson } from './config.mjs';
@@ -394,7 +394,6 @@ export function classify(config, { root, env = {} } = {}) {
 
 // ---- translate -------------------------------------------------------------------------------
 
-const LEGACY_HOME = '/var/lib/adw/legacy-home';
 const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*/;
 const WIN_ABS = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 const pathOf = (p) => (WIN_ABS.test(p) ? path.win32 : path.posix);

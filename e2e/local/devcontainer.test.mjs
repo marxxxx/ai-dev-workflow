@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
+import { LEGACY_HOME } from '../../agent-src/lib/constants.mjs';
 
 function project(t, config) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-dc-'));
@@ -78,6 +79,46 @@ test('overrideConfig: compose mode mounts the given checkout at the workspace ta
   assert.equal(config.features, undefined);
   assert.match(compose, /- \/runs\/1\/work:\/workspace/);
   assert.match(compose, /image: t\n    pull_policy: never\n    build: !reset null/);
+});
+
+// What `adw upgrade` (devcontainer-migrate.mjs) writes for an old compose setup: fixed-name project volumes, the old home read-only.
+const migratedMounts = [
+  { source: 'proj_deps-root', target: '/workspace/node_modules', type: 'volume' },
+  { source: 'adw-nm-${devcontainerId}-web', target: '/workspace/web/node_modules', type: 'volume' },
+  'source=proj_cache,target=/cache,type=volume,readonly',
+  'type=volume,src=proj_data,dst=/data',
+  'type=volume,target=/anon',
+  { source: '${localWorkspaceFolder}/.env', target: '/workspace/.env', type: 'bind' },
+  `source=proj_agent-home,target=${LEGACY_HOME},type=volume,readonly`,
+  { source: 'old-home', target: `${LEGACY_HOME}/`, type: 'volume' },
+];
+
+test('overrideConfig: image mode never mounts the old home, and gives every named volume the container\'s devcontainerId', () => {
+  const { config } = overrideConfig({ config: { image: 'b', mounts: migratedMounts }, composeMode: false },
+    { tag: 't', checkout: '/w', mounts: ['source=/o,target=/o,type=bind'] });
+  assert.deepEqual(config.mounts, [
+    // The user's dev container and the other trials keep theirs; teardown removes the volumes of this devcontainerId.
+    { source: 'proj_deps-root-${devcontainerId}', target: '/workspace/node_modules', type: 'volume' },
+    { source: 'adw-nm-${devcontainerId}-web', target: '/workspace/web/node_modules', type: 'volume' },
+    'source=proj_cache-${devcontainerId},target=/cache,type=volume,readonly',
+    'type=volume,src=proj_data-${devcontainerId},dst=/data',
+    'type=volume,target=/anon',
+    { source: '${localWorkspaceFolder}/.env', target: '/workspace/.env', type: 'bind' },
+    'source=/o,target=/o,type=bind',
+  ]);
+  // A project without mounts gets none.
+  assert.equal(overrideConfig({ config: { image: 'b' }, composeMode: false }, { tag: 't', checkout: '/w' }).config.mounts, undefined);
+});
+
+test('overrideConfig: compose mode masks the old home of the dev service with an empty tmpfs', () => {
+  const { config, compose } = overrideConfig({ ...composeDevcontainer, config: { ...composeDevcontainer.config, mounts: migratedMounts } },
+    { tag: 't', checkout: '/runs/1/work', composeFile: '/r/c.yml' });
+  // Compose merges a service's volumes by target: this one replaces the project's `agent-home:<old home>:ro`.
+  assert.match(compose, new RegExp(`    volumes:\\n      - /runs/1/work:/workspace\\n      - type: tmpfs\\n        target: ${LEGACY_HOME}\\n`));
+  // The CLI's own compose file comes last: a devcontainer.json mount of the old home would win over the mask, so it goes.
+  assert.ok(!config.mounts.some((m) => JSON.stringify(m).includes(LEGACY_HOME)));
+  // Compose scopes the named volumes to the trial's compose project already.
+  assert.deepEqual(config.mounts[0], migratedMounts[0]);
 });
 
 test('mountPoints: object and string mounts in image mode', () => {
@@ -254,7 +295,7 @@ test('removeDevcontainer removes a container a failed up left behind, found by i
   const r = recorder((cmd, args) => {
     if (args[0] === 'ps') return { status: 0, stdout: 'c9\n' };
     if (args[0] === 'inspect') return { status: 0, stdout: inspected('c9', { image: 'vsc-work-0a1b-uid',
-      // The legacy home volume of a migrated project is shared with the project's own container: it stays.
+      // A volume without this devcontainerId is not the container's own (overrideConfig names every one it mounts): it stays.
       volumes: [`adw-state-${id}`, `adw-nm-${id}-root`, 'proj_agent-home', `adw-state-${devcontainerId('adw.e2e.trial=other')}`] }) };
     return null;
   });

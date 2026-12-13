@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
-import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
+import { DEVCONTAINER_FILE, LEGACY_HOME } from '../../agent-src/lib/constants.mjs';
 import { buildsWithCerts, isUsableCaDir, loadEnv, syncCerts } from '../../agent-src/container/launch.mjs';
 import { InterruptError } from '../lib/llm.mjs';
 
@@ -47,15 +47,31 @@ function withoutPublished(runArgs) {
   return out;
 }
 
+const DEVCONTAINER_ID = '${devcontainerId}';
+const isLegacyHome = (m) => path.posix.normalize(`${parseMount(m).target ?? ''}/`) === `${LEGACY_HOME}/`;
+
+// A named volume of the project's, as one of this container only: the source gets the CLI's `${devcontainerId}`, which
+// removeDevcontainer removes by. Bind mounts, anonymous volumes and the Features' own per-container volumes stay as they are.
+function ownVolume(m) {
+  const { type, source } = parseMount(m);
+  if ((type ?? 'volume') !== 'volume' || !source || source.includes(DEVCONTAINER_ID)) return m;
+  if (typeof m !== 'string') return { ...m, source: `${source}-${DEVCONTAINER_ID}` };
+  return m.split(',').map((p) => (/^(source|src)=/.test(p) ? `${p}-${DEVCONTAINER_ID}` : p)).join(',');
+}
+
 /**
  * The devcontainer.json (and in compose mode the compose override text) of one trial container: the e2e image
  * instead of the project's build, no published ports, `mounts` extra mount strings. In compose mode
  * `devcontainer.services` (every service of the project's compose config, set by workspaceMounts) is required: the
  * sidecars lose their published ports too.
+ * A trial shares no state with the user's dev container: a migrated project's old home (LEGACY_HOME, whose logins and
+ * sessions adw-configure would import into every fresh state volume) is not mounted, in compose mode masked by an empty
+ * tmpfs (Compose merges a service's volumes by target), and in image mode every named volume becomes the container's own.
  */
 export function overrideConfig({ config: base, dir, composeMode, services }, { tag, checkout, mounts = [], composeFile }) {
   const config = { ...base };
-  if (mounts.length) config.mounts = [...(base.mounts ?? []), ...mounts];
+  const own = (base.mounts ?? []).filter((m) => !isLegacyHome(m));
+  if (base.mounts || mounts.length) config.mounts = [...(composeMode ? own : own.map(ownVolume)), ...mounts];
   if (!composeMode) {
     for (const k of ['build', 'dockerFile', 'features', 'appPort']) delete config[k];
     config.image = tag;
@@ -68,7 +84,7 @@ export function overrideConfig({ config: base, dir, composeMode, services }, { t
   delete config.features;
   const target = base.workspaceFolder ?? '/workspace';
   const compose = ['services:', `  ${base.service}:`, `    image: ${tag}`, '    pull_policy: never', '    build: !reset null',
-    '    ports: !reset []', '    volumes:', `      - ${checkout}:${target}`,
+    '    ports: !reset []', '    volumes:', `      - ${checkout}:${target}`, '      - type: tmpfs', `        target: ${LEGACY_HOME}`,
     ...services.filter((s) => s !== base.service).flatMap((s) => [`  ${s}:`, '    ports: !reset []']), ''].join('\n');
   return { config, compose };
 }
@@ -203,7 +219,8 @@ const gone = (r) => /no such/i.test(String(r.stderr ?? ''));
 /**
  * Removes a trial's dev container and everything `up` created for it, best effort (failures warn, "No such …" is
  * fine): `containerId` and every container of `idLabel` (one a failed or interrupted `up` left behind), their named
- * volumes of this devcontainerId (a project volume shared by name stays), the compose project `composeProject` (a no-op
+ * volumes of this devcontainerId (overrideConfig gives every named volume of an image-mode container one; compose mode's
+ * belong to the compose project), the compose project `composeProject` (a no-op
  * for an image-mode container) and the CLI's `vsc-…-uid` image of the containers and of `checkout` (built before the
  * container: a failed or interrupted `up` may leave it alone).
  */
