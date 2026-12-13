@@ -299,7 +299,7 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
-**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `adw e2e` does not support the Dev Container setup yet. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept.
+**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept.
 
 **Upgrading to v0.44.1.** `architecture` gives a boundary and a node different ids, so diagrams whose
 cluster is named after one of its modules render again. `upgrade` does it.
@@ -441,13 +441,13 @@ ports, so a run does not clash with your own `./adw.sh`. The first run asks you 
 confirms drafted acceptance criteria; later runs replay your stored answers. When the agent only reports progress
 and asks nothing, the run tells it to carry on (counted as `nudged`) instead of asking you.
 
-Prerequisites: Docker and a git repo. On the first run `adw e2e` asks for the rest and writes it:
+Prerequisites: Docker, Node.js 24 or later on the host, and a git repo. On the first run `adw e2e` asks for the rest
+and writes it:
 
 - `.adw/project.json`, if there is none: it offers the `init` interview first;
-- the container files, if `init` did not write them. The run builds a thin layer with
-  `acpx` and the ACP adapters on your dev image (about 480 MB, cached until the image or the pins change; older
-  layers are removed; the build uses your proxy variables and `AGENT_CA_DIR`). `adw e2e` does not support the
-  Dev Container setup (`.devcontainer/`) yet;
+- the container files, if `init` did not write them. The run builds the image of `.devcontainer/devcontainer.json`
+  and a thin layer on it with `acpx` and the ACP adapters (about 480 MB, cached until the image or the pins change;
+  older layers are removed; the build uses your proxy variables and `AGENT_CA_DIR`);
 - the `e2e` block of `.adw/project.json`: the agent's harness and model, the judge model, `testCommand`, provider
   variables and the language, shown before it is written;
 - values that `e2e.env` names but nothing sets (secrets are read without echo). They can be saved to `.adw/.env`
