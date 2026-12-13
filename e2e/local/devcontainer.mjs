@@ -8,7 +8,7 @@ import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
 import { DEVCONTAINER_FILE, LEGACY_HOME } from '../../agent-src/lib/constants.mjs';
 import { buildsWithCerts, isUsableCaDir, loadEnv, syncCerts } from '../../agent-src/container/launch.mjs';
-import { InterruptError } from '../lib/llm.mjs';
+import { exitText, throwIfInterrupted } from '../lib/llm.mjs';
 
 export const devcontainerCli = (features = loadFeaturesConfig()) =>
   ({ command: 'npx', prefix: ['--yes', `@devcontainers/cli@${features.devcontainerCli}`] });
@@ -128,6 +128,9 @@ export function workspaceMounts({ devcontainer, env, exec, isFile = isHostFile }
   return { mountPoints: points, services };
 }
 
+// The `--id-label` of a trial's (or judge's) dev container, `project` its compose project name.
+export const trialIdLabel = (project) => `adw.e2e.trial=${project}`;
+
 // The CLI's `${devcontainerId}` for `--id-label <name=value>` (CLI 0.92.0): sha256 of the label object's JSON, base 32,
 // 52 digits. The Features name their volumes with it (adw-state-…, adw-nm-…-…, adw-dind-…).
 export function devcontainerId(idLabel) {
@@ -174,15 +177,17 @@ export function upDevcontainer({ dir, checkout, devcontainer, tag, idLabel, comp
   return upResult(r);
 }
 
-// The container of a finished `up`: its result is the last JSON line of stdout; an outcome other than success throws.
+// The container of a finished `up`: its result is the last JSON line of stdout; an outcome other than success throws,
+// Ctrl-C or SIGTERM as an InterruptError.
 function upResult(r) {
   if (r.error) throw r.error;
+  throwIfInterrupted(r);
   const last = String(r.stdout ?? '').trim().split('\n').reverse().find((l) => l.trim().startsWith('{'));
   let result = null;
   try { result = last ? JSON.parse(last) : null; } catch { /* not the result line */ }
   if (!result) {
     const detail = String(r.stderr ?? '').trim().slice(-500) || 'see the output above';
-    throw new Error(`devcontainer up failed (exit ${r.status}): ${detail}`);
+    throw new Error(`devcontainer up failed (${exitText(r)}): ${detail}`);
   }
   if (result.outcome !== 'success') throw new Error(`devcontainer up: ${result.message ?? result.outcome}`);
   return { containerId: result.containerId, remoteUser: result.remoteUser, remoteWorkspaceFolder: result.remoteWorkspaceFolder };
@@ -202,8 +207,6 @@ export function projectContainerExists({ root, env, exec }) {
   return !r.error && r.status === 0 && String(r.stdout ?? '').trim() !== '';
 }
 
-const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
-
 /**
  * `argv` in the project's own dev container, the one ./adw.sh starts: the launcher's certificate step, `up` on the
  * project's config (starts it, or finds it running; it stays running), then `docker exec` as its remote user. Not
@@ -216,8 +219,6 @@ export function projectExec({ root, env, exec, argv, stdio = 'pipe', tty = false
   syncProjectCerts({ root, env: lenv, log });
   const cli = devcontainerCli();
   const r = exec(cli.command, [...cli.prefix, 'up', '--workspace-folder', root], { cwd: root, env: lenv, stdio: ['ignore', 'pipe', 'inherit'] });
-  const signal = ['SIGINT', 'SIGTERM'].includes(r.signal) ? r.signal : INTERRUPT_STATUS[r.status];
-  if (signal) throw new InterruptError(signal);
   const { containerId, remoteUser, remoteWorkspaceFolder } = upResult(r);
   return exec('docker', ['exec', ...(tty ? ['-i', '-t'] : []), '-u', remoteUser, '-w', remoteWorkspaceFolder, containerId, ...argv],
     { env: lenv, encoding: 'utf8', stdio });

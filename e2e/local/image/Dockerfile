@@ -4,6 +4,8 @@
 # Always passed by image.mjs, hence the check skipped above.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
+# Root for the build and at run time: a plain docker run's entrypoint needs it for the uid remap and the toolstack
+# entrypoint; devcontainer up takes remoteUser from the image metadata.
 USER root
 COPY package.json package-lock.json /opt/adw-e2e/
 RUN npm ci --prefix /opt/adw-e2e --omit=dev --no-audit --no-fund \
@@ -15,8 +17,6 @@ COPY pr-cli.mjs /opt/adw-e2e/
 RUN for t in gh tea az; do \
       printf '#!/bin/sh\nexec node /opt/adw-e2e/pr-cli.mjs %s "$@"\n' "$t" > "/usr/local/bin/$t" && chmod 755 "/usr/local/bin/$t"; \
     done
-# Only a plain docker run uses this entrypoint; devcontainer up sets its own. Root: the uid remap and the toolstack
-# entrypoint need it; up takes remoteUser from the image metadata.
+# Only a plain docker run uses this entrypoint; devcontainer up sets its own.
 COPY --chmod=0755 adw-e2e-entrypoint.sh /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/adw-e2e-entrypoint.sh"]
-USER root

@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError } from '../lib/llm.mjs';
+import { HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
 import { median } from '../lib/summary.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
@@ -22,7 +22,7 @@ import { loadLocalConfig, selfJudged } from './config.mjs';
 import { appendAnswer, ensureGitignore, newRunDir, readAnswers, readTicket, ticketDir } from './store.mjs';
 import { importTicket } from './ticket-import.mjs';
 import { ensureE2eImage } from './image.mjs';
-import { dockerExecArgs, launchEnv, removeDevcontainer, upDevcontainer, writeInContainer } from './devcontainer.mjs';
+import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
 import { collectSandbox, createSandbox, snapshotWorkingTree } from './sandbox.mjs';
 import { appPortFromAgentsMd, e2eSectionOf, evaluateLocalContract, hasE2eSection } from './contract.mjs';
 import { OPENCODE_LOGIN_HELP, authMounts, composeProject, stageCredentials, startSession } from './session.mjs';
@@ -139,7 +139,7 @@ function judgeContainers({ projectOf, containerDir, layer, env, exec, run, creds
     let c = byCheckout.get(checkout);
     if (!c) {
       const p = projectOf(projects.length + 1);
-      const idLabel = `adw.e2e.trial=${p}`;
+      const idLabel = trialIdLabel(p);
       const dir = path.join(containerDir, p);
       projects.push(p);
       active.set(p, { containerId: null, composeProject: p, idLabel, checkout, dir });
@@ -302,7 +302,7 @@ async function runPrepared({ opts, d, root, setup }) {
 
       let trial; let judgeError = null;
       // The session removes its own container; this entry covers a signal before it could.
-      active.set(project, { containerId: null, composeProject: project, idLabel: `adw.e2e.trial=${project}`, checkout: work,
+      active.set(project, { containerId: null, composeProject: project, idLabel: trialIdLabel(project), checkout: work,
         dir: path.join(containerDir, project) });
       try {
         let conversation; let appListening = null; let agentSeconds = null; let port = null;
@@ -339,7 +339,7 @@ async function runPrepared({ opts, d, root, setup }) {
           // `bash -l` finds the CLIs through the toolstack's /etc/profile.d/adw-path.sh.
           const c = judges.get(work, []);
           const r = runDocker('docker', dockerExecArgs({ containerId: c.containerId, user: c.user, workspace: c.workspace })(['bash', '-lc', config.testCommand]));
-          if (r.status === 130 || r.status === 143) throw new InterruptError(r.status === 130 ? 'SIGINT' : 'SIGTERM');
+          throwIfInterrupted(r);
           writeFileSync(path.join(trialDir, 'own-tests.txt'), redactSecrets(`${r.stdout ?? ''}${r.stderr ?? ''}`, creds.secrets));
           ownTests = r.status === 0 ? 1 : 0;
           await tick();

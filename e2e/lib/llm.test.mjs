@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  HARNESSES, TOOL_PROFILES, answerJson, callLlm, dockerRunArgs, isCliQuota, isInterrupt, isQuotaError, oneShotCommand, parseOneShot,
+  HARNESSES, TOOL_PROFILES, answerJson, callLlm, dockerRunArgs, exitText, isCliQuota, isInterrupt, isQuotaError, oneShotCommand, parseOneShot,
+  throwIfInterrupted,
 } from './llm.mjs';
 
 const fixture = (name) => readFileSync(path.join(import.meta.dirname, 'fixtures', 'llm', `${name}.jsonl`), 'utf8');
@@ -185,6 +186,20 @@ test('callLlm names a timeout and a spawn failure, and an interrupt is no verdic
   for (const [r, signal] of [[{ status: null, signal: 'SIGINT' }, 'SIGINT'], [{ status: 130 }, 'SIGINT'], [{ status: 143 }, 'SIGTERM']]) {
     assert.throws(() => callLlm({ ...base, harness: 'opencode', run: () => r }), (e) => isInterrupt(e) && e.signal === signal);
   }
+});
+
+test('throwIfInterrupted: SIGINT/SIGTERM, by the signal of the child or the 128+n exit of a docker client', () => {
+  for (const [r, signal] of [[{ status: null, signal: 'SIGINT' }, 'SIGINT'], [{ status: null, signal: 'SIGTERM' }, 'SIGTERM'],
+    [{ status: 130 }, 'SIGINT'], [{ status: 143 }, 'SIGTERM']]) {
+    assert.throws(() => throwIfInterrupted(r), (e) => isInterrupt(e) && e.signal === signal, JSON.stringify(r));
+  }
+  for (const r of [{ status: 0 }, { status: 1 }, { status: null, signal: 'SIGKILL' }, null, undefined]) throwIfInterrupted(r);
+});
+
+test('exitText names the signal of a child that a signal ended', () => {
+  assert.equal(exitText({ status: 2 }), 'exit 2');
+  assert.equal(exitText({ status: null, signal: 'SIGKILL' }), 'signal SIGKILL');
+  assert.throws(() => callLlm({ ...base, harness: 'codex', run: () => ({ status: null, signal: 'SIGKILL', stdout: '' }) }), /verifier \(codex\): signal SIGKILL/);
 });
 
 const ARGV = ['codex', 'exec', '-'];

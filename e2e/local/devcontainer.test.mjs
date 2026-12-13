@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
+import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, trialIdLabel, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { LEGACY_HOME } from '../../agent-src/lib/constants.mjs';
 
@@ -228,6 +228,20 @@ test('upDevcontainer: an outcome other than success throws its message', (t) => 
   assert.throws(() => up({ status: 1, stdout: '', stderr: 'npx: not found' }), /devcontainer up failed \(exit 1\): npx: not found/);
   assert.throws(() => up({ status: 1, stdout: '', stderr: null }), /devcontainer up failed \(exit 1\): see the output above/);
   assert.throws(() => up({ status: null, error: new Error('spawn npx ENOENT') }), /spawn npx ENOENT/);
+  assert.throws(() => up({ status: null, signal: 'SIGKILL', stdout: '' }), /devcontainer up failed \(signal SIGKILL\): see the output above/);
+});
+
+test('upDevcontainer: Ctrl-C or SIGTERM during up is an interrupt, not a failed up', (t) => {
+  const dir = tmpDir(t);
+  const dc = { config: { image: 'b' }, dir: '/p/.devcontainer', composeMode: false };
+  const up = (result) => upDevcontainer({ dir, checkout: '/w', devcontainer: dc, tag: 't', idLabel: 'l=1', composeProject: 'p', env: {}, exec: () => result });
+  for (const [r, signal] of [[{ status: 130, stdout: '' }, 'SIGINT'], [{ status: 143, stdout: '' }, 'SIGTERM'], [{ status: null, signal: 'SIGINT', stdout: '' }, 'SIGINT']]) {
+    assert.throws(() => up(r), (e) => e.interrupted === true && e.signal === signal);
+  }
+});
+
+test('trialIdLabel is the id label of a trial or judge container', () => {
+  assert.equal(trialIdLabel('adw-e2e-repo-7-1'), 'adw.e2e.trial=adw-e2e-repo-7-1');
 });
 
 test("projectExec: up on the project's own config, then docker exec as its remote user; certificates synced first", (t) => {

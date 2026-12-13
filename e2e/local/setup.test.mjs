@@ -172,7 +172,8 @@ test('stepTicket: Ctrl-C in the dev container import is an interrupt', async () 
   const root = tmp();
   ghProject(root);
   // In `up` (the image build of a first start) and in the CLI itself.
-  for (const exec of [() => ({ status: 130, stdout: '', stderr: '' }), projectContainer(() => ({ status: 130, stdout: '' }))]) {
+  for (const exec of [() => ({ status: 130, stdout: '', stderr: '' }), projectContainer(() => ({ status: 130, stdout: '' })),
+    projectContainer(() => ({ status: null, signal: 'SIGINT', stdout: '' }))]) {
     const d = { ...noop, importTicket: hostFails, env: {}, exec };
     await assert.rejects(stepTicket({ root, opts: ticketOpts, d, prompter: createScriptedPrompter({}), state: {} }), (e) => e.interrupted === true);
   }
@@ -334,7 +335,7 @@ const CODEX_LOGIN = '{"tokens":{"refresh_token":"r"}}';
 const READ_CODEX = ['sh', '-c', 'cat "$HOME/.codex/auth.json"'];
 const EXPORT_OPENCODE = ['sh', '-c', 'cd /tmp && opencode --standalone auth export'];
 
-function loginsFixture(harness, { setupExit = 0, catStatus = 0, cat = CODEX_LOGIN, envFile = null, exportOut = EXPORT, exportStatus = 0, up = `${UP_OK}\n`,
+function loginsFixture(harness, { setupExit = 0, catStatus = 0, catSignal = null, cat = CODEX_LOGIN, envFile = null, exportOut = EXPORT, exportStatus = 0, up = `${UP_OK}\n`,
   container = true } = {}) {
   const root = tmp();
   const home = tmp();
@@ -349,7 +350,7 @@ function loginsFixture(harness, { setupExit = 0, catStatus = 0, cat = CODEX_LOGI
     const argv = args.slice(args.indexOf('c1') + 1).join(' ');
     if (argv === 'claude setup-token') return { status: setupExit };
     if (argv === EXPORT_OPENCODE.join(' ')) return { status: exportStatus, stdout: exportOut };
-    if (argv === READ_CODEX.join(' ')) return { status: catStatus, stdout: cat };
+    if (argv === READ_CODEX.join(' ')) return { status: catStatus, signal: catSignal, stdout: cat };
     return { status: 0, stdout: '' };
   };
   const d = { log: (s) => out.push(String(s)), error() {}, env: {}, home, exec };
@@ -412,6 +413,10 @@ test('copyProjectLogins: opencode is exported with opencode auth export, an unus
   const f = loginsFixture('codex', { catStatus: 130 });
   assert.throws(() => copyProjectLogins({ root: f.root, env: {}, exec: f.d.exec, harnesses: ['codex'], into: f.home, log() {} }), (e) => e.interrupted === true);
   f.clean();
+  const g = loginsFixture('codex', { catStatus: null, catSignal: 'SIGTERM' });
+  assert.throws(() => copyProjectLogins({ root: g.root, env: {}, exec: g.d.exec, harnesses: ['codex'], into: g.home, log() {} }),
+    (e) => e.interrupted === true && e.signal === 'SIGTERM');
+  g.clean();
 });
 
 test('stepLogins: an unusable login of the project dev container leaves no login copy, not even an empty one', async (t) => {

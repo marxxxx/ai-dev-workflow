@@ -166,8 +166,15 @@ export class InterruptError extends Error {
   constructor(signal) { super(`interrupted (${signal})`); this.signal = signal; }
 }
 export const isInterrupt = (err) => err?.interrupted === true;
-// spawnSync reports the signal; a docker client proxies it and exits with 128+n.
+// spawnSync reports the signal; a docker client (or npx) proxies it and exits with 128+n.
 const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
+/** Throws an InterruptError when Ctrl-C or SIGTERM ended the child of spawnSync result `r`. */
+export function throwIfInterrupted(r) {
+  const signal = ['SIGINT', 'SIGTERM'].includes(r?.signal) ? r.signal : INTERRUPT_STATUS[r?.status];
+  if (signal) throw new InterruptError(signal);
+}
+// How the child of spawnSync result `r` ended, for an error message: `exit <n>` or `signal <name>`.
+export const exitText = (r) => (r.status === null && r.signal ? `signal ${r.signal}` : `exit ${r.status}`);
 
 // Named only: docker copies their values from its own environment, so they never reach argv.
 const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
@@ -198,8 +205,7 @@ export function callLlm({ role, harness = 'claude-code', model = null, tools, pl
   if (r.stdout) onStdout(r.stdout);
   if (r.error?.code === 'ETIMEDOUT') throw new Error(`${label}: timed out after ${timeoutMs / 1000} s`);
   if (r.error) throw new Error(`${label}: ${r.error.message}`);
-  const signal = ['SIGINT', 'SIGTERM'].includes(r.signal) ? r.signal : INTERRUPT_STATUS[r.status];
-  if (signal) throw new InterruptError(signal);
+  throwIfInterrupted(r);
   const { text, error } = parseOneShot(harness, r.stdout);
   // Only the CLI's own error is classified; the raw output a failed call falls back to is not.
   const head = isCliQuota(harness, error) ? `${label}: quota:` : `${label}:`;
@@ -207,7 +213,7 @@ export function callLlm({ role, harness = 'claude-code', model = null, tools, pl
     const own = harness === 'claude-code' ? cliError(r.stdout) : error ?? String(r.stdout ?? '').trim();
     // The CLI's own error leads; stderr's end, since docker's error follows compose's progress lines.
     const detail = [String(own).slice(0, 500), String(r.stderr ?? '').trim().slice(-500)].filter(Boolean).join(' | ');
-    throw new Error(`${head} exit ${r.status}: ${detail}`);
+    throw new Error(`${head} ${exitText(r)}: ${detail}`);
   }
   if (error) throw new Error(`${head} ${error}`);
   if (text === null) throw new Error(`${label}: no answer in the ${harness} output`);

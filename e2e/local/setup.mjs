@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setEnvVar } from '../../agent-src/lib/container.mjs';
 import { askContainer, createReadlinePrompter, createScriptedPrompter, setUpContainer } from '../../agent-src/lib/onboard.mjs';
 import { confirmDraft, spawnEditor } from './acceptance.mjs';
-import { HARNESSES, InterruptError, callLlm, dockerRunArgs, isInterrupt } from '../lib/llm.mjs';
+import { HARNESSES, callLlm, dockerRunArgs, exitText, isInterrupt, throwIfInterrupted } from '../lib/llm.mjs';
 import { ISOLATE } from '../lib/bundle.mjs';
 import { createMountPoints } from '../lib/postverify.mjs';
 import { e2eSectionOf } from './contract.mjs';
@@ -23,10 +23,6 @@ import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
 const DEFAULTS = JSON.parse(readFileSync(new URL('./defaults.json', import.meta.url), 'utf8'));
 
 const yes = (answer) => /^(y|yes|true)$/i.test(answer);
-
-// A docker client proxies Ctrl-C (or SIGTERM) to its container and exits with 128+n: that is an interrupt, not a failure.
-const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
-const throwIfInterrupted = (r) => { if (INTERRUPT_STATUS[r?.status]) throw new InterruptError(INTERRUPT_STATUS[r.status]); };
 
 // A long spawnSync with the terminal handed back (raw mode off), so Ctrl-C reaches it and runE2e's handler as SIGINT.
 function freed(prompter, fn) {
@@ -86,7 +82,7 @@ export async function stepTicket({ root, opts, d, prompter, state }) {
       const r = freed(prompter, () => projectExec({ root, env: d.env, exec: d.exec, argv: [cmd, ...args], log: d.log }));
       throwIfInterrupted(r);
       if (r.error) throw r.error;
-      if (r.status !== 0) throw new Error(`exit ${r.status}: ${String(r.stderr ?? '').trim().slice(-300)}`);
+      if (r.status !== 0) throw new Error(`${exitText(r)}: ${String(r.stderr ?? '').trim().slice(-300)}`);
       return String(r.stdout ?? '');
     };
     try { return done(d.importTicket({ root, ticket: opts.ticket, project, exec })); } catch (e) {
@@ -224,7 +220,7 @@ export function copyProjectLogins({ root, env, exec, harnesses, into, log }) {
       continue;
     }
     throwIfInterrupted(r);
-    if (r.error || r.status !== 0) { log(`! reading ${login.the} in this project's dev container failed (exit ${r.status ?? r.error?.message})`); continue; }
+    if (r.error || r.status !== 0) { log(`! reading ${login.the} in this project's dev container failed (${r.error?.message ?? exitText(r)})`); continue; }
     const text = String(r.stdout ?? '');
     // The parse error would quote the content: only the label is logged.
     try { login.check(text); } catch { log(`! no usable ${login.label} in this project's dev container`); continue; }
@@ -275,7 +271,7 @@ export async function stepLogins({ root, opts, d, prompter, state }) {
         continue;
       } finally { prompter.resume(); }
       throwIfInterrupted(run);
-      if (run.error || run.status !== 0) { d.error(`claude setup-token failed (exit ${run.status ?? run.error?.message})`); continue; }
+      if (run.error || run.status !== 0) { d.error(`claude setup-token failed (${run.error?.message ?? exitText(run)})`); continue; }
       const token = (await prompter.askSecret('Paste the token', 'setup.claudeTokenValue')).trim();
       if (!token) continue;
       if (yes(await ask('Save it to .adw/.env? (Y/n)', 'setup.saveClaudeToken'))) {

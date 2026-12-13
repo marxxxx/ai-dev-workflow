@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { walk } from '../lib/fsutil.mjs';
 import { isCliQuota } from '../lib/llm.mjs';
-import { dockerExecArgs, launchEnv, removeDevcontainer, upDevcontainer, writeInContainer } from './devcontainer.mjs';
+import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
 import { OPENCODE_CREDENTIALS, openCodeExport, removeOpenCodeDbCredentials, scrubSecretsInTree, secretLeaves } from '../lib/secrets.mjs';
 
 const HOME = '/home/dev';
@@ -115,7 +115,7 @@ export function listening(procNetTcp, port) {
 export function startSession({ root, work, origin = null, harness, model, project, creds, envNames = [], exec = defaultExec, env = process.env,
   turnTimeoutSec = 1800, devcontainer, tag, containerDir, warn = (m) => console.warn(m) }) {
   const label = `agent (${harness})`;
-  const idLabel = `adw.e2e.trial=${project}`;
+  const idLabel = trialIdLabel(project);
   // The docker client's env: `docker exec -e NAME` copies the values from it.
   const lenv = launchEnv(root, env);
   const dexec = (cmd, args, opts = {}) => exec(cmd, args, { ...opts, env: lenv });
