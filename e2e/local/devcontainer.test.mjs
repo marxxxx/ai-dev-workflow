@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
+import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { LEGACY_HOME } from '../../agent-src/lib/constants.mjs';
 
@@ -182,10 +182,23 @@ test('upDevcontainer: image mode writes the override config and runs up on the c
   const { cmd, args, opts } = r.calls[0];
   const cli = devcontainerCli();
   assert.equal(cmd, cli.command);
-  assert.deepEqual(args, [...cli.prefix, 'up', '--workspace-folder', '/runs/work', '--override-config', file, '--id-label', 'adw.e2e.trial=p1']);
+  assert.deepEqual(args, [...cli.prefix, 'up', '--workspace-folder', '/runs/work', '--override-config', file, '--id-label', 'adw.e2e.trial=p1',
+    '--user-data-folder', cliDataFolder(dir)]);
   assert.deepEqual(opts.env, { E: '1' });
   // The CLI logs on stderr: it streams to the user; stdout carries the result.
   assert.deepEqual(opts.stdio, ['ignore', 'pipe', 'inherit']);
+});
+
+test('upDevcontainer: the CLI keeps its files (compose mode: resolved containerEnv) in a private folder of the container', (t) => {
+  const dir = path.join(tmpDir(t), 'containers', 'p1');
+  const r = recorder((cmd) => (cmd === 'npx' ? { status: 0, stdout: UP_OK } : null));
+  // Also a folder an earlier run left with a wider mode.
+  mkdirSync(cliDataFolder(dir), { recursive: true, mode: 0o777 });
+  chmodSync(cliDataFolder(dir), 0o777);
+  upDevcontainer({ dir, checkout: '/runs/p1', devcontainer: composeDevcontainer, tag: 't', idLabel: 'adw.e2e.trial=p1', composeProject: 'p1', env: {}, exec: r.exec });
+  const args = r.calls[0].args;
+  assert.equal(args[args.indexOf('--user-data-folder') + 1], path.join(dir, 'cli-data'));
+  if (process.platform !== 'win32') assert.equal(statSync(cliDataFolder(dir)).mode & 0o777, 0o700); // no POSIX modes on Windows
 });
 
 test('upDevcontainer: compose mode names a per-container compose project', (t) => {
@@ -321,6 +334,19 @@ test('removeDevcontainer: the checkout\'s uid image goes when up failed before a
   const both = recorder((cmd, args) => (args[0] === 'inspect' ? { status: 0, stdout: inspected('c1', { image: uidImageName('/runs/work') }) } : null));
   removeDevcontainer({ containerId: 'c1', idLabel: 'l=1', checkout: '/runs/work', exec: both.exec, warn: () => assert.fail('no warning') });
   assert.deepEqual(both.calls.filter((c) => c.args[0] === 'image').map((c) => c.args[2]), [uidImageName('/runs/work')]);
+});
+
+test('removeDevcontainer removes the CLI\'s folder of the container, also when up never ran', (t) => {
+  const dir = path.join(tmpDir(t), 'containers', 'p1');
+  mkdirSync(path.join(cliDataFolder(dir), 'docker-compose'), { recursive: true });
+  writeFileSync(path.join(cliDataFolder(dir), 'docker-compose', 'docker-compose.devcontainer.containerFeatures-1.yml'), 'CONTEXT7_API_KEY: secret');
+  writeFileSync(path.join(dir, 'devcontainer.json'), '{}');
+  const r = recorder();
+  removeDevcontainer({ dir, composeProject: 'p1', idLabel: 'l=1', exec: r.exec, warn: () => assert.fail('no warning') });
+  assert.equal(existsSync(cliDataFolder(dir)), false);
+  // The override config stays with the run's results: it holds no resolved values.
+  assert.equal(existsSync(path.join(dir, 'devcontainer.json')), true);
+  removeDevcontainer({ dir: path.join(dir, 'never-up'), idLabel: 'l=1', exec: r.exec, warn: () => assert.fail('no warning') });
 });
 
 test('removeDevcontainer: the given container and the labelled ones once each; the layer image stays', () => {

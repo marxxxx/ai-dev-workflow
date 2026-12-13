@@ -128,12 +128,13 @@ export function startSession({ root, work, origin = null, harness, model, projec
   let containerId = null; let user; let execArgs;
   const inAgent = (argv, opts) => run(execArgs(argv), opts);
   const writeIn = (to, input) => writeInContainer({ exec: dexec, containerId, user, to, input });
-  const teardown = () => removeDevcontainer({ containerId, composeProject: project, idLabel, checkout: work, exec: dexec, warn });
+  const dir = path.join(containerDir, project);
+  const teardown = () => removeDevcontainer({ containerId, composeProject: project, idLabel, checkout: work, dir, exec: dexec, warn });
 
   // Logins go in by name at every exec, never into the container config, so their values never reach argv or a file.
   const names = [...creds.envNames.filter((n) => AUTH_ENV[harness].includes(n)), ...envNames];
   try {
-    const c = upDevcontainer({ dir: path.join(containerDir, project), checkout: work, devcontainer, tag, idLabel, composeProject: project,
+    const c = upDevcontainer({ dir, checkout: work, devcontainer, tag, idLabel, composeProject: project,
       mounts: origin ? [`source=${origin},target=${origin},type=bind`] : [], env: lenv, exec });
     ({ containerId } = c);
     user = c.remoteUser;

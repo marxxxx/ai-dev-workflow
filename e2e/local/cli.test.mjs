@@ -15,7 +15,7 @@ import { confirmAcceptance } from './acceptance.mjs';
 import { USAGE, main, parseE2eArgs, runE2e, timestamp } from './cli.mjs';
 import { runSetup } from './setup.mjs';
 import { OPENCODE_LOGIN_HELP, composeProject, startSession } from './session.mjs';
-import { uidImageName } from './devcontainer.mjs';
+import { cliDataFolder, uidImageName } from './devcontainer.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
 import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
 
@@ -652,6 +652,9 @@ test('onSignal removes every active dev container', async () => {
     assert.deepEqual(removed(before), ['agent-cid', 'cid-1']);
     assert.deepEqual(downs(before), [agent, judge]);
     assert.deepEqual(imagesRemoved(before), [uidImageName(s.seen.session.work), uidImageName('/c/verify')]);
+    // The judge's CLI folder too (the stub session never ran up).
+    const [up] = ups(s.exec);
+    assert.equal(existsSync(flag(up.argv, '--user-data-folder')), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -854,6 +857,11 @@ test('agent and judge containers get different compose projects and id labels', 
     // Each has its own override config and compose file.
     assert.notEqual(flag(agent.argv, '--override-config'), flag(judge.argv, '--override-config'));
     assert.deepEqual(downs(s.exec), projects);
+    // And its own CLI folder (resolved containerEnv in compose mode), removed with it.
+    for (const u of [agent, judge]) {
+      assert.equal(flag(u.argv, '--user-data-folder'), cliDataFolder(path.dirname(flag(u.argv, '--override-config'))));
+      assert.equal(existsSync(flag(u.argv, '--user-data-folder')), false);
+    }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

@@ -140,9 +140,10 @@ function judgeContainers({ projectOf, containerDir, layer, env, exec, run, creds
     if (!c) {
       const p = projectOf(projects.length + 1);
       const idLabel = `adw.e2e.trial=${p}`;
+      const dir = path.join(containerDir, p);
       projects.push(p);
-      active.set(p, { containerId: null, composeProject: p, idLabel, checkout });
-      const up = upDevcontainer({ dir: path.join(containerDir, p), checkout, devcontainer: layer.devcontainer, tag: layer.tag, idLabel,
+      active.set(p, { containerId: null, composeProject: p, idLabel, checkout, dir });
+      const up = upDevcontainer({ dir, checkout, devcontainer: layer.devcontainer, tag: layer.tag, idLabel,
         composeProject: p, env, exec });
       active.get(p).containerId = up.containerId;
       c = { containerId: up.containerId, user: up.remoteUser, workspace: up.remoteWorkspaceFolder, logins: new Set() };
@@ -230,7 +231,7 @@ async function runPrepared({ opts, d, root, setup }) {
   let layer;
   const buildArgsWith = (judgeContainer) => judgeArgs({ layerTag: layer.tag, uid: d.uid, gid: d.gid, envNames, creds, judgeContainer });
 
-  // Dev containers started and not yet removed: project → { containerId, composeProject, idLabel, checkout }.
+  // Dev containers started and not yet removed: project → { containerId, composeProject, idLabel, checkout, dir }.
   const active = new Map();
   const down = (project) => {
     const a = active.get(project);
@@ -301,7 +302,8 @@ async function runPrepared({ opts, d, root, setup }) {
 
       let trial; let judgeError = null;
       // The session removes its own container; this entry covers a signal before it could.
-      active.set(project, { containerId: null, composeProject: project, idLabel: `adw.e2e.trial=${project}`, checkout: work });
+      active.set(project, { containerId: null, composeProject: project, idLabel: `adw.e2e.trial=${project}`, checkout: work,
+        dir: path.join(containerDir, project) });
       try {
         let conversation; let appListening = null; let agentSeconds = null; let port = null;
         const session = d.startSession({ root, work, origin, harness, model: config.agent.model, project, creds, envNames: config.env,

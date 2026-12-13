@@ -2,7 +2,7 @@
 // the per-trial config override, the workspace mount points, the lifecycle of a trial's dev container (up, exec,
 // remove) and commands in the project's own dev container (the setup). Node builtins plus agent-src and e2e/lib modules only.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
@@ -146,21 +146,30 @@ export function uidImageName(checkout) {
   return `${name}-uid`;
 }
 
+// The CLI's user data folder of the container in `dir`, private (700): in compose mode the CLI writes a compose file with
+// the resolved containerEnv there (by default in a shared /tmp folder, group-writable, never removed). removeDevcontainer
+// removes it.
+export const cliDataFolder = (dir) => path.join(dir, 'cli-data');
+
 /**
  * Starts the dev container of one trial (or judge) on `checkout`: the override config (and in compose mode the compose
- * file) goes into `dir`, one directory per container. `devcontainer` is ensureE2eImage's (compose mode: with services).
+ * file) goes into `dir`, one directory per container, and so does the CLI's own folder (cliDataFolder).
+ * `devcontainer` is ensureE2eImage's (compose mode: with services).
  * `env` is launchEnv; login names never go into the config: the CLI would resolve them into argv or a compose file.
  * The CLI logs on stderr, which streams to the user; its result is the last JSON line of stdout.
  */
 export function upDevcontainer({ dir, checkout, devcontainer, tag, idLabel, composeProject, mounts = [], env, exec }) {
-  mkdirSync(dir, { recursive: true });
+  const data = cliDataFolder(dir);
+  mkdirSync(data, { recursive: true, mode: 0o700 });
+  chmodSync(data, 0o700);
   const configFile = path.join(dir, 'devcontainer.json');
   const composeFile = path.join(dir, 'compose.adw-e2e.yml');
   const { config, compose } = overrideConfig(devcontainer, { tag, checkout, mounts, composeFile });
   writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   if (compose) writeFileSync(composeFile, compose);
   const cli = devcontainerCli();
-  const r = exec(cli.command, [...cli.prefix, 'up', '--workspace-folder', checkout, '--override-config', configFile, '--id-label', idLabel],
+  const r = exec(cli.command, [...cli.prefix, 'up', '--workspace-folder', checkout, '--override-config', configFile, '--id-label', idLabel,
+    '--user-data-folder', data],
     { env: devcontainer.composeMode ? { ...env, COMPOSE_PROJECT_NAME: composeProject } : env, stdio: ['ignore', 'pipe', 'inherit'] });
   return upResult(r);
 }
@@ -221,10 +230,10 @@ const gone = (r) => /no such/i.test(String(r.stderr ?? ''));
  * fine): `containerId` and every container of `idLabel` (one a failed or interrupted `up` left behind), their named
  * volumes of this devcontainerId (overrideConfig gives every named volume of an image-mode container one; compose mode's
  * belong to the compose project), the compose project `composeProject` (a no-op
- * for an image-mode container) and the CLI's `vsc-…-uid` image of the containers and of `checkout` (built before the
- * container: a failed or interrupted `up` may leave it alone).
+ * for an image-mode container), the CLI's `vsc-…-uid` image of the containers and of `checkout` (built before the
+ * container: a failed or interrupted `up` may leave it alone) and the CLI's folder in `dir` (upDevcontainer's).
  */
-export function removeDevcontainer({ containerId, composeProject, idLabel, checkout, exec, warn = (m) => console.warn(m) }) {
+export function removeDevcontainer({ containerId, composeProject, idLabel, checkout, dir, exec, warn = (m) => console.warn(m) }) {
   const step = (args) => {
     let r;
     try { r = exec('docker', args); } catch (e) { r = { error: e }; }
@@ -254,6 +263,9 @@ export function removeDevcontainer({ containerId, composeProject, idLabel, check
   for (const v of volumes) step(['volume', 'rm', v]);
   if (checkout) images.add(uidImageName(checkout));
   for (const image of images) step(['image', 'rm', image]);
+  if (dir) {
+    try { rmSync(cliDataFolder(dir), { recursive: true, force: true }); } catch (e) { warn(`! removing ${cliDataFolder(dir)} failed: ${e.message}`); }
+  }
 }
 
 // The argv of a docker exec into a dev container. Logins and e2e.env go in by name (docker copies the values from its

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ENV_FILE } from '../../agent-src/lib/constants.mjs';
 import { OPENCODE_CREDENTIALS, scanForSecrets } from '../lib/secrets.mjs';
 import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, acpCommand, acpxConfig, authMounts, composeProject, listening, stageCredentials, startSession } from './session.mjs';
-import { devcontainerId, uidImageName } from './devcontainer.mjs';
+import { cliDataFolder, devcontainerId, uidImageName } from './devcontainer.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-session-'));
 
@@ -135,7 +135,8 @@ test('startSession: up with a per-trial id label, then docker exec', () => {
     startSession({ root, work, harness: 'codex', model: 'gpt-5', project: 'p1', ...dc, creds, envNames: ['AZURE_X'], exec, env: {}, turnTimeoutSec: 60 });
     const configFile = path.join(dc.containerDir, 'p1', 'devcontainer.json');
     assert.equal(calls[0].cmd, 'npx');
-    assert.deepEqual(calls[0].args.slice(2), ['up', '--workspace-folder', work, '--override-config', configFile, '--id-label', 'adw.e2e.trial=p1']);
+    assert.deepEqual(calls[0].args.slice(2), ['up', '--workspace-folder', work, '--override-config', configFile, '--id-label', 'adw.e2e.trial=p1',
+      '--user-data-folder', cliDataFolder(path.join(dc.containerDir, 'p1'))]);
     assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).image, 'adw-e2e:abc');
     // up runs postStartCommand (adw-configure) before it returns: no readiness polling, everything else is docker exec into c1.
     assert.ok(calls.slice(1).every((c) => c.cmd === 'docker' && c.args[0] === 'exec' && c.args.includes('c1')));
@@ -197,6 +198,7 @@ test('startSession tears down after a failed up, including named volumes and the
     } });
     assert.throws(() => startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec, env: {} }),
       /devcontainer up: Command failed: docker run/);
+    assert.equal(existsSync(cliDataFolder(path.join(dc.containerDir, 'p1'))), false, 'the CLI folder of the container');
     assert.deepEqual(calls.slice(1).map((c) => c.args.join(' ')), [
       'ps -aq --no-trunc --filter label=adw.e2e.trial=p1', 'inspect c7', 'rm -f -v c7', 'compose -p p1 down -v',
       `volume rm adw-state-${id}`, `volume rm adw-nm-${id}-root`, 'image rm vsc-work-0a1b-uid', `image rm ${uidImageName(work)}`]);
@@ -396,8 +398,11 @@ test('close skips a missing log dir and tears down after a throwing cp', () => {
   const { dir, root, work, creds, dc } = fixture();
   try {
     let r = recorder({ results: (a) => (a.includes('test') ? { status: 1, stdout: '', stderr: '' } : null) });
-    startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec: r.exec, env: {} }).close(path.join(dir, 't'));
+    const s1 = startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec: r.exec, env: {} });
+    assert.equal(existsSync(cliDataFolder(path.join(dc.containerDir, 'p1'))), true);
+    s1.close(path.join(dir, 't'));
     assert.ok(!r.calls.some((c) => c.args[0] === 'cp'));
+    assert.equal(existsSync(cliDataFolder(path.join(dc.containerDir, 'p1'))), false, 'the CLI folder of the container');
 
     // A partial copy leaves an auth copy and a secret behind before cp fails: both must go.
     const t2 = path.join(dir, 't2');
