@@ -464,8 +464,8 @@ and writes it:
 either. `--answers <file>` answers the questions from a JSON file nested by the dotted question keys, e.g.
 `{"setup":{"writeE2e":"y"},"e2e":{"agent":{"harness":"codex"}}}`; every yes/no question it leaves out counts as
 "no", so nothing is written without an explicit answer. `--reconfigure` asks the `e2e` questions again, with the
-stored values as defaults. `.adw/e2e/local.json` (git-ignored) keeps this machine's choices: the volume logins and
-a skipped `AGENTS.md` section are not asked again; delete it to be asked again.
+stored values as defaults. `.adw/e2e/local.json` (git-ignored) keeps this machine's choices: the login copies from your dev
+container and a skipped `AGENTS.md` section are not asked again; delete it to be asked again.
 When the base commit predates the `AGENTS.md` section, the run overlays the current one onto the clone.
 
 `.` as the base commit runs on your working tree: uncommitted changes and untracked files on top of `HEAD`, without
@@ -473,15 +473,17 @@ committing anything (git-ignored files such as `.adw/.env` stay out; `.adw/e2e/`
 change, e.g. to `AGENTS.md`, before you commit it: `adw e2e . 1 codex`. The run is compared with the newest run on
 the committed `HEAD`, and is itself never picked as a baseline; its report says `+ working tree`.
 
-Logins: the containers never share the project's agent-home volume, they get a login staged from the host.
+Logins: the run's containers share no state with your dev container (the one `./adw.sh` starts). Each gets a login
+staged from the host or copied out of your dev container for this run; the copy is offered only when that container
+exists. A trial may refresh a copied login; then log in again with `./adw.sh`.
 - Codex: `~/.codex/auth.json` on the host, or `OPENAI_API_KEY`. If you only logged in through `./adw.sh`, the
-  setup offers to copy the login from the project's volume.
+  setup offers to copy the login from your dev container.
 - OpenCode: `~/.config/adw/opencode-credentials.json`, an `opencode auth export` file, or provider variables in `e2e.env`.
   The containers import it with `opencode auth import`. If the file is missing, the setup offers to export the login of
-  the project's volume (after `./adw.sh opencode auth login`) and prints the host command.
-- Claude Code: a long-lived token, never taken from the volume. Run `claude setup-token` on the host and export
-  `CLAUDE_CODE_OAUTH_TOKEN`, or let the setup run it in the dev image (it asks you to paste the token without echo and
-  offers to save it to `.adw/.env`). For
+  your dev container (after `./adw.sh opencode auth login`); without a login the run prints the host command.
+- Claude Code: a long-lived token, never copied from your dev container. Run `claude setup-token` on the host and export
+  `CLAUDE_CODE_OAUTH_TOKEN`, or let the setup run it in your dev container (it asks you to paste the token without echo
+  and offers to save it to `.adw/.env`). For
   Bedrock or Vertex set `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` and that provider's variables in `e2e.env`.
 
 Each of the four LLM roles (agent, answerer, verifier, review) has its own harness and model, so a
