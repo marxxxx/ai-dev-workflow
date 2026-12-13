@@ -4,14 +4,14 @@ Running list of what is still open for #143. It collects what the execution of P
 and left for later. Update it as items are done, and delete it in the release PR once it is empty or
 every remaining item has an issue.
 
-## State (2026-12-10)
+## State (2026-12-13)
 
 | PR | Branch | State |
 |---|---|---|
 | 1 | `feat/143-1-features` | merged (#149) into `feat/143-devcontainer-features`; the first GHCR publish succeeded on 2026-12-10. |
 | 2 | `feat/143-2-internal` | merged (#152) into `feat/143-devcontainer-features` on 2026-12-11 (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
-| 3 | `feat/143-3-generator` | branched from the integration branch on 2026-12-11; plan checked against the code and updated (`2026-12-08-devcontainer-features-3-generator.md`) |
-| 4 | `feat/143-4-adw-e2e` | not started (`2026-12-08-devcontainer-features-4-adw-e2e.md`); needs 1, 2 and 3 |
+| 3 | `feat/143-3-generator` | merged (#156) into `feat/143-devcontainer-features` on 2026-12-12 (`2026-12-08-devcontainer-features-3-generator.md`) |
+| 4 | `feat/143-4-adw-e2e` | PR opened against `feat/143-devcontainer-features` on 2026-12-13 (`2026-12-08-devcontainer-features-4-adw-e2e.md`) |
 
 The integration branch `feat/143-devcontainer-features` is pushed, with the Step 0 CI commit.
 
@@ -43,6 +43,8 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
     `adw-e2e-entrypoint.sh` directly.
 - [x] Start Plan 3 on its own branch from the integration branch after #152 (PR 3 needs PR 2's `publishedBase` pin
   and `devcontainer-fixture`/`devcontainer-smoke`): `feat/143-3-generator`, 2026-12-11.
+- [x] PR 4: full `adw e2e` trials ran on 2026-12-13 in image mode (an `init` fixture) and in compose mode (a
+  migrated-shape fixture with a sidecar and a legacy home volume); results are in the PR description.
 
 ## Decisions taken during Plan 1
 
@@ -97,10 +99,29 @@ matters when a nested home entry is added). Delete each item below once its task
 - The proxy-env scenario covers a CONNECT-only proxy. A TLS-inspecting proxy with a company CA (both real consumers)
   is untested; Plan 3 brings the certificates Dockerfile, so the test belongs there.
 
-## Carry to Plan 4 (adw e2e)
+## From PR 4 (adw e2e)
 
-- `e2e/lib/llm.mjs` `containerFlags({ legacy })` keeps `adw e2e`'s compose flags (`HOST_UID`, `HOST_GID`,
-  `AGENT_TOOLSTACK_ONLY`) until `composeRunArgs` goes.
+- Compose mode runs `adw-configure` twice at once: the toolstack entrypoint at container start and the
+  `postStartCommand`. The second run warns "MCP server … exists and is not managed by adw" because the first has not
+  written `managed.json` yet; the end state is right. Likely the same for `./adw.sh` in compose mode. Serialize the
+  two (a lock in the state dir) or skip the entrypoint's run when a `postStartCommand` follows.
+- The fake `tea` of the e2e layer accepts any flag. An agent that guessed `tea pulls create --draft` (the gitea
+  include says tea has no draft flag and uses a `WIP:` title) got a PR recorded as not draft; a real `tea` without
+  the flag would have failed and let it correct itself. Reject unknown `pulls create` flags with tea's error.
+- A committed `.adw/e2e/<ticket>/` (answers, acceptance criteria) reached the agent's clone; the codex agent of the
+  PR 4 compose-mode run listed `acceptance.md`, so that run's 7/7 acceptance is not a clean result. The sandbox now
+  drops `.adw/e2e/` from the trial's tree, but the base commit stays in the clone's history (`git show <base>:…`).
+  Closing that needs a base without the store (a rewritten base commit or a shallow, history-free clone).
+- `devcontainer build` in compose mode (the project image of `adw e2e`) leaves a
+  `docker-compose.devcontainer.build-*.yml` in `/tmp/devcontainercli-<user>/` (build args only, no secrets); pass a
+  private `--user-data-folder` there too if it accumulates.
+- The image-mode `docker run` of a trial container carries the project's resolved `containerEnv` values
+  (e.g. `CONTEXT7_API_KEY`) in its argv, exactly like `./adw.sh`; a series-level decision.
+- Deferred minors of the PR 4 reviews (non-blocking, see the PR description): attached `-p3000:3000` in `runArgs`;
+  unquoted checkout path in the per-container compose file; `${containerWorkspaceFolder}` mount targets; HOME assumes
+  remote user `dev`; a timed-out verifier keeps running until its container goes; the own-tests container lives
+  until the trial ends; `projectExec` runs `up` once per copied login; `ticket-import` wraps an interrupt as a failed
+  import; `cleanupSetup`'s unused `d`; renamed fixed-name volumes start empty in trials.
 
 ## Release PR
 

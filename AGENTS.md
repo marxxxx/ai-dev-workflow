@@ -100,9 +100,11 @@ pipeline: **config → tokens → units → renderers → outputs**.
   services of its own also gets a `.devcontainer/compose.yml`). It reports every element it cannot translate and then keeps
   the old files; once everything moved, `upgrade` retires them. Obsolete `.adw/.env` keys are commented out, never deleted.
 - **`e2e/local/`** — the `adw e2e` command (`cli.mjs`, dispatched from `generate.mjs`): replays
-  `agent-dev` on a consumer project's real ticket in a throwaway clone on the `file` backend, driven
-  through the project's ai-dev container plus a locally built layer with `acpx` (`image.mjs`,
-  `e2e/local/image/`; its pins derive from `inventory.json` `e2eNpmPackages`). The ticket is read once, never written.
+  `agent-dev` on a consumer project's real ticket in a throwaway clone on the `file` backend, on the project's
+  Dev Container image (`devcontainer build`) plus a locally built layer with `acpx` (`image.mjs`, `e2e/local/image/`;
+  its pins derive from `inventory.json` `e2eNpmPackages`). Each trial and judge gets its own dev container
+  (`devcontainer up` with an override config, no published ports; `devcontainer.mjs`), driven by `docker exec` and removed
+  with its volumes and `vsc-…-uid` image. The ticket is read once, never written.
   The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the
   `pr_draft`/`pr_title_naming` checks, never sent. **A new ticketing backend whose PR command uses another CLI needs a
   fake there too**; `e2e/local/pr-fake.test.mjs` fails for any PR command an `includes/ticketing-*.md` documents unfaked. It ships

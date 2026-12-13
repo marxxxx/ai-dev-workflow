@@ -183,3 +183,18 @@ test('snapshotWorkingTree: uncommitted and untracked files, never ignored ones o
     assert.equal(readFileSync(path.join(work, 'AGENTS.md'), 'utf8'), '# new\n');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a committed .adw/e2e never reaches the work clone: its answers and acceptance criteria are the judges\' only', () => {
+  const { dir, root } = makeRepo();
+  try {
+    mkdirSync(path.join(root, '.adw/e2e/7'), { recursive: true });
+    writeFileSync(path.join(root, '.adw/e2e/7/acceptance.md'), 'AC1\n');
+    writeFileSync(path.join(root, '.adw/e2e/7/answers.json'), '[]\n');
+    g(['add', '-A'], root);
+    g([...COMMIT, 'commit', '-qm', 'e2e store'], root);
+    const { work, origin } = createSandbox({ root, baseCommit: g(['rev-parse', 'HEAD'], root), ticket: 7, ticketText: TICKET, trialDir: path.join(dir, 'trial') });
+    assert.equal(existsSync(path.join(work, '.adw/e2e')), false);
+    assert.equal(g(['ls-tree', '-r', '--name-only', 'main', '--', '.adw/e2e'], origin), '');
+    assert.equal(g(['status', '--porcelain'], work), '');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

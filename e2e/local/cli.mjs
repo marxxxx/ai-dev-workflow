@@ -1,20 +1,20 @@
 // `adw e2e`: one replayable E2E run of agent-dev on a consumer project's ticket, wired from the e2e/local modules.
 // Per trial: sandbox → agent session → answer loop → collect → contract + own tests → close; then acceptance (first
-// time), judges, run.json, compare. Every compose project it starts is torn down, on Ctrl-C too.
+// time), judges, run.json, compare. Every dev container it starts is torn down, on Ctrl-C too.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { HARNESSES, callLlm, composeRunArgs, isInterrupt, InterruptError } from '../lib/llm.mjs';
+import { HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
 import { median } from '../lib/summary.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
 import { applyPostVerification, emptyOutcome } from '../lib/trial.mjs';
 import { createMountPoints, postVerify, verifierHash } from '../lib/postverify.mjs';
 import { cmdInit } from '../../agent-src/lib/onboard.mjs';
-import { COMPOSE_FILES } from '../../agent-src/lib/constants.mjs';
+import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
 import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
 import { cleanupSetup, makePrompter, newSetupState, runSetup } from './setup.mjs';
 import { detectLanguage, textsFor } from './language.mjs';
@@ -22,15 +22,15 @@ import { loadLocalConfig, selfJudged } from './config.mjs';
 import { appendAnswer, ensureGitignore, newRunDir, readAnswers, readTicket, ticketDir } from './store.mjs';
 import { importTicket } from './ticket-import.mjs';
 import { ensureE2eImage } from './image.mjs';
+import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
 import { collectSandbox, createSandbox, snapshotWorkingTree } from './sandbox.mjs';
 import { appPortFromAgentsMd, e2eSectionOf, evaluateLocalContract, hasE2eSection } from './contract.mjs';
-import { OPENCODE_LOGIN_HELP, authMounts, composeBaseArgs, composeEnv, composeProject, stageCredentials, startSession } from './session.mjs';
+import { OPENCODE_LOGIN_HELP, authMounts, composeProject, stageCredentials, startSession } from './session.mjs';
 import { askHumanTty, makeDecide, runConversation } from './answerer.mjs';
 import { confirmAcceptance, draftAcceptance, renderAcceptance, spawnEditor } from './acceptance.mjs';
 import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, localReward, writeRun } from './record.mjs';
 
 export const USAGE = 'usage: adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode] [--repetitions n] [--model m] [--ticket-file f] [--baseline runDir] [--root dir] [--no-input] [--answers file] [--reconfigure]';
-const SERVICE = 'ai-dev-workflow';
 const ROLES = ['agent', 'answerer', 'verifier', 'review'];
 // YYYY-MM-DDTHHMMSSZ: a quick re-run gets its own run dir and compose names; sorts by time.
 export const timestamp = (date = new Date()) => date.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '');
@@ -90,9 +90,8 @@ function preflight({ root, config, baseCommit, d, env, fallbackHome = null }) {
   const problems = [];
   const docker = d.exec('docker', ['version', '--format', '{{.Server.Version}}']);
   if (docker.error || docker.status !== 0) problems.push('docker not found or not running');
-  if (!existsSync(path.join(root, COMPOSE_FILES.base))) {
-    problems.push(`adw e2e does not support the Dev Container setup yet (coming with the next adw release); it runs on the old compose setup, and ${path.join(root, COMPOSE_FILES.base)} is not there`);
-  }
+  // The old layout was refused earlier (assertCurrentLayout).
+  if (!existsSync(path.join(root, DEVCONTAINER_FILE))) problems.push('no .devcontainer/devcontainer.json: run adw init (an old compose setup: adw upgrade)');
   const creds = stageCredentials({ harnesses: ROLES.map((r) => config[r].harness), env, home: d.home, fallbackHome });
   // Optional, so no problem: providers may come from e2e.env alone.
   if (ROLES.some((r) => config[r].harness === 'opencode') && !creds.authFiles.some((f) => f.harness === 'opencode')) d.log(OPENCODE_LOGIN_HELP);
@@ -114,6 +113,58 @@ function preflight({ root, config, baseCommit, d, env, fallbackHome = null }) {
   const sha = git.status === 0 ? String(git.stdout).trim() : null;
   if (!sha) problems.push(`base commit ${baseCommit} does not resolve`);
   return { problems, creds, sha, head: sha, worktree: null };
+}
+
+// The argv builders of the judge-side calls, for the logins `harnesses` need. A read-only call (answerer, acceptance draft,
+// review, model probes) or one with extra mounts is a `docker run` of the layer image; the verifier, which runs the
+// project, execs into `judgeContainer(checkout, harnesses)`: a dev container on its own checkout.
+function judgeArgs({ layerTag, uid, gid, envNames, creds, judgeContainer }) {
+  return (harnesses) => {
+    const run = dockerRunArgs({ image: layerTag, uid, gid, envNames, authMounts: authMounts(creds, harnesses) });
+    return (a) => {
+      const { checkout, readOnly = false, mounts = [], argv, env = {} } = a;
+      if (readOnly || mounts.length) return run(a);
+      const c = judgeContainer(checkout, harnesses);
+      return dockerExecArgs({ containerId: c.containerId, user: c.user, workspace: c.workspace, envNames })(argv, { interactive: true, env });
+    };
+  };
+}
+
+// The judge-side dev containers of one trial: one per checkout, started at first use (`projectOf(n)` names the n-th).
+// Logins go in by stdin, never as mounts: `~/.codex` links into the container's fresh state volume, and `up --mount` has
+// no readonly. Each is in `active` before its `up`, so a failed or interrupted `up` is torn down too.
+function judgeContainers({ projectOf, containerDir, layer, env, exec, run, creds, active, down }) {
+  const byCheckout = new Map(); const projects = [];
+  const get = (checkout, harnesses) => {
+    let c = byCheckout.get(checkout);
+    if (!c) {
+      const p = projectOf(projects.length + 1);
+      const idLabel = trialIdLabel(p);
+      const dir = path.join(containerDir, p);
+      projects.push(p);
+      active.set(p, { containerId: null, composeProject: p, idLabel, checkout, dir });
+      const up = upDevcontainer({ dir, checkout, devcontainer: layer.devcontainer, tag: layer.tag, idLabel,
+        composeProject: p, env, exec });
+      active.get(p).containerId = up.containerId;
+      c = { containerId: up.containerId, user: up.remoteUser, workspace: up.remoteWorkspaceFolder, logins: new Set() };
+      byCheckout.set(checkout, c);
+    }
+    for (const f of creds.authFiles.filter((a) => harnesses.includes(a.harness) && !c.logins.has(a.to))) {
+      writeInContainer({ exec: run, containerId: c.containerId, user: c.user, to: f.to, input: readFileSync(f.from) });
+      c.logins.add(f.to);
+    }
+    return c;
+  };
+  // Removes the containers of every checkout but `keep`.
+  const remove = (keep = null) => {
+    for (const p of projects) {
+      const checkout = active.get(p)?.checkout;
+      if (checkout === undefined || checkout === keep) continue;
+      byCheckout.delete(checkout);
+      down(p);
+    }
+  };
+  return { get, remove };
 }
 
 // The text of the `## <title>` section agent-dev appended to the ticket file.
@@ -139,7 +190,7 @@ export async function runE2e(opts, deps = {}) {
     return 130;
   } finally { offSetup(); }
   d = { ...d, env: { ...d.env, ...setup.envAdditions } };
-  // The login copies taken from the agent-home volume live only for this run, also on every early return.
+  // The login copies taken from the project's dev container live only for this run, also on every early return.
   try { return await runPrepared({ opts, d, root, setup }); } finally {
     if (setup.fallbackHome) rmSync(setup.fallbackHome, { recursive: true, force: true });
   }
@@ -147,8 +198,10 @@ export async function runE2e(opts, deps = {}) {
 
 async function runPrepared({ opts, d, root, setup }) {
   const config = loadLocalConfig(root, { harness: opts.harness ?? undefined, model: opts.model ?? undefined });
-  // Same sources as the containers: `.adw/.env` under the process env.
-  const env = composeEnv({ root, work: root, env: d.env, uid: d.uid, gid: d.gid });
+  // Same sources as the containers: `.adw/.env` under the process env. Every docker client of a judge-side call gets it,
+  // so `-e NAME` takes the values from it.
+  const env = launchEnv(root, d.env);
+  const runDocker = (cmd, args, o = {}) => d.exec(cmd, args, { ...o, env: { ...o.env, ...env } });
   const { problems, creds, sha, head, worktree } = preflight({ root, config, baseCommit: opts.baseCommit, d, env, fallbackHome: setup.fallbackHome ?? null });
   if (problems.length) {
     for (const p of problems) d.error(`✗ preflight: ${p}`);
@@ -173,47 +226,37 @@ async function runPrepared({ opts, d, root, setup }) {
   const harness = config.agent.harness;
   const runDir = newRunDir(dir, harness, ts);
   const store = { list: () => readAnswers(dir, texts.defaultAnswers), append: (a) => appendAnswer(dir, a, texts.defaultAnswers) };
-  const composeFile = path.join(root, COMPOSE_FILES.base);
-  const certsFile = path.join(root, COMPOSE_FILES.certs);
-  // The e2e layer's override (ensured below): every compose project of a trial runs on it, without published ports.
-  let overrideFile = null;
-  const composeArgs = (env, project) => [...composeBaseArgs({ root, env }),
-    ...(overrideFile ? ['-f', overrideFile] : []), '-p', project];
+  const containerDir = path.join(runDir, 'containers');
+  const envNames = [...config.env, ...creds.envNames];
+  let layer;
+  const buildArgsWith = (judgeContainer) => judgeArgs({ layerTag: layer.tag, uid: d.uid, gid: d.gid, envNames, creds, judgeContainer });
 
-  // Compose projects started and not yet torn down: project → { work, agent }.
+  // Dev containers started and not yet removed: project → { containerId, composeProject, idLabel, checkout, dir }.
   const active = new Map();
   const down = (project) => {
-    const { work, agent } = active.get(project);
+    const a = active.get(project);
     active.delete(project);
-    const env = composeEnv({ root, work, env: d.env, uid: d.uid, gid: d.gid });
-    if (agent) d.exec('docker', ['rm', '-f', `${project}-agent`]);
-    d.exec('docker', [...composeArgs(env, project), 'down', '-v'], { env });
+    removeDevcontainer({ ...a, exec: runDocker, warn: d.log });
   };
   const teardownAll = () => { for (const project of [...active.keys()]) down(project); };
-  // The argv builder of a judge-side container in compose project `project`, with the logins `harnesses` need.
-  const judgeArgs = (project, env) => (harnesses) => composeRunArgs({ composeFile, projectDirectory: root, certsFile: env.AGENT_CA_DIR ? certsFile : null, overrideFile, project,
-    uid: d.uid, gid: d.gid, envNames: [...config.env, ...creds.envNames],
-    authMounts: authMounts(creds, harnesses) });
-  // Probes every distinct answerer/judge harness and model in its own compose project; returns the first failure, or null.
+  // Probes every distinct answerer/judge harness and model (read-only `docker run`s); returns the first failure, or null.
   const probeModels = (mountPoints) => {
     const pairs = new Map();
     for (const r of ['answerer', 'verifier', 'review']) {
       const key = `${config[r].harness}/${config[r].model ?? 'default'}`;
       pairs.set(key, { harness: config[r].harness, model: config[r].model ?? null, roles: [...(pairs.get(key)?.roles ?? []), r] });
     }
-    const project = composeProject(root, `${opts.ticket}-${ts}-probe`);
+    const name = composeProject(root, `${opts.ticket}-${ts}-probe`);
     const checkout = path.join(runDir, 'probe');
     mkdirSync(checkout, { recursive: true });
-    // Like the judges' checkouts: Docker cannot create the service's volume mount points in a read-only /workspace.
+    // Like the judges' checkouts: Docker cannot create the image's volume mount points in a read-only /workspace.
     createMountPoints(checkout, mountPoints);
-    const env = composeEnv({ root, work: checkout, env: d.env, uid: d.uid, gid: d.gid });
-    active.set(project, { work: checkout, agent: false });
+    const buildArgs = buildArgsWith(() => { throw new Error('a model probe runs read-only'); });
     d.log(`checking models: ${[...pairs.keys()].join(', ')}`);
     try {
       for (const [key, { harness, model, roles }] of pairs) {
         try {
-          d.probeModel({ harness, model, buildArgs: judgeArgs(project, env)([harness]), name: `${project}-${harness}`, checkout,
-            run: (cmd, args, o = {}) => d.exec(cmd, args, { ...o, env: { ...o.env, ...env } }) });
+          d.probeModel({ harness, model, buildArgs: buildArgs([harness]), name: `${name}-${harness}`, checkout, run: runDocker });
         } catch (err) {
           if (isInterrupt(err)) throw err;
           return `${roles.join(', ')} use ${key}: ${redactSecrets(err.message, creds.secrets)}`;
@@ -221,7 +264,6 @@ async function runPrepared({ opts, d, root, setup }) {
       }
       return null;
     } finally {
-      if (active.has(project)) down(project);
       rmSync(checkout, { recursive: true, force: true });
     }
   };
@@ -236,45 +278,43 @@ async function runPrepared({ opts, d, root, setup }) {
   const trials = [];
   let aborted = null; let error = null; let e2eSectionUsed = null;
   try {
-    const rootEnv = composeEnv({ root, work: root, env: d.env, uid: d.uid, gid: d.gid });
-    const layer = d.ensureE2eImage({ root, runDir, composeFiles: [composeFile, ...(rootEnv.AGENT_CA_DIR ? [certsFile] : [])],
-      env: rootEnv, exec: d.exec, log: d.log });
-    overrideFile = layer.overrideFile;
+    layer = d.ensureE2eImage({ root, env: d.env, exec: d.exec, log: d.log });
     const probeFailed = probeModels(layer.mountPoints);
     if (probeFailed) { d.error(`✗ preflight: ${probeFailed}`); return 1; }
     for (let i = 1; i <= opts.repetitions; i++) {
       const id = `${harness}-${i}`;
       const trialDir = path.join(runDir, id);
       const project = composeProject(root, `${opts.ticket}-${ts}-${i}`);
-      const judgeProject = composeProject(root, `${opts.ticket}-${ts}-${i}-judge`);
+      // The container names of the trial's judge-side calls.
+      const judgeName = composeProject(root, `${opts.ticket}-${ts}-${i}-judge`);
       d.log(`trial ${id}`);
       const { work, origin, e2eOverlay } = d.createSandbox({ root, baseCommit: sha, ticket: opts.ticket, ticketText, trialDir,
         e2eSection: e2eSectionOf(readIf(path.join(root, 'AGENTS.md'))) });
       if (e2eOverlay) d.log(`  AGENTS.md at ${sha} has no E2E section: using the working tree's`);
       e2eSectionUsed = e2eSectionOf(readIf(path.join(work, 'AGENTS.md')));
-      const judgeEnv = composeEnv({ root, work, env: d.env, uid: d.uid, gid: d.gid });
-      // Judge-side containers (answerer, drafting, judges, own tests) share one compose project per trial.
-      const buildArgs = judgeArgs(judgeProject, judgeEnv);
-      const run = (cmd, args, o = {}) => d.exec(cmd, args, { ...o, env: { ...o.env, ...judgeEnv } });
+      const judges = judgeContainers({ projectOf: (n) => composeProject(root, `${opts.ticket}-${ts}-${i}-judge-${n}`), containerDir, layer,
+        env, exec: d.exec, run: runDocker, creds, active, down });
+      const buildArgs = buildArgsWith(judges.get);
       const transcript = (kind) => (text) => {
         mkdirSync(trialDir, { recursive: true });
         appendFileSync(path.join(trialDir, `${kind}.jsonl`), redactSecrets(text, creds.secrets));
       };
 
       let trial; let judgeError = null;
-      active.set(project, { work, agent: true });
-      active.set(judgeProject, { work, agent: false });
+      // The session removes its own container; this entry covers a signal before it could.
+      active.set(project, { containerId: null, composeProject: project, idLabel: trialIdLabel(project), checkout: work,
+        dir: path.join(containerDir, project) });
       try {
         let conversation; let appListening = null; let agentSeconds = null; let port = null;
         const session = d.startSession({ root, work, origin, harness, model: config.agent.model, project, creds, envNames: config.env,
-          env: d.env, turnTimeoutSec: config.turnTimeoutSec, overrideFile, warn: d.log });
+          exec: d.exec, env: d.env, turnTimeoutSec: config.turnTimeoutSec, devcontainer: layer.devcontainer, tag: layer.tag, containerDir, warn: d.log });
         try {
           for (const h of new Set(ROLES.map((r) => config[r].harness))) {
             try { cliVersions[h] ??= session.cliVersion(h); } catch { cliVersions[h] ??= 'unknown'; }
           }
           const decide = d.makeDecide({ ticket: ticketText, harness: config.answerer.harness, model: config.answerer.model,
-            buildArgs: buildArgs([config.answerer.harness]), name: `${judgeProject}-answerer`, checkout: work,
-            timeoutMs: config.answerer.timeoutSec * 1000, run, onStdout: transcript('answerer'), replyLanguage: texts.replyLanguage });
+            buildArgs: buildArgs([config.answerer.harness]), name: `${judgeName}-answerer`, checkout: work,
+            timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker, onStdout: transcript('answerer'), replyLanguage: texts.replyLanguage });
           const t0 = d.clock();
           conversation = await d.runConversation({ ticket: opts.ticket, harness, opening: texts.opening(opts.ticket), session, decide,
             askHuman: d.askHuman, store, maxTurns: config.maxTurns, continueText: texts.continueText });
@@ -296,9 +336,10 @@ async function runPrepared({ opts, d, root, setup }) {
           diff: collected.diff, appListening, worktrees: collected.worktrees, projectJson: collected.projectJson, plansLeft: collected.plansLeft });
         let ownTests = null;
         if (config.testCommand) {
-          const r = d.exec('docker', [...composeArgs(judgeEnv, judgeProject), 'run', '--rm', '-T', SERVICE, 'bash', '-lc', config.testCommand],
-            { env: judgeEnv });
-          if (r.status === 130 || r.status === 143) throw new InterruptError(r.status === 130 ? 'SIGINT' : 'SIGTERM');
+          // `bash -l` finds the CLIs through the toolstack's /etc/profile.d/adw-path.sh.
+          const c = judges.get(work, []);
+          const r = runDocker('docker', dockerExecArgs({ containerId: c.containerId, user: c.user, workspace: c.workspace })(['bash', '-lc', config.testCommand]));
+          throwIfInterrupted(r);
           writeFileSync(path.join(trialDir, 'own-tests.txt'), redactSecrets(`${r.stdout ?? ''}${r.stderr ?? ''}`, creds.secrets));
           ownTests = r.status === 0 ? 1 : 0;
           await tick();
@@ -308,8 +349,8 @@ async function runPrepared({ opts, d, root, setup }) {
         if (!criteria && collected.bundle) {
           try {
             const draft = d.draftAcceptance({ ticket: ticketText, answers: readAnswers(dir, texts.defaultAnswers), harness: config.answerer.harness,
-              model: config.answerer.model, buildArgs: buildArgs([config.answerer.harness]), name: `${judgeProject}-acceptance`,
-              checkout: work, timeoutMs: config.answerer.timeoutSec * 1000, run });
+              model: config.answerer.model, buildArgs: buildArgs([config.answerer.harness]), name: `${judgeName}-acceptance`,
+              checkout: work, timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker });
             // A readline aborted by Ctrl-C rejects with an AbortError: that is an interrupt, not a failed draft.
             const prompt = (q) => Promise.resolve(d.prompt(q)).catch((err) => { throw err?.code === 'ABORT_ERR' ? new InterruptError('SIGINT') : err; });
             criteria = await d.confirmAcceptance({ draft: renderAcceptance(ticketText.title, draft), file: acceptanceFile, prompt });
@@ -332,10 +373,16 @@ async function runPrepared({ opts, d, root, setup }) {
         if (!collected.bundle) outcome = emptyOutcome(criteria ?? []);
         else {
           d.log(skipVerifier ? '  post-verifying (review)' : '  post-verifying (E2E verifier, review)');
-          outcome = d.postVerify({ config, bundle: collected.bundle, criteria: criteria ?? [], env: judgeEnv, skipVerifier, mountPoints: layer.mountPoints,
-            buildArgs: buildArgs([...(skipVerifier ? [] : [config.verifier.harness]), config.review.harness]),
-            spec: sectionOf(collected.ticketFile, 'Approved Spec'), summary: sectionOf(collected.ticketFile, 'Implementation Summary'),
-            onTranscript: (kind, text) => transcript(kind)(text) });
+          try {
+            outcome = d.postVerify({ config, bundle: collected.bundle, criteria: criteria ?? [], env, skipVerifier, mountPoints: layer.mountPoints,
+              buildArgs: buildArgs([...(skipVerifier ? [] : [config.verifier.harness]), config.review.harness]),
+              spec: sectionOf(collected.ticketFile, 'Approved Spec'), summary: sectionOf(collected.ticketFile, 'Implementation Summary'),
+              onTranscript: (kind, text) => transcript(kind)(text) });
+          } finally {
+            // The verifier's container, right away. postVerify has removed its checkout already: the CLI's uid update gave the
+            // container's files to the host user.
+            judges.remove(work);
+          }
           await tick();
           writeFileSync(path.join(trialDir, 'acceptance.json'),
             `${JSON.stringify({ criteria: outcome.acceptanceCriteria, evidence: outcome.acceptanceEvidence, error: outcome.verifierError }, null, 2)}\n`);
@@ -355,7 +402,7 @@ async function runPrepared({ opts, d, root, setup }) {
         break;
       } finally {
         if (active.has(project)) down(project);
-        if (active.has(judgeProject)) down(judgeProject);
+        judges.remove();
       }
       trials.push(trial);
       d.log(`  reward ${trial.reward} · contract ${trial.contract} · acceptance ${trial.acceptance ?? '—'}`);

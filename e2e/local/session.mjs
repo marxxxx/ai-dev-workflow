@@ -1,19 +1,16 @@
-// The agent under test: an acpx session in a one-off container of the project's own dev-container
-// compose service, on the project's dev image plus the e2e layer (image.mjs), one fresh compose project
-// (and so a fresh agent-home volume) per trial.
+// The agent under test: an acpx session in a dev container of its own (devcontainer up on the trial's work tree, then
+// docker exec), on the project's Dev Container image plus the e2e layer (image.mjs). Its id label, and in compose mode
+// its compose project, are per trial, and so are its state volumes.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES, ENV_FILE } from '../../agent-src/lib/constants.mjs';
 import { walk } from '../lib/fsutil.mjs';
 import { isCliQuota } from '../lib/llm.mjs';
+import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
 import { OPENCODE_CREDENTIALS, openCodeExport, removeOpenCodeDbCredentials, scrubSecretsInTree, secretLeaves } from '../lib/secrets.mjs';
 
 const HOME = '/home/dev';
-const SERVICE = 'ai-dev-workflow';
-// The image's real agent CLIs; `claude`, `codex` and `opencode` on PATH are wrappers that need a mounted project.
-export const AGENT_BIN = '/opt/agent-tools/node_modules/.bin';
 const CLI = { 'claude-code': 'claude', codex: 'codex', opencode: 'opencode' };
 const OPENCODE_MODEL_FILE = `${HOME}/.adw-e2e/opencode.json`;
 const CLAUDE_SETTINGS = `${HOME}/.claude/settings.json`;
@@ -32,12 +29,7 @@ const AUTH_ENV = {
   opencode: [],
 };
 
-// What the project image's entrypoint exports when the certs overlay installs a CA bundle; docker exec skips the entrypoint,
-// so the run sets them (container paths, no secrets) for every exec to inherit.
-const CA_ENV = ['NODE_EXTRA_CA_CERTS=/etc/ssl/agent-extra-ca.pem', 'SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt',
-  'REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt'];
-
-// No config/data dir overrides: the image's entrypoint configures MCP and tools in the default homes.
+// No config/data dir overrides: adw-configure (the postStartCommand) configures MCP and tools in the default homes.
 // `cli` is the image's own claude/codex (resolved in the container), which the adapters run instead of their bundled ones.
 // The model: claude-agent-acp takes it from ANTHROPIC_MODEL (as Harbor also sets it), else settings.json (writeModelConfig),
 // codex-acp only from CODEX_CONFIG (it ignores argv), opencode from an OPENCODE_CONFIG file, since the image's
@@ -71,39 +63,8 @@ export function composeProject(root, trialId) {
   return `adw-e2e-${name}-${id}`;
 }
 
-// Same rules as adw.sh: comments, `export `, a valid key, one pair of surrounding quotes stripped.
-export function parseEnvFile(text) {
-  const out = {};
-  for (let line of text.split('\n')) {
-    line = line.replaceAll('\r', '');
-    if (line === '' || line.startsWith('#')) continue;
-    if (line.startsWith('export ')) line = line.slice(7);
-    const eq = line.indexOf('=');
-    if (eq < 0) continue;
-    const key = line.slice(0, eq);
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
-    out[key] = line.slice(eq + 1).replace(/^"(.*)"$|^'(.*)'$/s, (_, a, b) => a ?? b);
-  }
-  return out;
-}
-
-// The start of every docker compose call: the project root is the project directory (relative paths and the
-// project name resolve there, not in .adw/), also when the trial's work tree is what the container mounts.
-export const composeBaseArgs = ({ root, env }) => ['compose', '--project-directory', root, '-f', path.join(root, COMPOSE_FILES.base),
-  ...(env.AGENT_CA_DIR ? ['-f', path.join(root, COMPOSE_FILES.certs)] : [])];
-
-// The compose env as adw.sh builds it: .adw/.env never overrides a set variable, PROJECT_ROOT is the work tree.
-export function composeEnv({ root, work, env = process.env, uid = process.getuid?.() ?? 1000, gid = process.getgid?.() ?? 1000 }) {
-  const file = path.join(root, ENV_FILE);
-  const fromFile = existsSync(file) ? parseEnvFile(readFileSync(file, 'utf8')) : {};
-  const out = { ...fromFile, ...env, PROJECT_ROOT: work };
-  out.HOST_UID = String(out.HOST_UID ?? uid);
-  out.HOST_GID = String(out.HOST_GID ?? gid);
-  return out;
-}
-
 // Which logins exist for each harness; copies nothing. `secrets` are the values to scrub from collected logs.
-// A login missing under `home` is looked up under `fallbackHome` (a copy taken from the project's agent-home volume).
+// A login missing under `home` is looked up under `fallbackHome` (a copy taken from the project's own dev container).
 export function stageCredentials({ harnesses, env = process.env, home = homedir(), fallbackHome = null }) {
   const out = { envNames: [], authFiles: [], secrets: [], missing: [] };
   const authFile = (harness, rel, to = path.posix.join(HOME, rel)) => {
@@ -139,9 +100,6 @@ export function stageCredentials({ harnesses, env = process.env, home = homedir(
 // `host:container` mounts of the logins `harnesses` need.
 export const authMounts = (creds, harnesses) => creds.authFiles.filter((f) => harnesses.includes(f.harness)).map((f) => `${f.from}:${f.to}`);
 
-// The entrypoint has handed over to the container command once `sleep infinity` runs.
-const READY = 'for f in /proc/[0-9]*/cmdline; do [ "$(tr \'\\0\' \' \' < "$f" 2>/dev/null)" = "sleep infinity " ] && exit 0; done; exit 1';
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const defaultExec = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts });
 
 // 1 when a socket listens on `port` in /proc/net/tcp(6) text (state 0A), else 0.
@@ -150,46 +108,38 @@ export function listening(procNetTcp, port) {
   return procNetTcp.split('\n').some((l) => { const f = l.trim().split(/\s+/); return f[3] === '0A' && f[1]?.endsWith(`:${hex}`); }) ? 1 : 0;
 }
 
-// `exec` has spawnSync's signature. Starts the container, stages the agent's auth and opens the acpx session.
-// `origin` (the sandbox's bare remote) is mounted at its host path: the clone's remote URL then works in the container too.
+// `exec` has spawnSync's signature. Starts the trial's dev container on `work` (devcontainer up: its postStartCommand,
+// adw-configure, has run when it returns), stages the agent's auth and opens the acpx session. `devcontainer` and `tag`
+// are ensureE2eImage's; the override config goes below `containerDir`. `origin` (the sandbox's bare remote) is mounted
+// at its host path: the clone's remote URL then works in the container too.
 export function startSession({ root, work, origin = null, harness, model, project, creds, envNames = [], exec = defaultExec, env = process.env,
-  turnTimeoutSec = 1800, readyTimeoutSec = 300, overrideFile = null, warn = (m) => console.warn(m) }) {
-  const name = `${project}-agent`;
-  const cenv = composeEnv({ root, work, env });
-  const compose = [...composeBaseArgs({ root, env: cenv }),
-    ...(overrideFile ? ['-f', overrideFile] : []), '-p', project];
+  turnTimeoutSec = 1800, devcontainer, tag, containerDir, warn = (m) => console.warn(m) }) {
   const label = `agent (${harness})`;
+  const idLabel = trialIdLabel(project);
+  // The docker client's env: `docker exec -e NAME` copies the values from it.
+  const lenv = launchEnv(root, env);
+  const dexec = (cmd, args, opts = {}) => exec(cmd, args, { ...opts, env: lenv });
   const run = (args, opts = {}) => {
-    const r = exec('docker', args, opts);
+    const r = dexec('docker', args, opts);
     if (r.error) throw r.error;
-    if (r.status !== 0) throw new Error(`docker ${args.slice(0, 2).join(' ')} failed (exit ${r.status}): ${String(r.stderr ?? '').trim().slice(-500)}`);
+    if (r.status !== 0) throw new Error(`docker ${args[0]} failed (exit ${r.status}): ${String(r.stderr ?? '').trim().slice(-500)}`);
     return String(r.stdout ?? '');
   };
-  const inAgent = (argv, { cwd = false, ...opts } = {}) => run(['exec', '-u', 'dev', ...(cwd ? ['-w', '/workspace'] : []), name, ...argv], opts);
-  // Content by stdin (never argv) into a file in the container, owned by dev, mode 600.
-  const writeIn = (to, input) => run(['exec', '-i', '-u', 'dev', name, 'sh', '-c', 'umask 077 && mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', to], { input });
-  const teardown = () => {
-    exec('docker', ['rm', '-f', name]);
-    exec('docker', [...compose, 'down', '-v'], { env: cenv });
-  };
+  let containerId = null; let user; let execArgs;
+  const inAgent = (argv, opts) => run(execArgs(argv), opts);
+  const writeIn = (to, input) => writeInContainer({ exec: dexec, containerId, user, to, input });
+  const dir = path.join(containerDir, project);
+  const teardown = () => removeDevcontainer({ containerId, composeProject: project, idLabel, checkout: work, dir, exec: dexec, warn });
 
-  // Logins go in by name, so their values never reach argv.
+  // Logins go in by name at every exec, never into the container config, so their values never reach argv or a file.
   const names = [...creds.envNames.filter((n) => AUTH_ENV[harness].includes(n)), ...envNames];
   try {
-    run([...compose, 'run', '-d', '--name', name, ...[...names, ...(cenv.AGENT_CA_DIR ? CA_ENV : [])].flatMap((n) => ['-e', n]),
-      ...(origin ? ['-v', `${origin}:${origin}`] : []), SERVICE, 'sleep', 'infinity'], { env: cenv });
-    for (let t = 0; ; t++) {
-      const r = exec('docker', ['exec', '-u', 'dev', name, 'sh', '-c', READY]);
-      if (r.status === 0) break;
-      // A failed entrypoint stops the container: no point in waiting.
-      if (/is not running|No such container/.test(r.stderr ?? '') || t >= readyTimeoutSec) {
-        const l = exec('docker', ['logs', '--tail', '20', name]);
-        const logs = `${l.stdout ?? ''}${l.stderr ?? ''}`.trim();
-        throw new Error(`${name} not ready: ${String(r.stderr ?? '').trim() || `${readyTimeoutSec} s`}${logs ? ` | ${logs}` : ''}`);
-      }
-      pause(1000);
-    }
-    // Auth files by stdin into the default homes, owned by dev, mode 600.
+    const c = upDevcontainer({ dir, checkout: work, devcontainer, tag, idLabel, composeProject: project,
+      mounts: origin ? [`source=${origin},target=${origin},type=bind`] : [], env: lenv, exec });
+    ({ containerId } = c);
+    user = c.remoteUser;
+    execArgs = dockerExecArgs({ containerId, user, workspace: c.remoteWorkspaceFolder, envNames: names });
+    // Auth files by stdin into the default homes, owned by the user, mode 600.
     for (const f of creds.authFiles.filter((a) => a.harness === harness)) {
       writeIn(f.to, readFileSync(f.from));
       if (harness === 'opencode') inAgent(['sh', '-c', 'cd /tmp && opencode auth import --standalone "$1"; rc=$?; rm -f "$1"; exit $rc', 'sh', f.to]);
@@ -205,7 +155,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
     if (model && harness === 'opencode') writeIn(OPENCODE_MODEL_FILE, `${JSON.stringify({ model })}\n`);
     const cli = harness === 'opencode' ? null : inAgent(['sh', '-c', `command -v ${CLI[harness]}`]).trim();
     writeFileSync(path.join(work, '.acpxrc.json'), `${JSON.stringify(acpxConfig(acpCommand(harness, model, { cli }), turnTimeoutSec), null, 2)}\n`);
-    inAgent(['acpx', 'sessions', 'ensure'], { cwd: true });
+    inAgent(['acpx', 'sessions', 'ensure']);
   } catch (e) {
     teardown();
     throw e;
@@ -214,8 +164,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
   return {
     // The agent's final message of the turn; acpx's own timeout fires first, ours is the backstop.
     prompt(text) {
-      const r = exec('docker', ['exec', '-i', '-u', 'dev', '-w', '/workspace', name, 'acpx', 'prompt', text],
-        { input: '', timeout: (turnTimeoutSec + 60) * 1000 });
+      const r = dexec('docker', execArgs(['acpx', 'prompt', text], { interactive: true }), { input: '', timeout: (turnTimeoutSec + 60) * 1000 });
       if (r.error?.code === 'ETIMEDOUT') return Promise.reject(new Error(`${label}: timed out after ${turnTimeoutSec} s`));
       if (r.error) return Promise.reject(new Error(`${label}: ${r.error.message}`));
       if (r.status !== 0) {
@@ -231,10 +180,10 @@ export function startSession({ root, work, origin = null, harness, model, projec
       const agentDir = path.join(trialDir, 'agent');
       let scrubbed = null;
       try {
-        exec('docker', ['exec', '-u', 'dev', '-w', '/workspace', name, 'acpx', 'sessions', 'close']);
-        if (exec('docker', ['exec', '-u', 'dev', name, 'test', '-d', from]).status === 0) {
+        dexec('docker', execArgs(['acpx', 'sessions', 'close']));
+        if (dexec('docker', execArgs(['test', '-d', from])).status === 0) {
           mkdirSync(path.join(trialDir, to), { recursive: true });
-          run(['cp', `${name}:${from}/.`, path.join(trialDir, to)]);
+          run(['cp', `${containerId}:${from}/.`, path.join(trialDir, to)]);
         }
       } finally {
         // Also after a failed copy: a partial one may already hold auth copies or secrets.
@@ -252,6 +201,6 @@ export function startSession({ root, work, origin = null, harness, model, projec
       return scrubbed;
     },
     appListening: (port) => listening(inAgent(['sh', '-c', 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; true']), port),
-    cliVersion: (h) => inAgent([`${AGENT_BIN}/${CLI[h]}`, '--version']).trim(),
+    cliVersion: (h) => inAgent([CLI[h], '--version']).trim(),
   };
 }

@@ -45,6 +45,9 @@ export const CERTS_DIR = '.devcontainer/certs';
 export const LAUNCHERS = { sh: 'adw.sh', ps1: 'adw.ps1', mjs: '.adw/launch.mjs' };
 // Where the launcher keeps the hash of .devcontainer/ it last started (git-ignored, per machine).
 export const CONFIG_HASH_FILE = '.adw/.devcontainer.sha256';
+// Where a migrated project mounts its old home volume read-only; adw-configure imports logins and sessions from it.
+// The toolstack Feature cannot import this package: features/src/toolstack/lib/runtime.mjs has its own LEGACY_HOME.
+export const LEGACY_HOME = '/var/lib/adw/legacy-home';
 
 // The npx spec for the azure-devops MCP server, used by both the .mcp.json and the Codex
 // config.toml renderers. Pinned to a major: v2 renamed every v1 tool (wit_get_work_item →

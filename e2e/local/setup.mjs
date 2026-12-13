@@ -7,13 +7,14 @@ import path from 'node:path';
 import { setEnvVar } from '../../agent-src/lib/container.mjs';
 import { askContainer, createReadlinePrompter, createScriptedPrompter, setUpContainer } from '../../agent-src/lib/onboard.mjs';
 import { confirmDraft, spawnEditor } from './acceptance.mjs';
-import { HARNESSES, InterruptError, callLlm, composeRunArgs, isInterrupt } from '../lib/llm.mjs';
+import { HARNESSES, callLlm, dockerRunArgs, exitText, isInterrupt, throwIfInterrupted } from '../lib/llm.mjs';
 import { ISOLATE } from '../lib/bundle.mjs';
+import { createMountPoints } from '../lib/postverify.mjs';
 import { e2eSectionOf } from './contract.mjs';
 import { LANGUAGES, detectLanguage, textsFor } from './language.mjs';
 import { loadLocalConfig } from './config.mjs';
-import { devImage } from './image.mjs';
-import { AGENT_BIN, OPENCODE_LOGIN, authMounts, composeBaseArgs, composeEnv, composeProject, stageCredentials } from './session.mjs';
+import { launchEnv, projectContainerExists, projectExec } from './devcontainer.mjs';
+import { OPENCODE_LOGIN, authMounts, composeProject, stageCredentials } from './session.mjs';
 import { openCodeExport } from '../lib/secrets.mjs';
 import { readLocalState, readTicket, ticketDir, writeLocalState, writeTicket } from './store.mjs';
 import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
@@ -22,10 +23,6 @@ import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
 const DEFAULTS = JSON.parse(readFileSync(new URL('./defaults.json', import.meta.url), 'utf8'));
 
 const yes = (answer) => /^(y|yes|true)$/i.test(answer);
-
-// A docker client proxies Ctrl-C (or SIGTERM) to its container and exits with 128+n: that is an interrupt, not a failure.
-const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
-const throwIfInterrupted = (r) => { if (INTERRUPT_STATUS[r?.status]) throw new InterruptError(INTERRUPT_STATUS[r.status]); };
 
 // A long spawnSync with the terminal handed back (raw mode off), so Ctrl-C reaches it and runE2e's handler as SIGINT.
 function freed(prompter, fn) {
@@ -65,18 +62,6 @@ export async function stepContainerFiles({ root, d, prompter }) {
   if (container.enabled) setUpContainer(root, container, readJson(path.join(root, PROJECT_FILE)));
 }
 
-// A one-off in the project's own compose project (no -p), with the env the containers get; the caller reads the result.
-// `asHostUser` runs as the uid the entrypoint maps dev to (the agent-home volume's owner) with dev's HOME, for an
-// `entrypoint` that bypasses that mapping: root would read /root and leave root-owned files in the volume.
-export function ownComposeRun({ root, env, exec, argv, entrypoint = null, asHostUser = false, stdio = 'pipe' }) {
-  const cenv = composeEnv({ root, work: root, env });
-  const args = [...composeBaseArgs({ root, env: cenv }),
-    'run', '--rm', '--no-deps', '-T',
-    ...(asHostUser ? ['-u', `${cenv.HOST_UID}:${cenv.HOST_GID}`, '-e', 'HOME=/home/dev'] : []),
-    ...(entrypoint ? ['--entrypoint', entrypoint] : []), 'ai-dev-workflow', ...argv];
-  return exec('docker', args, { env: cenv, encoding: 'utf8', stdio });
-}
-
 const PLACEHOLDER = '# <title>\n\n<body>\n';
 
 // Ticket import, first source that works: --ticket-file, the host CLI, the same CLI in the dev container (it often
@@ -94,10 +79,10 @@ export async function stepTicket({ root, opts, d, prompter, state }) {
   // Only interactive: a CI run fails on the host error as before, without starting the dev container.
   if (prompter && ticketFile === undefined && project.ticketing?.backend !== 'file') {
     const exec = (cmd, args) => {
-      const r = freed(prompter, () => ownComposeRun({ root, env: d.env, exec: d.exec, argv: [cmd, ...args] }));
+      const r = freed(prompter, () => projectExec({ root, env: d.env, exec: d.exec, argv: [cmd, ...args], log: d.log }));
       throwIfInterrupted(r);
       if (r.error) throw r.error;
-      if (r.status !== 0) throw new Error(`exit ${r.status}: ${String(r.stderr ?? '').trim().slice(-300)}`);
+      if (r.status !== 0) throw new Error(`${exitText(r)}: ${String(r.stderr ?? '').trim().slice(-300)}`);
       return String(r.stdout ?? '');
     };
     try { return done(d.importTicket({ root, ticket: opts.ticket, project, exec })); } catch (e) {
@@ -179,7 +164,7 @@ export async function stepInterview({ root, opts, d, prompter, state }) {
   if ('e2e' in project && !opts.reconfigure) return;
   const current = isObject(project.e2e) ? project.e2e : {};
   const ticket = state.ticketText ?? readTicket(ticketDir(root, opts.ticket));
-  const env = composeEnv({ root, work: root, env: { ...d.env, ...state.envAdditions } });
+  const env = launchEnv(root, { ...d.env, ...state.envAdditions });
   const loggedIn = ['claude-code', 'codex'].filter((h) => !stageCredentials({ harnesses: [h], env, home: d.home }).missing.length);
 
   const harness = await prompter.askChoice('Harness for the agent under test', 'e2e.agent.harness', HARNESSES,
@@ -208,45 +193,64 @@ export async function stepInterview({ root, opts, d, prompter, state }) {
   if (yes(answer)) writeProjectE2e(root, e2e);
 }
 
-// The project's own compose config as JSON, or null when docker cannot render it.
-function projectComposeConfig(root, env, exec) {
-  const cenv = composeEnv({ root, work: root, env });
-  const r = exec('docker', [...composeBaseArgs({ root, env: cenv }), 'config', '--format', 'json'], { env: cenv, encoding: 'utf8' });
-  if (r.error || r.status !== 0) return null;
-  try { return JSON.parse(r.stdout); } catch { return null; }
-}
-
-// The project's agent-home volume (what ./adw.sh logs into), or null when it does not exist: a `compose run` would create it.
-export function projectVolume(root, env, exec) {
-  const config = projectComposeConfig(root, env, exec);
-  // An explicit `name:` of the volume wins over compose's <project>_<volume>.
-  const volume = config?.volumes?.['agent-home']?.name ?? (config?.name ? `${config.name}_agent-home` : null);
-  if (!volume) return null;
-  const inspect = exec('docker', ['volume', 'inspect', volume], { env: composeEnv({ root, work: root, env }), encoding: 'utf8' });
-  return !inspect.error && inspect.status === 0 ? volume : null;
-}
-
 const LOGIN_ROLES = ['agent', 'answerer', 'verifier', 'review'];
-const VOLUME_LOGIN = { codex: '.codex/auth.json', opencode: OPENCODE_LOGIN };
 
-// Missing logins, offered in priority order after env and host files: the project's agent-home volume (codex, opencode),
-// a guided `claude setup-token` (claude-code). Leaves `state.config`, `state.creds` and `state.fallbackHome` for the later steps.
-// Secrets read here go to files (mode 600) and `.adw/.env`, never into argv or the log.
+// The logins of the project's own dev container, read inside it: codex's file from its state volume; opencode's
+// login is not in the state volume, so it is exported. `the`/`label` name it in the log; the content never is.
+const PROJECT_LOGINS = {
+  codex: { rel: '.codex/auth.json', the: '.codex/auth.json', label: '.codex/auth.json', argv: ['sh', '-c', 'cat "$HOME/.codex/auth.json"'], check: (text) => JSON.parse(text) },
+  opencode: { rel: OPENCODE_LOGIN, the: 'the OpenCode login', label: 'OpenCode login', argv: ['sh', '-c', 'cd /tmp && opencode --standalone auth export'],
+    check: (text) => openCodeExport(text, 'opencode auth export') },
+};
+
+/**
+ * Copies the logins of `harnesses` (codex, opencode) out of the project's own dev container (the one ./adw.sh starts
+ * and logs into) to `<into>/<rel>`, mode 600, where stageCredentials finds them as `fallbackHome`. A missing or unusable
+ * login is logged and skipped. Returns the relative paths copied. The caller removes `into` after the run.
+ */
+export function copyProjectLogins({ root, env, exec, harnesses, into, log }) {
+  const copied = [];
+  for (const harness of harnesses) {
+    const login = PROJECT_LOGINS[harness];
+    if (!login) continue;
+    let r;
+    try { r = projectExec({ root, env, exec, argv: login.argv, log }); } catch (err) {
+      if (isInterrupt(err)) throw err;
+      log(`! reading ${login.the} in this project's dev container failed: ${err.message}`);
+      continue;
+    }
+    throwIfInterrupted(r);
+    if (r.error || r.status !== 0) { log(`! reading ${login.the} in this project's dev container failed (${r.error?.message ?? exitText(r)})`); continue; }
+    const text = String(r.stdout ?? '');
+    // The parse error would quote the content: only the label is logged.
+    try { login.check(text); } catch { log(`! no usable ${login.label} in this project's dev container`); continue; }
+    const target = path.join(into, login.rel);
+    mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    writeFileSync(target, text, { mode: 0o600 });
+    log(`using the ${harness} login of this project's dev container for this run`);
+    copied.push(login.rel);
+  }
+  return copied;
+}
+
+// Missing logins, offered in priority order after env and host files: a copy out of the project's own dev container
+// (codex, opencode), a guided `claude setup-token` in it (claude-code). Leaves `state.config`, `state.creds` and
+// `state.fallbackHome` for the later steps. Secrets read here go to files (mode 600) and `.adw/.env`, never into argv or the log.
 export async function stepLogins({ root, opts, d, prompter, state }) {
   try {
     state.config = loadLocalConfig(root, { harness: opts.harness ?? undefined, model: opts.model ?? undefined });
   } catch { return; } // the real preflight reports it
   const harnesses = LOGIN_ROLES.map((r) => state.config[r].harness);
-  const stage = () => stageCredentials({ harnesses, env: composeEnv({ root, work: root, env: { ...d.env, ...state.envAdditions } }), home: d.home,
-    fallbackHome: state.fallbackHome ?? null });
+  const env = () => ({ ...d.env, ...state.envAdditions });
+  const stage = () => stageCredentials({ harnesses, env: launchEnv(root, env()), home: d.home, fallbackHome: state.fallbackHome ?? null });
   state.fallbackHome ??= null;
   state.creds = stage();
-  // The volume answer is this machine's (local.json): a stored yes is used without a prompter too, a stored no never asked again.
-  const fromVolume = readLocalState(root).loginFromVolume ?? {};
+  // The answer is this machine's (local.json, key loginFromVolume): a stored yes is used without a prompter too, a stored no never asked again.
+  const fromProject = readLocalState(root).loginFromVolume ?? {};
   const ask = (label, key) => prompter.ask(label, key, prompter.scripted ? 'n' : 'y');
-  const env = () => ({ ...d.env, ...state.envAdditions });
-  let volume;
-  // opencode's login is optional, so it is never "missing": offered when it is used, no login file exists and the volume may have one.
+  const copy = [];
+  let container;
+  // opencode's login is optional, so it is never "missing": offered when it is used and no login file exists.
   const wanted = [...state.creds.missing.map((m) => m.harness),
     ...(harnesses.includes('opencode') && !state.creds.authFiles.some((f) => f.harness === 'opencode') ? ['opencode'] : [])];
   for (const harness of wanted) {
@@ -257,52 +261,49 @@ export async function stepLogins({ root, opts, d, prompter, state }) {
         if (!provider) d.log("For Bedrock or Vertex, set CLAUDE_CODE_USE_BEDROCK or CLAUDE_CODE_USE_VERTEX and list that provider's variables in e2e.env.");
         continue;
       }
-      // A plain `docker run` of the dev image: no compose project, so the agent-home volume is neither mounted nor created.
-      // Nor is the project: the real CLI, since the image's `claude` wrapper needs /workspace/.adw/project.json.
-      const config = freed(prompter, () => projectComposeConfig(root, env(), d.exec));
-      if (!config) { d.error('claude setup-token failed: the compose config of the dev container cannot be read'); continue; }
       prompter.suspend();
       let run;
-      try { run = d.exec('docker', ['run', '--rm', '-it', '--entrypoint', `${AGENT_BIN}/claude`, devImage(config), 'setup-token'], { stdio: 'inherit' }); } finally { prompter.resume(); }
+      try {
+        run = projectExec({ root, env: env(), exec: d.exec, argv: ['claude', 'setup-token'], stdio: 'inherit', tty: true, log: d.log });
+      } catch (err) {
+        if (isInterrupt(err)) throw err;
+        d.error(`claude setup-token failed: ${err.message}`);
+        continue;
+      } finally { prompter.resume(); }
       throwIfInterrupted(run);
-      if (run.error || run.status !== 0) { d.error(`claude setup-token failed (exit ${run.status ?? run.error?.message})`); continue; }
+      if (run.error || run.status !== 0) { d.error(`claude setup-token failed (${run.error?.message ?? exitText(run)})`); continue; }
       const token = (await prompter.askSecret('Paste the token', 'setup.claudeTokenValue')).trim();
       if (!token) continue;
       if (yes(await ask('Save it to .adw/.env? (Y/n)', 'setup.saveClaudeToken'))) {
         if (!setEnvVar(path.join(root, ENV_FILE), 'CLAUDE_CODE_OAUTH_TOKEN', token)) d.log('.adw/.env already sets CLAUDE_CODE_OAUTH_TOKEN: left as is');
       }
       state.envAdditions.CLAUDE_CODE_OAUTH_TOKEN = token;
-    } else if (VOLUME_LOGIN[harness]) {
-      const stored = fromVolume[harness];
+    } else if (PROJECT_LOGINS[harness]) {
+      const stored = fromProject[harness];
       if (stored === false || (stored !== true && !prompter)) continue;
-      volume ??= freed(prompter, () => projectVolume(root, env(), d.exec)) ?? false;
-      if (!volume) continue;
-      const rel = VOLUME_LOGIN[harness];
+      // Neither asked nor read without a container that `./adw.sh` started (and the user could have logged into).
+      container ??= projectContainerExists({ root, env: env(), exec: d.exec });
+      if (!container) continue;
       if (stored !== true) {
         const question = harness === 'opencode'
-          ? "Export the OpenCode login of this project's dev container (agent-home volume)? A trial may refresh it; then log in again with ./adw.sh. (Y/n)"
-          : `Use the ${harness} login of this project's dev container (agent-home volume)? A trial may refresh it; then log in again with ./adw.sh. (Y/n)`;
-        const answer = yes(await ask(question,
-          `setup.volumeLogin.${harness}`));
+          ? "Export the OpenCode login of this project's dev container? A trial may refresh it; then log in again with ./adw.sh. (Y/n)"
+          : `Use the ${harness} login of this project's dev container? A trial may refresh it; then log in again with ./adw.sh. (Y/n)`;
+        const answer = yes(await ask(question, `setup.volumeLogin.${harness}`));
         // Only a typed answer is remembered: a scripted run's default "no" must not stick on this machine.
         if (!prompter.scripted) writeLocalState(root, { loginFromVolume: { [harness]: answer } });
         if (!answer) continue;
       }
-      const isOpenCode = harness === 'opencode';
-      const r = freed(prompter, () => ownComposeRun({ root, env: env(), exec: d.exec,
-        ...(isOpenCode ? { entrypoint: 'sh', asHostUser: true, argv: ['-c', `cd /tmp && ${AGENT_BIN}/opencode --standalone auth export`] }
-          : { entrypoint: 'cat', argv: [`/home/dev/${rel}`] }) }));
-      throwIfInterrupted(r);
-      if (r.error || r.status !== 0) { d.log(`! reading ${isOpenCode ? 'the OpenCode login' : rel} from the agent-home volume failed`); continue; }
-      const text = String(r.stdout ?? '');
-      try { if (isOpenCode) openCodeExport(text, 'opencode auth export'); else JSON.parse(text); } catch {
-        d.log(`! no usable ${isOpenCode ? 'OpenCode login' : rel} in the agent-home volume`);
-        continue;
-      }
-      state.fallbackHome ??= mkdtempSync(path.join(os.tmpdir(), 'adw-e2e-auth-'));
-      const target = path.join(state.fallbackHome, rel);
-      mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, text, { mode: 0o600 });
+      copy.push(harness);
+    }
+  }
+  if (copy.length) {
+    // In state before the copy, so an interrupt in it leaves the directory to cleanupSetup.
+    const created = !state.fallbackHome;
+    state.fallbackHome ??= mkdtempSync(path.join(os.tmpdir(), 'adw-e2e-auth-'));
+    const copied = freed(prompter, () => copyProjectLogins({ root, env: env(), exec: d.exec, harnesses: copy, into: state.fallbackHome, log: d.log }));
+    if (!copied.length && created) {
+      rmSync(state.fallbackHome, { recursive: true, force: true });
+      state.fallbackHome = null;
     }
   }
   state.creds = stage();
@@ -312,7 +313,7 @@ export async function stepLogins({ root, opts, d, prompter, state }) {
 // The values are scrubbed by runE2e, which reads secretEnv from the env merged with envAdditions; never logged here.
 export async function stepEnvValues({ root, d, prompter, state }) {
   if (!prompter || !state.config) return;
-  const env = composeEnv({ root, work: root, env: { ...d.env, ...state.envAdditions } });
+  const env = launchEnv(root, { ...d.env, ...state.envAdditions });
   const given = {};
   for (const name of state.config.env.filter((n) => !env[n])) {
     const key = `setup.env.${name}`;
@@ -332,34 +333,23 @@ export async function stepEnvValues({ root, d, prompter, state }) {
 export const renderE2eSection = ({ start, ready, url, stop }) =>
   `## End-to-end testing\n\n- Start: ${start}\n- Ready when: ${ready}\n- Base URL: ${url}\n- Stop: ${stop}`;
 
-// Tears down the setup compose project the AGENTS.md draft started (network, agent-home volume).
-function downSetupProject({ root, d, env, project }) {
-  d.exec('docker', [...composeBaseArgs({ root, env }), '-p', project, 'down', '-v'], { env, encoding: 'utf8' });
-}
-
 export const DRAFT_SECTION_FILE = (root) => path.join(root, '.adw', 'e2e', 'agents-e2e-section.md');
 
-// What an interrupted setup leaves behind: the login copies, an unconfirmed AGENTS.md draft, the draft's compose project.
-export function cleanupSetup({ root, d, state }) {
+// What an interrupted setup leaves behind: the login copies and an unconfirmed AGENTS.md draft.
+export function cleanupSetup({ root, state }) {
   if (state.fallbackHome) rmSync(state.fallbackHome, { recursive: true, force: true });
   rmSync(DRAFT_SECTION_FILE(root), { force: true });
-  if (state.setupProject) {
-    const { project, env } = state.setupProject;
-    state.setupProject = null;
-    downSetupProject({ root, d, env, project });
-  }
 }
 
 // What `agent-dev`'s verifier needs from AGENTS.md: a model drafts the four parts from the repo, never trusting its files.
-// It reads a clone of the committed HEAD, so git-ignored files of the live root (.adw/.env) never reach it.
+// It reads a clone of the committed HEAD, so git-ignored files of the live root (.adw/.env) never reach it. A plain
+// `docker run` of the e2e layer image (built here, cached by its tag, so the run reuses it): no dev container starts.
 function draftE2eSection({ root, state, d, language, prompter }) {
   const { answerer } = state.config;
-  const creds = state.creds;
-  const env = composeEnv({ root, work: root, env: { ...d.env, ...state.envAdditions } });
-  const certsFile = path.join(root, COMPOSE_FILES.certs);
-  const buildArgs = composeRunArgs({ composeFile: path.join(root, COMPOSE_FILES.base), projectDirectory: root, certsFile: env.AGENT_CA_DIR ? certsFile : null,
-    project: composeProject(root, 'setup'), uid: d.uid, gid: d.gid, envNames: [...state.config.env, ...(creds?.envNames ?? [])],
-    authMounts: authMounts(creds ?? { authFiles: [] }, [answerer.harness]) });
+  const creds = state.creds ?? { envNames: [], authFiles: [] };
+  const processEnv = { ...d.env, ...state.envAdditions };
+  // The docker client's env: `-e NAME` takes the values from it.
+  const env = launchEnv(root, processEnv);
   const input = `Draft the "End-to-end testing" section of this repository's AGENTS.md. An independent verifier will use it to start the app, wait until it is ready, open it in a browser and stop it again.
 
 Rules:
@@ -369,19 +359,22 @@ Rules:
 
 Output JSON only: {"section":"## End-to-end testing\\n\\n- Start: …\\n- Ready when: …\\n- Base URL: …\\n- Stop: …"}
 `;
-  const project = composeProject(root, 'setup');
   const checkout = mkdtempSync(path.join(os.tmpdir(), 'adw-e2e-draft-'));
   let out;
   try {
     const clone = d.exec('git', [...ISOLATE, 'clone', '-q', '--no-hardlinks', '--template=', root, checkout], { encoding: 'utf8' });
     if (clone.error || clone.status !== 0) throw new Error(`git clone of the project failed: ${String(clone.stderr ?? clone.error?.message ?? '').trim()}`);
-    state.setupProject = { project, env };
-    out = freed(prompter, () => (d.callLlm ?? callLlm)({ role: 'agents-e2e', harness: answerer.harness, model: answerer.model, tools: 'read', readOnly: true,
-      checkout, input, buildArgs, name: `${project}-agents-e2e`, timeoutMs: answerer.timeoutSec * 1000,
-      run: (cmd, args, o = {}) => d.exec(cmd, args, { ...o, env: { ...o.env, ...env } }) }));
+    out = freed(prompter, () => {
+      const layer = d.ensureE2eImage({ root, env: processEnv, exec: d.exec, log: d.log });
+      // Like the run's read-only calls: Docker cannot create the image's mount points in a read-only /workspace.
+      createMountPoints(checkout, layer.mountPoints);
+      const buildArgs = dockerRunArgs({ image: layer.tag, uid: d.uid, gid: d.gid, envNames: [...state.config.env, ...creds.envNames],
+        authMounts: authMounts(creds, [answerer.harness]) });
+      return (d.callLlm ?? callLlm)({ role: 'agents-e2e', harness: answerer.harness, model: answerer.model, tools: 'read', readOnly: true,
+        checkout, input, buildArgs, name: `${composeProject(root, 'setup')}-agents-e2e`, timeoutMs: answerer.timeoutSec * 1000,
+        run: (cmd, args, o = {}) => d.exec(cmd, args, { ...o, env: { ...o.env, ...env } }) });
+    });
   } finally {
-    // The run created the setup project's network and agent-home volume.
-    if (state.setupProject) { state.setupProject = null; downSetupProject({ root, d, env, project }); }
     rmSync(checkout, { recursive: true, force: true });
   }
   if (typeof out?.section !== 'string' || e2eSectionOf(out.section) === null) throw new Error('the draft has no "## End-to-end testing" section');
@@ -449,7 +442,7 @@ export async function stepE2eSection({ root, opts, d, prompter, state }) {
 
 const STEPS = [stepProjectConfig, stepContainerFiles, stepTicket, stepInterview, stepLogins, stepEnvValues, stepE2eSection];
 
-export const newSetupState = () => ({ envAdditions: {}, ticketText: null, config: null, creds: null, fallbackHome: null, setupProject: null });
+export const newSetupState = () => ({ envAdditions: {}, ticketText: null, config: null, creds: null, fallbackHome: null });
 
 // `state` comes from runE2e, so its signal handler can clean up what an interrupted setup left (cleanupSetup).
 export async function runSetup({ root, opts, d, prompter, state = newSetupState() }) {

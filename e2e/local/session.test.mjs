@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES, ENV_FILE } from '../../agent-src/lib/constants.mjs';
+import { ENV_FILE } from '../../agent-src/lib/constants.mjs';
 import { OPENCODE_CREDENTIALS, scanForSecrets } from '../lib/secrets.mjs';
-import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, acpCommand, acpxConfig, authMounts, composeBaseArgs, composeEnv, composeProject, listening, parseEnvFile, stageCredentials, startSession } from './session.mjs';
+import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, acpCommand, acpxConfig, authMounts, composeProject, listening, stageCredentials, startSession } from './session.mjs';
+import { cliDataFolder, devcontainerId, uidImageName } from './devcontainer.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-session-'));
 
@@ -35,40 +36,6 @@ test('composeProject sanitizes and stays within 63 chars', () => {
   const long = composeProject(`/src/${'A'.repeat(100)}`, 'abc');
   assert.ok(long.length <= 63);
   assert.match(long, /^adw-e2e-a+-abc$/);
-});
-
-test('parseEnvFile mirrors adw.sh', () => {
-  const text = '# c\r\n\nexport A=1\nB="two"\nC=\'3\'\n9X=no\nbad line\nD-E=no\nE=a=b\r\n';
-  assert.deepEqual(parseEnvFile(text), { A: '1', B: 'two', C: '3', E: 'a=b' });
-});
-
-test('composeEnv reads .adw/.env without overriding set vars, then sets PROJECT_ROOT and ids', () => {
-  const root = tmp();
-  try {
-    mkdirSync(path.join(root, '.adw'));
-    writeFileSync(path.join(root, ENV_FILE), 'AGENT_CA_DIR=/ca\nHTTP_PROXY=file\nPROJECT_ROOT=/nope\n');
-    const env = composeEnv({ root, work: '/w', env: { HTTP_PROXY: '' }, uid: 11, gid: 12 });
-    assert.equal(env.AGENT_CA_DIR, '/ca');
-    assert.equal(env.HTTP_PROXY, '');
-    assert.equal(env.PROJECT_ROOT, '/w');
-    assert.equal(env.HOST_UID, '11');
-    assert.equal(env.HOST_GID, '12');
-    assert.equal(composeEnv({ root, work: '/w', env: { HOST_UID: '5' }, uid: 11, gid: 12 }).HOST_UID, '5');
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('composeEnv never reads .env.ai-dev', () => {
-  const root = tmp();
-  try {
-    writeFileSync(path.join(root, '.env.ai-dev'), 'OLD_ONLY=1\n');
-    assert.equal(composeEnv({ root, work: '/w', env: {}, uid: 1, gid: 1 }).OLD_ONLY, undefined);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('composeBaseArgs puts the root as project directory before the .adw compose files', () => {
-  assert.deepEqual(composeBaseArgs({ root: '/p', env: { AGENT_CA_DIR: '/c' } }),
-    ['compose', '--project-directory', '/p', '-f', path.join('/p', '.adw/compose.yml'), '-f', path.join('/p', '.adw/compose.certs.yml')]);
-  assert.deepEqual(composeBaseArgs({ root: '/p', env: {} }), ['compose', '--project-directory', '/p', '-f', path.join('/p', '.adw/compose.yml')]);
 });
 
 test('stageCredentials is a pure lookup per harness', () => {
@@ -114,15 +81,30 @@ test('stageCredentials: a login under fallbackHome counts; the host file wins', 
   } finally { rmSync(home, { recursive: true, force: true }); rmSync(fb, { recursive: true, force: true }); }
 });
 
-// Records every call; `fail` maps a predicate over the argv to a thrown error or a failing result.
+const UP_OK = { status: 0, stdout: '{"outcome":"success","containerId":"c1","remoteUser":"dev","remoteWorkspaceFolder":"/workspace"}\n' };
+
+// Records every call; `fail` maps a predicate over the argv to a thrown error or a failing result. `devcontainer up`
+// succeeds with container c1 unless `results` says otherwise.
 function recorder({ throwOn, results = () => null } = {}) {
   const calls = [];
   const exec = (cmd, args, opts = {}) => {
     calls.push({ cmd, args, opts });
     if (throwOn?.(args)) throw new Error('boom');
-    return results(args) ?? { status: 0, stdout: '', stderr: '' };
+    return results(args, cmd) ?? (cmd === 'npx' ? UP_OK : { status: 0, stdout: '', stderr: '' });
   };
   return { calls, exec };
+}
+
+// The agent's docker exec into c1 as dev in /workspace: [-i,] -u dev -w /workspace, the env names, c1, argv.
+const agentExec = (call) => call.cmd === 'docker' && call.args[0] === 'exec' && call.args.includes('c1') && call.args.includes('-w');
+const argvOf = (call) => call.args.slice(call.args.indexOf('c1') + 1);
+const execEnvNames = (call) => call.args.slice(0, call.args.indexOf('c1')).flatMap((a, i, all) => (all[i - 1] === '-e' ? [a] : []));
+// The dev container c1 of trial p1 was removed: its container, its compose project.
+function assertTornDown(calls, after = -1) {
+  const rm = calls.findIndex((c) => c.args.join(' ') === 'rm -f -v c1');
+  assert.ok(rm > after, 'the container goes last');
+  assert.ok(calls.some((c) => c.args.join(' ') === 'ps -aq --no-trunc --filter label=adw.e2e.trial=p1'), 'containers of the id label');
+  assert.ok(calls.some((c) => c.args.join(' ') === 'compose -p p1 down -v'), 'the compose project');
 }
 
 function fixture() {
@@ -139,42 +121,119 @@ function fixture() {
     secrets: ['AT1'],
     missing: [],
   };
-  return { dir, root, work, creds };
+  // ensureE2eImage's devcontainer (image mode) and layer tag; containerDir holds one directory per container.
+  const dc = { devcontainer: { config: { image: 'base', remoteUser: 'dev', workspaceFolder: '/workspace',
+    containerEnv: { CONTEXT7_API_KEY: '${localEnv:CONTEXT7_API_KEY}' } }, dir: path.join(root, '.devcontainer'), composeMode: false },
+  tag: 'adw-e2e:abc', containerDir: path.join(dir, 'containers') };
+  return { dir, root, work, creds, dc };
 }
 
-test('startSession starts the compose run container, stages auth by stdin and ensures the acpx session', () => {
-  const { dir, root, work, creds } = fixture();
+test('startSession: up with a per-trial id label, then docker exec', () => {
+  const { dir, root, work, creds, dc } = fixture();
   try {
     const { calls, exec } = recorder({ results: (a) => (a.includes('command -v codex') ? { status: 0, stdout: '/usr/local/bin/codex\n' } : null) });
-    startSession({ root, work, harness: 'codex', model: 'gpt-5', project: 'p1', creds, envNames: ['AZURE_X'], exec, env: { AGENT_CA_DIR: '/ca' }, turnTimeoutSec: 60 });
-    const compose = ['compose', '--project-directory', root, '-f', path.join(root, COMPOSE_FILES.base), '-f', path.join(root, COMPOSE_FILES.certs), '-p', 'p1'];
-    // The entrypoint's CA exports are lost on docker exec: the run sets them (paths only) so every exec inherits them.
-    assert.deepEqual(calls[0].args, [...compose, 'run', '-d', '--name', 'p1-agent', '-e', 'OPENAI_API_KEY', '-e', 'AZURE_X',
-      '-e', 'NODE_EXTRA_CA_CERTS=/etc/ssl/agent-extra-ca.pem', '-e', 'SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt',
-      '-e', 'REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt', 'ai-dev-workflow', 'sleep', 'infinity']);
-    assert.equal(calls[0].opts.env.PROJECT_ROOT, work);
-    assert.deepEqual(calls[1].args.slice(0, 4), ['exec', '-u', 'dev', 'p1-agent']);
+    startSession({ root, work, harness: 'codex', model: 'gpt-5', project: 'p1', ...dc, creds, envNames: ['AZURE_X'], exec, env: {}, turnTimeoutSec: 60 });
+    const configFile = path.join(dc.containerDir, 'p1', 'devcontainer.json');
+    assert.equal(calls[0].cmd, 'npx');
+    assert.deepEqual(calls[0].args.slice(2), ['up', '--workspace-folder', work, '--override-config', configFile, '--id-label', 'adw.e2e.trial=p1',
+      '--user-data-folder', cliDataFolder(path.join(dc.containerDir, 'p1'))]);
+    assert.equal(JSON.parse(readFileSync(configFile, 'utf8')).image, 'adw-e2e:abc');
+    // up runs postStartCommand (adw-configure) before it returns: no readiness polling, everything else is docker exec into c1.
+    assert.ok(calls.slice(1).every((c) => c.cmd === 'docker' && c.args[0] === 'exec' && c.args.includes('c1')));
     // Only the codex auth file, by stdin, never on argv.
     const staged = calls.filter((c) => c.opts.input !== undefined);
     assert.equal(staged.length, 1);
-    assert.deepEqual(staged[0].args.slice(0, 5), ['exec', '-i', '-u', 'dev', 'p1-agent']);
+    assert.deepEqual(staged[0].args.slice(0, 5), ['exec', '-i', '-u', 'dev', 'c1']);
     assert.equal(staged[0].args.at(-1), '/home/dev/.codex/auth.json');
     assert.ok(!staged[0].args.join(' ').includes('AT1'));
-    assert.deepEqual(calls.at(-1).args, ['exec', '-u', 'dev', '-w', '/workspace', 'p1-agent', 'acpx', 'sessions', 'ensure']);
+    assert.deepEqual(calls.at(-1).args, ['exec', '-u', 'dev', '-w', '/workspace', '-e', 'OPENAI_API_KEY', '-e', 'AZURE_X', 'c1', 'acpx', 'sessions', 'ensure']);
+    assert.deepEqual(argvOf(calls.find((c) => c.args.includes('command -v codex'))), ['sh', '-c', 'command -v codex']);
     const rc = JSON.parse(readFileSync(path.join(work, '.acpxrc.json'), 'utf8'));
-    assert.deepEqual(calls.find((c) => c.args.includes('command -v codex')).args, ['exec', '-u', 'dev', 'p1-agent', 'sh', '-c', 'command -v codex']);
     assert.deepEqual(rc.agents.target, { command: 'env',
       args: ['NO_BROWSER=1', 'INITIAL_AGENT_MODE=agent-full-access', 'CODEX_CONFIG={"model":"gpt-5"}', 'CODEX_PATH=/usr/local/bin/codex', 'codex-acp'] });
     assert.equal(rc.timeout, 60);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('startSession: logins by name at docker exec, never in the override config', async () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    mkdirSync(path.join(root, '.adw'));
+    writeFileSync(path.join(root, ENV_FILE), 'AZURE_X=from-file\n');
+    const TOKEN = 'sk-ant-oat-SECRET';
+    const { calls, exec } = recorder({ results: (a) => (a.includes('prompt') ? { status: 0, stdout: 'ok' } : null) });
+    const s = startSession({ root, work, harness: 'claude-code', model: null, project: 'p1', ...dc, creds, envNames: ['AZURE_X'], exec,
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN, OPENAI_API_KEY: 'sk-openai' } });
+    await s.prompt('Hallo');
+    const acpx = calls.filter((c) => agentExec(c) && argvOf(c)[0] === 'acpx');
+    assert.deepEqual(acpx.map((c) => argvOf(c).slice(0, 2)), [['acpx', 'sessions'], ['acpx', 'prompt']]);
+    for (const c of acpx) {
+      // Names only: docker copies the values from its own env, which is launchEnv (the process env over .adw/.env).
+      assert.deepEqual(execEnvNames(c), ['CLAUDE_CODE_OAUTH_TOKEN', 'AZURE_X']);
+      assert.equal(c.opts.env.CLAUDE_CODE_OAUTH_TOKEN, TOKEN);
+      assert.equal(c.opts.env.AZURE_X, 'from-file');
+    }
+    // Every agent exec carries them; the codex login is not the claude agent's.
+    assert.ok(calls.filter(agentExec).every((c) => execEnvNames(c).join() === 'CLAUDE_CODE_OAUTH_TOKEN,AZURE_X'));
+    const written = readFileSync(path.join(dc.containerDir, 'p1', 'devcontainer.json'), 'utf8');
+    assert.ok(!written.includes('CLAUDE_CODE_OAUTH_TOKEN'));
+    assert.ok(!written.includes('${localEnv:CLAUDE'));
+    assert.ok(!written.includes('AZURE_X'));
+    assert.deepEqual(JSON.parse(written).containerEnv, { CONTEXT7_API_KEY: '${localEnv:CONTEXT7_API_KEY}' }, 'the project\'s own stays as it is');
+    for (const c of calls) assert.ok(!c.args.some((a) => String(a).includes(TOKEN) || String(a).includes('sk-openai')), c.args.join(' '));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('startSession tears down after a failed up, including named volumes and the uid image', () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    const id = devcontainerId('adw.e2e.trial=p1');
+    const { calls, exec } = recorder({ results: (a, cmd) => {
+      if (cmd === 'npx') return { status: 1, stdout: '{"outcome":"error","message":"Command failed: docker run"}\n', stderr: null };
+      // up got as far as a container: only its id label finds it.
+      if (a[0] === 'ps') return { status: 0, stdout: 'c7\n' };
+      if (a[0] === 'inspect') return { status: 0, stdout: JSON.stringify([{ Config: { Image: 'vsc-work-0a1b-uid' },
+        Mounts: [{ Type: 'volume', Name: `adw-state-${id}` }, { Type: 'volume', Name: `adw-nm-${id}-root` }, { Type: 'bind', Source: work }] }]) };
+      return null;
+    } });
+    assert.throws(() => startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec, env: {} }),
+      /devcontainer up: Command failed: docker run/);
+    assert.equal(existsSync(cliDataFolder(path.join(dc.containerDir, 'p1'))), false, 'the CLI folder of the container');
+    assert.deepEqual(calls.slice(1).map((c) => c.args.join(' ')), [
+      'ps -aq --no-trunc --filter label=adw.e2e.trial=p1', 'inspect c7', 'rm -f -v c7', 'compose -p p1 down -v',
+      `volume rm adw-state-${id}`, `volume rm adw-nm-${id}-root`, 'image rm vsc-work-0a1b-uid', `image rm ${uidImageName(work)}`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('startSession: an up that fails before any container still removes the trial\'s uid image', () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    // The CLI builds vsc-…-uid before docker run; a failing docker run (or Ctrl-C) leaves no container to inspect.
+    const { calls, exec } = recorder({ results: (a, cmd) => (cmd === 'npx' ? { status: 1, stdout: '{"outcome":"error","message":"Command failed: docker run"}\n' } : null) });
+    assert.throws(() => startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec, env: {} }), /docker run/);
+    assert.deepEqual(calls.slice(1).map((c) => c.args.join(' ')), ['ps -aq --no-trunc --filter label=adw.e2e.trial=p1', 'compose -p p1 down -v',
+      `image rm ${uidImageName(work)}`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('startSession: compose mode, the trial\'s compose project is its own', () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    const devcontainer = { config: { dockerComposeFile: 'compose.yml', service: 'dev', workspaceFolder: '/workspace' },
+      dir: path.join(root, '.devcontainer'), composeMode: true, services: ['dev', 'db'] };
+    const { calls, exec } = recorder();
+    startSession({ root, work, harness: 'opencode', model: null, project: 'p1', ...dc, devcontainer, creds: { ...creds, authFiles: [] }, exec, env: {} });
+    assert.equal(calls[0].opts.env.COMPOSE_PROJECT_NAME, 'p1');
+    assert.match(readFileSync(path.join(dc.containerDir, 'p1', 'compose.adw-e2e.yml'), 'utf8'), new RegExp(`- ${work}:/workspace`));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('claude-code: the model and the Manual default mode are merged into settings.json, the image claude is the executable', () => {
-  const { dir, root, work, creds } = fixture();
+  const { dir, root, work, creds, dc } = fixture();
   try {
     const { calls, exec } = recorder({ results: (a) => (a.includes('command -v claude') ? { status: 0, stdout: '/usr/local/bin/claude\n' }
       : a.at(-1) === '/home/dev/.claude/settings.json' && a.includes('sh') && !a.includes('-i') ? { status: 0, stdout: '{"theme":"dark","model":"old"}' } : null) });
-    startSession({ root, work, harness: 'claude-code', model: 'opus', project: 'p1', creds, exec, env: {} });
+    startSession({ root, work, harness: 'claude-code', model: 'opus', project: 'p1', ...dc, creds, exec, env: {} });
     const write = calls.find((c) => c.opts.input !== undefined && c.args.at(-1) === '/home/dev/.claude/settings.json');
     assert.deepEqual(JSON.parse(write.opts.input), { theme: 'dark', model: 'opus', permissions: { defaultMode: 'default' } });
     const rc = JSON.parse(readFileSync(path.join(work, '.acpxrc.json'), 'utf8'));
@@ -183,10 +242,10 @@ test('claude-code: the model and the Manual default mode are merged into setting
 });
 
 test('opencode: the model goes into an OPENCODE_CONFIG file', () => {
-  const { dir, root, work, creds } = fixture();
+  const { dir, root, work, creds, dc } = fixture();
   try {
     let r = recorder();
-    startSession({ root, work, harness: 'opencode', model: 'anthropic/x', project: 'p1', creds: { ...creds, authFiles: [] }, exec: r.exec, env: {} });
+    startSession({ root, work, harness: 'opencode', model: 'anthropic/x', project: 'p1', ...dc, creds: { ...creds, authFiles: [] }, exec: r.exec, env: {} });
     const write = r.calls.find((c) => c.opts.input !== undefined);
     assert.equal(write.args.at(-1), '/home/dev/.adw-e2e/opencode.json');
     assert.deepEqual(JSON.parse(write.opts.input), { model: 'anthropic/x' });
@@ -197,11 +256,11 @@ test('opencode: the model goes into an OPENCODE_CONFIG file', () => {
 // claude-agent-acp >= 0.101 starts a session without a configured defaultMode in Auto, where the classifier
 // denies what acpx's approve-all would have allowed. Manual plus approve-all is what every trial ran with before.
 test('claude-code: without a model only the Manual default mode is merged; a configured mode stays', () => {
-  const { dir, root, work, creds } = fixture();
+  const { dir, root, work, creds, dc } = fixture();
   try {
     const settingsWrite = (stdout) => {
       const r = recorder({ results: (a) => (a.at(-1) === '/home/dev/.claude/settings.json' && !a.includes('-i') ? { status: 0, stdout } : null) });
-      startSession({ root, work, harness: 'claude-code', model: null, project: 'p1', creds, exec: r.exec, env: {} });
+      startSession({ root, work, harness: 'claude-code', model: null, project: 'p1', ...dc, creds, exec: r.exec, env: {} });
       return JSON.parse(r.calls.find((c) => c.opts.input !== undefined && c.args.at(-1) === '/home/dev/.claude/settings.json').opts.input);
     };
     assert.deepEqual(settingsWrite(''), { permissions: { defaultMode: 'default' } });
@@ -211,7 +270,7 @@ test('claude-code: without a model only the Manual default mode is merged; a con
 });
 
 test('opencode: the export file is staged and imported, then removed', () => {
-  const { dir, root, work } = fixture();
+  const { dir, root, work, dc } = fixture();
   try {
     const home = path.join(dir, 'home');
     mkdirSync(path.join(home, '.config/adw'), { recursive: true });
@@ -221,7 +280,7 @@ test('opencode: the export file is staged and imported, then removed', () => {
     const staged = stageCredentials({ harnesses: ['opencode'], env: {}, home });
     assert.deepEqual(staged.authFiles, [{ harness: 'opencode', from, to: OPENCODE_CREDENTIALS }]);
     const r = recorder();
-    startSession({ root, work, harness: 'opencode', model: null, project: 'p1', creds: staged, exec: r.exec, env: {} });
+    startSession({ root, work, harness: 'opencode', model: null, project: 'p1', ...dc, creds: staged, exec: r.exec, env: {} });
     const write = r.calls.find((c) => c.opts.input !== undefined);
     assert.equal(write.args.at(-1), OPENCODE_CREDENTIALS);
     assert.equal(String(write.opts.input), bytes);
@@ -257,73 +316,47 @@ test('authMounts mounts every login file as-is', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('startSession adds the e2e override as the last compose file', () => {
-  const { dir, root, work, creds } = fixture();
-  try {
-    const { calls, exec } = recorder();
-    startSession({ root, work, harness: 'opencode', model: null, project: 'p1', creds, exec, env: { AGENT_CA_DIR: '/ca' },
-      overrideFile: '/run/compose.adw-e2e.yml' });
-    assert.deepEqual(calls[0].args.slice(0, 11), ['compose', '--project-directory', root, '-f', path.join(root, COMPOSE_FILES.base),
-      '-f', path.join(root, COMPOSE_FILES.certs), '-f', '/run/compose.adw-e2e.yml', '-p', 'p1']);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 test('startSession mounts the sandbox origin at its host path, so the clone\'s remote URL works in the container', () => {
-  const { dir, root, work, creds } = fixture();
+  const { dir, root, work, creds, dc } = fixture();
   try {
-    const { calls, exec } = recorder();
-    startSession({ root, work, origin: '/trial/origin.git', harness: 'opencode', model: null, project: 'p1', creds, exec, env: {} });
-    const args = calls[0].args;
-    assert.equal(args[args.indexOf('/trial/origin.git:/trial/origin.git') - 1], '-v');
-    assert.ok(args.indexOf('-v') < args.indexOf('ai-dev-workflow'), 'a run option, before the service');
+    const { exec } = recorder();
+    startSession({ root, work, origin: '/trial/origin.git', harness: 'opencode', model: null, project: 'p1', ...dc, creds, exec, env: {} });
+    const config = JSON.parse(readFileSync(path.join(dc.containerDir, 'p1', 'devcontainer.json'), 'utf8'));
+    assert.deepEqual(config.mounts, ['source=/trial/origin.git,target=/trial/origin.git,type=bind']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('startSession forwards the claude token by name and tears down when ensure fails', () => {
-  const { dir, root, work, creds } = fixture();
+test('startSession tears down when ensure fails', () => {
+  const { dir, root, work, creds, dc } = fixture();
   try {
     const { calls, exec } = recorder({ results: (a) => (a.includes('ensure') ? { status: 1, stdout: '', stderr: 'nope' } : null) });
-    assert.throws(() => startSession({ root, work, harness: 'claude-code', model: null, project: 'p1', creds, exec, env: {} }),
+    assert.throws(() => startSession({ root, work, harness: 'claude-code', model: null, project: 'p1', ...dc, creds, exec, env: {} }),
       /nope/);
-    assert.ok(calls[0].args.includes('CLAUDE_CODE_OAUTH_TOKEN'));
-    assert.ok(!calls[0].args.some((a) => a.startsWith('NODE_EXTRA_CA_CERTS')), 'no CA env without AGENT_CA_DIR');
-    assert.ok(!calls[0].args.includes('OPENAI_API_KEY'));
-    assert.equal(calls[0].args.filter((a) => a === '-f').length, 1, 'no certs overlay without AGENT_CA_DIR');
-    assert.deepEqual(calls.at(-1).args.slice(-2), ['down', '-v']);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('startSession fails fast with the logs when the container stops, and tears down', () => {
-  const { dir, root, work, creds } = fixture();
-  try {
-    const { calls, exec } = recorder({ results: (a) => (a.includes('-c') && a[0] === 'exec' ? { status: 1, stdout: '', stderr: 'container abc is not running' }
-      : a[0] === 'logs' ? { status: 0, stdout: 'agent runtime: bad workspace\n', stderr: '' } : null) });
-    assert.throws(() => startSession({ root, work, harness: 'codex', model: null, project: 'p1', creds, exec, env: {} }), /not running \| agent runtime: bad workspace/);
-    assert.deepEqual(calls.at(-1).args.slice(-2), ['down', '-v']);
+    assertTornDown(calls, calls.findIndex((c) => c.args.includes('ensure')));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('prompt returns stdout and rejects on timeout or failure, quota labelled', async () => {
-  const { dir, root, work, creds } = fixture();
+  const { dir, root, work, creds, dc } = fixture();
   try {
     let next = { status: 0, stdout: 'Fertig.\n', stderr: '' };
     const { calls, exec } = recorder({ results: (a) => (a.includes('prompt') ? next : null) });
-    const s = startSession({ root, work, harness: 'codex', model: null, project: 'p1', creds, exec, env: {}, turnTimeoutSec: 60 });
+    const s = startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec, env: {}, turnTimeoutSec: 60 });
     assert.equal(await s.prompt('Hallo'), 'Fertig.');
-    assert.deepEqual(calls.at(-1).args, ['exec', '-i', '-u', 'dev', '-w', '/workspace', 'p1-agent', 'acpx', 'prompt', 'Hallo']);
+    assert.deepEqual(calls.at(-1).args, ['exec', '-i', '-u', 'dev', '-w', '/workspace', '-e', 'OPENAI_API_KEY', 'c1', 'acpx', 'prompt', 'Hallo']);
     assert.ok(calls.at(-1).opts.timeout > 60_000);
     next = { status: null, error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }) };
     await assert.rejects(s.prompt('x'), /timed out/);
     next = { status: 1, stdout: '', stderr: 'You hit your usage limit' };
     await assert.rejects(s.prompt('x'), /^Error: agent \(codex\): quota: /);
-    const claude = startSession({ root, work, harness: 'claude-code', model: null, project: 'p1', creds, exec, env: {}, turnTimeoutSec: 60 });
+    const claude = startSession({ root, work, harness: 'claude-code', model: null, project: 'p1', ...dc, creds, exec, env: {}, turnTimeoutSec: 60 });
     next = { status: 1, stdout: '', stderr: 'Internal error: You\'ve hit your session limit · resets 7:30pm (UTC)' };
     await assert.rejects(claude.prompt('x'), /^Error: agent \(claude-code\): quota: /);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('close copies the harness logs, removes auth copies, scrubs secrets, and always runs down -v', () => {
-  const { dir, root, work, creds } = fixture();
+test('close copies the harness logs, removes auth copies, scrubs secrets, and always tears down', () => {
+  const { dir, root, work, creds, dc } = fixture();
   try {
     const trialDir = path.join(dir, 'trial');
     // docker cp stands in: writes a session log with a secret plus an auth.json copy.
@@ -335,13 +368,13 @@ test('close copies the harness logs, removes auth copies, scrubs secrets, and al
       writeFileSync(path.join(dest, 'rollout-1.jsonl'), '{"token":"AT1"}\n');
       return null;
     } });
-    const s = startSession({ root, work, harness: 'opencode', model: null, project: 'p1', creds, exec, env: {} });
+    const s = startSession({ root, work, harness: 'opencode', model: null, project: 'p1', ...dc, creds, exec, env: {} });
     s.close(trialDir);
     const cp = calls.find((c) => c.args[0] === 'cp');
-    assert.deepEqual(cp.args, ['cp', 'p1-agent:/home/dev/.local/share/opencode/.', path.join(trialDir, 'agent/opencode/xdg-data/opencode')]);
+    assert.deepEqual(cp.args, ['cp', 'c1:/home/dev/.local/share/opencode/.', path.join(trialDir, 'agent/opencode/xdg-data/opencode')]);
     assert.ok(!existsSync(path.join(trialDir, 'agent/opencode/xdg-data/opencode/auth.json')));
     assert.deepEqual(scanForSecrets(path.join(trialDir, 'agent'), creds.secrets), []);
-    assert.deepEqual(calls.at(-1).args.slice(-2), ['down', '-v']);
+    assertTornDown(calls, calls.findIndex((c) => c.args[0] === 'cp'));
     const closeIdx = calls.findIndex((c) => c.args.includes('close'));
     assert.ok(closeIdx >= 0 && closeIdx < calls.indexOf(cp));
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -352,21 +385,24 @@ test('close maps claude-code and codex logs into the metrics layout', () => {
     ['claude-code', '/home/dev/.claude/projects/.', 'agent/sessions/projects'],
     ['codex', '/home/dev/.codex/sessions/.', 'agent/sessions'],
   ]) {
-    const { dir, root, work, creds } = fixture();
+    const { dir, root, work, creds, dc } = fixture();
     try {
       const { calls, exec } = recorder();
-      startSession({ root, work, harness, model: null, project: 'p1', creds, exec, env: {} }).close(path.join(dir, 't'));
-      assert.deepEqual(calls.find((c) => c.args[0] === 'cp').args, ['cp', `p1-agent:${src}`, path.join(dir, 't', dest)]);
+      startSession({ root, work, harness, model: null, project: 'p1', ...dc, creds, exec, env: {} }).close(path.join(dir, 't'));
+      assert.deepEqual(calls.find((c) => c.args[0] === 'cp').args, ['cp', `c1:${src}`, path.join(dir, 't', dest)]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
 
-test('close skips a missing log dir and runs down -v after a throwing cp', () => {
-  const { dir, root, work, creds } = fixture();
+test('close skips a missing log dir and tears down after a throwing cp', () => {
+  const { dir, root, work, creds, dc } = fixture();
   try {
     let r = recorder({ results: (a) => (a.includes('test') ? { status: 1, stdout: '', stderr: '' } : null) });
-    startSession({ root, work, harness: 'codex', model: null, project: 'p1', creds, exec: r.exec, env: {} }).close(path.join(dir, 't'));
+    const s1 = startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec: r.exec, env: {} });
+    assert.equal(existsSync(cliDataFolder(path.join(dc.containerDir, 'p1'))), true);
+    s1.close(path.join(dir, 't'));
     assert.ok(!r.calls.some((c) => c.args[0] === 'cp'));
+    assert.equal(existsSync(cliDataFolder(path.join(dc.containerDir, 'p1'))), false, 'the CLI folder of the container');
 
     // A partial copy leaves an auth copy and a secret behind before cp fails: both must go.
     const t2 = path.join(dir, 't2');
@@ -377,16 +413,16 @@ test('close skips a missing log dir and runs down -v after a throwing cp', () =>
       writeFileSync(path.join(a[2], 'rollout-1.jsonl'), '{"token":"AT1"}\n');
       return true;
     } });
-    const s = startSession({ root, work, harness: 'codex', model: null, project: 'p1', creds, exec: r.exec, env: {} });
+    const s = startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec: r.exec, env: {} });
     assert.throws(() => s.close(t2), /boom/);
     assert.ok(!existsSync(path.join(t2, 'agent/sessions/auth.json')));
     assert.deepEqual(scanForSecrets(path.join(t2, 'agent'), creds.secrets), []);
-    assert.deepEqual(r.calls.at(-1).args.slice(-2), ['down', '-v']);
+    assertTornDown(r.calls, r.calls.findIndex((c) => c.args[0] === 'cp'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('close still scrubs the logs and warns when the opencode.db credential removal fails', () => {
-  const { dir, root, work, creds } = fixture();
+  const { dir, root, work, creds, dc } = fixture();
   try {
     const trialDir = path.join(dir, 'trial');
     const { calls, exec } = recorder({ results: (a) => {
@@ -397,13 +433,13 @@ test('close still scrubs the logs and warns when the opencode.db credential remo
       return null;
     } });
     const warnings = [];
-    const s = startSession({ root, work, harness: 'opencode', model: null, project: 'p1', creds, exec, env: {}, warn: (m) => warnings.push(m) });
+    const s = startSession({ root, work, harness: 'opencode', model: null, project: 'p1', ...dc, creds, exec, env: {}, warn: (m) => warnings.push(m) });
     const scrubbed = s.close(trialDir);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /^! opencode\.db credential removal failed: .*opencode\.db/);
     assert.equal(readFileSync(path.join(trialDir, 'agent/opencode/xdg-data/opencode/session.log'), 'utf8'), '{"token":"***"}\n');
     assert.deepEqual(scrubbed.redacted, [path.join(trialDir, 'agent/opencode/xdg-data/opencode/session.log')]);
-    assert.deepEqual(calls.at(-1).args.slice(-2), ['down', '-v']);
+    assertTornDown(calls, calls.findIndex((c) => c.args[0] === 'cp'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -418,12 +454,12 @@ test('listening parses /proc/net/tcp LISTEN sockets', () => {
 });
 
 test('appListening and cliVersion exec in the agent container', () => {
-  const { dir, root, work, creds } = fixture();
+  const { dir, root, work, creds, dc } = fixture();
   try {
     const { calls, exec } = recorder({ results: (a) => (a.includes('--version') ? { status: 0, stdout: 'codex-cli 1.0\n' } : a.some((x) => x.includes('/proc/net/tcp')) ? { status: 0, stdout: '0: 00000000:0BB8 00000000:0000 0A x' } : null) });
-    const s = startSession({ root, work, harness: 'codex', model: null, project: 'p1', creds, exec, env: {} });
+    const s = startSession({ root, work, harness: 'codex', model: null, project: 'p1', ...dc, creds, exec, env: {} });
     assert.equal(s.appListening(3000), 1);
     assert.equal(s.cliVersion('codex'), 'codex-cli 1.0');
-    assert.deepEqual(calls.at(-1).args, ['exec', '-u', 'dev', 'p1-agent', '/opt/agent-tools/node_modules/.bin/codex', '--version']);
+    assert.deepEqual(calls.at(-1).args, ['exec', '-u', 'dev', '-w', '/workspace', '-e', 'OPENAI_API_KEY', 'c1', 'codex', '--version']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

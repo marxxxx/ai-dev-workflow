@@ -28,7 +28,9 @@ function claudeCommand({ model, tools, playwright, addDirs }) {
 // checkout. Codex's read-only sandbox (bwrap) needs user namespaces that a container rarely has, so every shell command of a
 // sandboxed reader would fail. `none` keeps the sandbox: it needs no shell.
 function codexCommand({ model, tools, playwright }) {
-  const browser = playwright ? ['-c', `mcp_servers.playwright.command="${PLAYWRIGHT[0]}"`, '-c', `mcp_servers.playwright.args=${JSON.stringify(PLAYWRIGHT.slice(1))}`] : [];
+  // `approve` pre-approves this server's tools: codex exec cannot ask, and cancels every unapproved MCP tool call.
+  const browser = playwright ? ['-c', `mcp_servers.playwright.command="${PLAYWRIGHT[0]}"`, '-c', `mcp_servers.playwright.args=${JSON.stringify(PLAYWRIGHT.slice(1))}`,
+    '-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'] : [];
   return { argv: ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt', ...(model ? ['-m', model] : []),
     '-s', tools === 'none' ? 'read-only' : 'danger-full-access', ...browser, '-'], env: {} };
 }
@@ -166,8 +168,15 @@ export class InterruptError extends Error {
   constructor(signal) { super(`interrupted (${signal})`); this.signal = signal; }
 }
 export const isInterrupt = (err) => err?.interrupted === true;
-// spawnSync reports the signal; a docker client proxies it and exits with 128+n.
+// spawnSync reports the signal; a docker client (or npx) proxies it and exits with 128+n.
 const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
+/** Throws an InterruptError when Ctrl-C or SIGTERM ended the child of spawnSync result `r`. */
+export function throwIfInterrupted(r) {
+  const signal = ['SIGINT', 'SIGTERM'].includes(r?.signal) ? r.signal : INTERRUPT_STATUS[r?.status];
+  if (signal) throw new InterruptError(signal);
+}
+// How the child of spawnSync result `r` ended, for an error message: `exit <n>` or `signal <name>`.
+export const exitText = (r) => (r.status === null && r.signal ? `signal ${r.signal}` : `exit ${r.status}`);
 
 // Named only: docker copies their values from its own environment, so they never reach argv.
 const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
@@ -175,27 +184,16 @@ const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
 // E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh).
 // `env` is the command's own non-secret settings (ADW_OPENCODE_CONFIG); `authMounts` are `host:container` login files.
 // `readOnly` mounts the checkout read-only (the review judge).
-// HOST_UID/HOST_GID map dev to the host's ids, so the host-owned checkout stays writable (the task image's entrypoint,
-// the old compose image's entrypoint). `legacy` adds AGENT_TOOLSTACK_ONLY=1, which the old compose image's wrapper reads;
-// Plan 4 (adw e2e on the devcontainer CLI) removes it together with composeRunArgs.
-function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env, legacy = false }) {
+// HOST_UID/HOST_GID map dev to the host's ids, so the host-owned checkout stays writable (the image's entrypoint).
+function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }) {
   return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1',
-    ...(legacy ? ['-e', 'AGENT_TOOLSTACK_ONLY=1'] : []),
     ...[...AUTH_ENV, ...envNames].flatMap((k) => ['-e', k]), ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     '-v', `${checkout}:/workspace${readOnly ? ':ro' : ''}`, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
 }
 
-// `docker run` of a prebuilt image (the Harbor task images).
+// `docker run` of a prebuilt image (the Harbor task images, adw e2e's layer image).
 export const dockerRunArgs = ({ image, uid, gid, envNames = [], authMounts = [] }) => ({ name, checkout, readOnly = false, mounts = [], argv, env = {} }) =>
   ['run', '--rm', '-i', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }), image, ...argv];
-
-// `docker compose run` of the project's own dev-container service; -T keeps stdin a pipe for the prompt.
-// `overrideFile` (adw e2e's compose.adw-e2e.yml) goes last; `projectDirectory`, when set, is compose's --project-directory.
-export const composeRunArgs = ({ composeFile, certsFile = null, overrideFile = null, projectDirectory = null, project, service = 'ai-dev-workflow', uid, gid, envNames = [],
-  authMounts = [] }) => ({ name, checkout, readOnly = false, mounts = [], argv, env = {} }) => ['compose',
-  ...(projectDirectory ? ['--project-directory', projectDirectory] : []), '-f', composeFile,
-  ...(certsFile ? ['-f', certsFile] : []), ...(overrideFile ? ['-f', overrideFile] : []), '-p', project,
-    'run', '--rm', '-T', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env, legacy: true }), service, ...argv];
 
 // `run` has spawnSync's signature, `buildArgs` makes the docker argv for the container command. Returns the answer's JSON
 // object or throws an error labelled `<role> (<harness>)`. `onStdout` gets the raw output before it is judged,
@@ -209,8 +207,7 @@ export function callLlm({ role, harness = 'claude-code', model = null, tools, pl
   if (r.stdout) onStdout(r.stdout);
   if (r.error?.code === 'ETIMEDOUT') throw new Error(`${label}: timed out after ${timeoutMs / 1000} s`);
   if (r.error) throw new Error(`${label}: ${r.error.message}`);
-  const signal = ['SIGINT', 'SIGTERM'].includes(r.signal) ? r.signal : INTERRUPT_STATUS[r.status];
-  if (signal) throw new InterruptError(signal);
+  throwIfInterrupted(r);
   const { text, error } = parseOneShot(harness, r.stdout);
   // Only the CLI's own error is classified; the raw output a failed call falls back to is not.
   const head = isCliQuota(harness, error) ? `${label}: quota:` : `${label}:`;
@@ -218,7 +215,7 @@ export function callLlm({ role, harness = 'claude-code', model = null, tools, pl
     const own = harness === 'claude-code' ? cliError(r.stdout) : error ?? String(r.stdout ?? '').trim();
     // The CLI's own error leads; stderr's end, since docker's error follows compose's progress lines.
     const detail = [String(own).slice(0, 500), String(r.stderr ?? '').trim().slice(-500)].filter(Boolean).join(' | ');
-    throw new Error(`${head} exit ${r.status}: ${detail}`);
+    throw new Error(`${head} ${exitText(r)}: ${detail}`);
   }
   if (error) throw new Error(`${head} ${error}`);
   if (text === null) throw new Error(`${label}: no answer in the ${harness} output`);

@@ -45,7 +45,7 @@ function stripAgentSettings(dir) {
   for (const f of ['settings.json', 'settings.local.json']) rmSync(path.join(claude, f), { force: true });
 }
 
-// The judges' compose service may mount volumes inside /workspace (adw e2e: image.mjs mountPoints). Their mount points are
+// The judges' container may mount volumes inside /workspace (adw e2e: image.mjs mountPoints). Their mount points are
 // mostly gitignored (node_modules), so a fresh checkout lacks them, and Docker cannot create them in the review's read-only
 // /workspace. Created only inside the checkout: a path leaving it, or running through a committed symlink, is skipped.
 export function createMountPoints(dir, mountPoints) {
@@ -67,7 +67,7 @@ export function createMountPoints(dir, mountPoints) {
 const DEFAULT_DEPS = { checkoutBundle, runVerifier, runReview };
 
 // `onTranscript(kind, text)` receives each judge's raw CLI output ('verifier', 'review'), so its verdict can be traced.
-// `buildArgs` (llm.mjs dockerRunArgs / composeRunArgs) picks the judges' container; by default the task image.
+// `buildArgs` (llm.mjs dockerRunArgs, or adw e2e's judgeArgs) picks the judges' container; by default the task image.
 // `skipVerifier` (a reason) leaves acceptance unjudged with that reason as its error; the review still runs.
 // `mountPoints` ({ path, file } relative to /workspace) are created in both checkouts.
 export function postVerify({ config, bundle, criteria, spec, summary, env = {}, image, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
