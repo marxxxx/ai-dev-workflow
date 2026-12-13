@@ -11,40 +11,36 @@ every remaining item has an issue.
 | 1 | `feat/143-1-features` | merged (#149) into `feat/143-devcontainer-features`; the first GHCR publish succeeded on 2026-12-10. |
 | 2 | `feat/143-2-internal` | merged (#152) into `feat/143-devcontainer-features` on 2026-12-11 (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
 | 3 | `feat/143-3-generator` | merged (#156) into `feat/143-devcontainer-features` on 2026-12-12 (`2026-12-08-devcontainer-features-3-generator.md`) |
-| 4 | `feat/143-4-adw-e2e` | PR opened against `feat/143-devcontainer-features` on 2026-12-13 (`2026-12-08-devcontainer-features-4-adw-e2e.md`) |
+| 4 | `feat/143-4-adw-e2e` | merged (#157) into `feat/143-devcontainer-features` on 2026-12-13 (`2026-12-08-devcontainer-features-4-adw-e2e.md`) |
+| 5 | `feat/143-5-followups` | this list, branched from the integration branch on 2026-12-13 |
 
-The integration branch `feat/143-devcontainer-features` is pushed, with the Step 0 CI commit.
+Every item below was checked against the code of the integration branch on 2026-12-13 (after #157): done items were
+removed, stale wording was corrected.
 
 ## Next steps, in order
 
-- [x] #149: `ci.yml`'s `Container runtime` needed the core refresh #150 merged into main and main merged into the
-  integration branch (the old image's node-tar CVE; nothing of #149).
-- [x] Merge #149 into the integration branch. That push ran the first publish to GHCR (succeeded 2026-12-10).
-- [ ] Check the first publish. The run succeeded; still to confirm what only it can show:
-  - `push-base` treats GHCR's `denied`/`unauthorized` for the not yet existing `base` package as missing; a token
-    without access then fails at the push. A second push of an unchanged base should log "unchanged; not pushed"
-    (registry cache, as for the variant images).
-  - The `paths:` scope of CVE-2026-109461 in `docker/.trivyignore.yaml` is first exercised by the Feature scan of
-    the push that carries it.
-  - Settled on 2026-12-09 with read-only API calls: the attestations API answers 404 for an unattested digest
-    (`attestationPlan` accepts it), and `predicate_type=sbom` returns the `https://cyclonedx.org/bom` predicate that
-    `actions/attest` writes, so no SBOM is attested twice.
-- [x] Manual steps after the first publish: every GHCR package is public (anonymous pull checked 2026-12-11), and
-  `publishedBase` is pinned to `base@sha256:deba12d8…` (`2026.12.10`). The collection metadata
-  `ghcr.io/marxxxx/ai-dev-workflow:latest` can stay private. `node docker/build.mjs published` works once every
-  version in `features.json` is on GHCR, i.e. after the merge of a Feature change has run `features.yml`.
-- [ ] Plan 2 is merged (#152, 2026-12-11). Confirm that these are settled:
-  - CVE-2026-128145 (.NET SDK 10.0.405's `dotnet-user-jwts`) is accepted in `docker/.trivyignore.yaml` until
-    2027-03-11; drop the entry when an SDK with the fixed Microsoft.Bcl.Cryptography is pinned.
-  - The node, dotnet and dind images were scanned locally only as a rootfs (disk space); CI runs the first
-    image-mode scan of them.
-  - Run the Harbor regression (`e2e-run` skill) on all three harnesses. Watch the seed hook: `adw-configure` runs
-    startup hooks with a 120 s timeout, and the seed waits for Gitea; if it times out, run the seed from
-    `adw-e2e-entrypoint.sh` directly.
-- [x] Start Plan 3 on its own branch from the integration branch after #152 (PR 3 needs PR 2's `publishedBase` pin
-  and `devcontainer-fixture`/`devcontainer-smoke`): `feat/143-3-generator`, 2026-12-11.
-- [x] PR 4: full `adw e2e` trials ran on 2026-12-13 in image mode (an `init` fixture) and in compose mode (a
-  migrated-shape fixture with a sidecar and a legacy home volume); results are in the PR description.
+- [ ] Work through this list on `feat/143-5-followups`: fix what the release needs, open issues for the rest.
+- [ ] Run the manual release checks of the overview (`2026-12-08-devcontainer-features-overview.md`) and the test
+  scenarios below.
+- [ ] Release PR (see below).
+
+Settled on 2026-12-13 and removed from this list: the first-publish checks (a push of an unchanged base logged
+"`base:latest` unchanged; not pushed"; the Feature scan with the `paths:` scope of CVE-2026-109461 passed; the
+attestation checks), the CI image-mode scans of the node, dotnet and dind images (#157 uploaded all five categories),
+and the Harbor regression on the Feature-built images (claude-code `2026-12-11T1101Z`, codex `2026-12-11T1300Z`,
+opencode `2026-12-11T1435Z`: every acceptance criterion passed in all six trials).
+Done earlier: every GHCR package is public (the collection metadata `ghcr.io/marxxxx/ai-dev-workflow:latest` can stay
+private) and `publishedBase` is pinned. `node docker/build.mjs published` works once every version in `features.json`
+is on GHCR, i.e. after the merge of a Feature change has run `features.yml`.
+
+Still to watch:
+
+- CVE-2026-128145 (.NET SDK 10.0.405's `dotnet-user-jwts`) is accepted in `docker/.trivyignore.yaml` until
+  2027-03-11; drop the entry when an SDK with the fixed Microsoft.Bcl.Cryptography is pinned.
+- #154: the OpenCode run of `2026-12-11T1435Z` read 0 MCP calls, `e2e_performed` and `show_me_read` because the
+  metrics did not read OpenCode 2.4.4's `session_part`. The fix is on the integration branch (df0e7a9); one OpenCode
+  Harbor run (`e2e-run`) confirms it end to end and closes #154. The same fix is open against `main` as #155 (see
+  Release PR).
 
 ## Decisions taken during Plan 1
 
@@ -68,43 +64,33 @@ These were made without the maintainer. Veto any of them and the listed cost is 
 Also open to veto: `docker/.trivyignore.yaml` accepts CVE-2026-109461 (msal-node 5.6.0, azure-cli Feature)
 until 2027-03-01. Its statement that only the Entra login path is affected was not verified.
 
-## Carry to Plan 3 (generator)
+## Left from Plan 3 (generator)
 
-Folded into Plan 3 on 2026-12-11: `localizeFeatures` (Task 10), the compose-shape mask advice (Task 6), the workspace
-default and `ADW_WORKSPACE` docs (Tasks 1 and 11), `importLegacyHome` (Task 6), the login-shell PATH (Task 6, reproduce
-first), the dogfood migration incl. `AGENT_TOOLSTACK_ONLY` (Tasks 7 and 10), the certificates test (Task 2; the full
-TLS-inspecting proxy stays a manual release check). Not folded in: the toolstack `install.sh` home-link parents (only
-matters when a nested home entry is added). Delete each item below once its task is done.
+Plan 3 did the rest of what was carried to it: `localizeFeatures` (`docker/devcontainer-fixture.mjs`), both mask
+recipes in `check-host-artifacts`, the `ADW_WORKSPACE` docs (toolstack README "Without adw"), the per-file
+`importLegacyHome`, the `/etc/profile.d` PATH snippets, the dogfood migration and the certificates test
+(`docker/tests/devcontainer-certs.mjs`).
 
-- `localizeFeatures` (Task 9): the same `installsAfter` rewrite as in Plan 2; reuse `copyFeatures`.
-- The `check-host-artifacts` recipe now names a `devcontainer.json` mount `adw-nm-${devcontainerId}-<slug>`, the name
-  Task 1 generates. A compose-shape project masks in `.devcontainer/compose.yml` (`deps-<slug>`) instead; decide
-  whether adw-configure should tell the two apart.
-- Workspace default: the toolstack entrypoint assumes `/workspace` unless `ADW_WORKSPACE` is set (`entrypoint.sh`,
-  `workspace-mounts.mjs`); adw-configure finds the workspace through `ADW_WORKSPACE`, the git toplevel or the cwd.
-  A plain devcontainer mounts the project at `/workspaces/<name>`, where a nested mask then stays root-owned. The
-  generated `devcontainer.json` sets `/workspace`; document `ADW_WORKSPACE` for people who use the Features without
-  adw (a toolstack `containerEnv` of `${containerWorkspaceFolder}` may do it, untested).
-- Before the manual "logins survive migration" check: `runtime.mjs` `importLegacyHome` skips a whole entry whose
-  target is not empty and sets its done flag even after a failed copy. Anything written to `~/.claude/` before
-  postStart (the VS Code Claude extension, say) loses the old `.credentials.json`. Copy per file without overwriting,
-  and set the flag only when every entry copied.
-- A login shell (`bash -l`) resets PATH (Debian `/etc/profile`), so the harness CLIs are not on PATH there: the
-  Features set PATH only through `containerEnv`. Check devcontainer `userEnvProbe` and VS Code terminals, and consider
-  a `/etc/profile.d` snippet in toolstack.
-- This repo's own `.adw/compose.yml` (dogfood container) still sets `AGENT_TOOLSTACK_ONLY` and masks
-  `docker/tools/node_modules`; migrate it with `upgrade`.
-- toolstack `install.sh` hardcodes the three home-link parents (`.local`, ...) it chowns. A new nested home entry
-  would bring back the root-owned parent bug: create every ancestor in the loop.
-- The proxy-env scenario covers a CONNECT-only proxy. A TLS-inspecting proxy with a company CA (both real consumers)
-  is untested; Plan 3 brings the certificates Dockerfile, so the test belongs there.
+- toolstack `install.sh:69,72` still hardcodes the home-link parents (`.config`, `.local`, `.local/share`). The loop
+  now creates each entry's direct parent, but not every ancestor: a deeper new home entry would bring back the
+  root-owned parent bug. Create every ancestor in the loop.
+- The toolstack README documents `"containerEnv": { "ADW_WORKSPACE": "${containerWorkspaceFolder}" }` for people who
+  use the Features without adw. Nothing proved it on a plain `devcontainer up` (Plan 3 Task 11 asked for that). Try
+  it once with a `/workspaces/<name>` project and a nested mask.
+- This repo's own `.devcontainer/devcontainer.json` still mounts `ai-dev-workflow_deps-docker-tools` at
+  `/workspace/docker/tools/node_modules`. `docker/tools` has no `package.json` any more (only `docker/tools/build/`,
+  which has its own mask): drop the mount.
+- The TLS-inspecting proxy with a company CA stays a manual release check (overview).
 
 ## From PR 4 (adw e2e)
 
-- Compose mode runs `adw-configure` twice at once: the toolstack entrypoint at container start and the
-  `postStartCommand`. The second run warns "MCP server … exists and is not managed by adw" because the first has not
-  written `managed.json` yet; the end state is right. Likely the same for `./adw.sh` in compose mode. Serialize the
-  two (a lock in the state dir) or skip the entrypoint's run when a `postStartCommand` follows.
+- An `adw e2e` trial container in compose mode runs `adw-configure` twice at once: the e2e layer's `ENTRYPOINT`
+  (`e2e/local/image/adw-e2e-entrypoint.sh:15`, which the compose override keeps) and the toolstack
+  `postStartCommand`. The second run warns "MCP server … exists and is not managed by adw" (`configure.mjs:145`)
+  because the first has not written `managed.json` yet; the end state is right. `./adw.sh` is not affected: the
+  toolstack entrypoint does not run `adw-configure`, and neither the base image nor the certificates `Dockerfile`
+  sets an `ENTRYPOINT`. Skip the e2e entrypoint's run when a `postStartCommand` follows, or serialize `adw-configure`
+  (a lock in the state dir).
 - The fake `tea` of the e2e layer accepts any flag. An agent that guessed `tea pulls create --draft` (the gitea
   include says tea has no draft flag and uses a `WIP:` title) got a PR recorded as not draft; a real `tea` without
   the flag would have failed and let it correct itself. Reject unknown `pulls create` flags with tea's error.
@@ -121,10 +107,14 @@ matters when a nested home entry is added). Delete each item below once its task
   unquoted checkout path in the per-container compose file; `${containerWorkspaceFolder}` mount targets; HOME assumes
   remote user `dev`; a timed-out verifier keeps running until its container goes; the own-tests container lives
   until the trial ends; `projectExec` runs `up` once per copied login; `ticket-import` wraps an interrupt as a failed
-  import; `cleanupSetup`'s unused `d`; renamed fixed-name volumes start empty in trials.
+  import; `cleanupSetup` lost its `d` parameter but `cli.mjs:184,188` and `setup.test.mjs:390` still pass it;
+  renamed fixed-name volumes start empty in trials (by design, not documented as a limitation).
 
 ## Test scenarios before the release
 
+- Login-shell PATH: the `/etc/profile.d/adw-path.sh` snippets (toolstack, dotnet-stack) fixed `bash -l`, and the
+  Feature tests check it. Still unchecked: a shell under `devcontainer exec` (`userEnvProbe`) and a VS Code
+  integrated terminal see the harness CLIs and `adw-configure` on PATH.
 - OpenCode showed Serena as `failed` in a dev container (reported 2026-12-13; project and moment unknown). Not
   reproduced: in the WorkLog container (published Features, toolstack 1.0.6, OpenCode 2.4.4) `opencode mcp list` shows
   `serena connected` (21 tools, 4.3 s), and no OpenCode log in any `adw-state-*` volume on the dev machine records a
@@ -145,21 +135,34 @@ matters when a nested home entry is added). Delete each item below once its task
 
 ## Release PR
 
-- Stale code-scanning categories `container-image/{generic,node,dotnet}/` from the Docker Hub scans: close their
-  alerts.
-- User docs (`docker/README.md:157`) name the integration branch. Drop that wording when the branch goes.
+- Remove the integration branch from `ci.yml` (`on.*.branches`) and `features.yml` (`on.*.branches` and the
+  publish job's `github.ref` condition, `features.yml:122`), and from the user docs (`docker/README.md:131`).
+- Code scanning: `main`'s open alerts in `container-image/node` (99) and `container-image/dotnet` (1) come from the
+  old Docker Hub image scans. After the release the same categories are uploaded by `ci.yml`'s scan of the
+  Feature-built images (the nightly scan uploads `base` and `published`), so the first `main` CI run should close
+  the fixed ones. Close what stays open by hand.
+- Open PRs against `main` that the release supersedes:
+  - #151 (security core refresh) changes `docker/Dockerfile`, `docker/tools/package.json`,
+    `docker/tools/image-inventory.json` and `agent-src/container/compose.dind.yml`, which #143 deleted. Close it
+    when the release merges; until then the nightly scan on `main` keeps it open.
+  - #155 (#154, OpenCode `session_part`) carries the fix that is already on the integration branch (df0e7a9).
+    Merge it into `main` first and `main` into the integration branch, or close it as superseded.
 - Add a `paths:` filter to `.github/workflows/features.yml`, so it runs only when its inputs change (`features/**`,
   `docker/base/**`, `docker/build.mjs`, `docker/scan.mjs`, `docker/.trivyignore.yaml`, `docker/tools/**`,
   `agent-src/config/features.json`, the workflow). A filtered required check stays pending on PRs outside it.
-- The base image now reuses its published layers, so its `apt-get upgrade` layer refreshes only when the pinned
-  `FROM` digest changes or a build runs without cache. Give the base the variants' refresh path (nightly scan, core
-  refresh) before the old image goes.
+- The base already has a refresh path: the core refresh bumps `ARG CORE_REFRESH` in `docker/base/Dockerfile`, which
+  rebuilds its `apt-get upgrade` layer despite the registry cache, and the nightly scan scans the pinned base digest.
+  The gap is the pin: the core-refresh PR re-pins `publishedBase` (and `features.json.base`) to the base that is on
+  GHCR *before* its own merge publishes the refreshed one, so consumers get a refreshed base only with the next
+  refresh. Re-pin after the publish (a follow-up commit or a second job), or accept the lag.
 
 ## Deferred findings (non-blocking)
 
 The reviews of Plan 1 found these and judged none of them blocking. Fix them when you touch the code, or
 open an issue when one starts to matter. Verified against the code on 2026-12-09: disproved items were removed, and
-fixed ones are listed at the end.
+fixed ones are listed at the end. Re-checked on 2026-12-13 (after #157): none was fixed by PRs 2–4 except the
+`docker/build.mjs` duplication; line references and stale comparisons with the retired runtime (`docker/Dockerfile`,
+`docker/launch-agent.mjs`, deleted in ead7f21) are corrected.
 
 **Behaviour**
 - The serena Feature leaves a 144 MB `/root/.cache/uv` in every image. Its `filelock` copy is a hardlink of the accepted
@@ -167,10 +170,11 @@ fixed ones are listed at the end.
   `features/src/serena/install.sh` (bumps the version).
 - `docker/.trivyignore.yaml`: the azure-cli Python entries CVE-2026-69247, -69249, -118669, -97687, -97689 match
   nothing in the Feature-built images; they expire 2027-01-04, let them lapse.
-- PATH repeats `/opt/agent-tools/node_modules/.bin` about 7 times after the entrypoint chain (each Feature's
-  `containerEnv` prepends it); cosmetic.
-- adw-configure rewrites Codex's `config.toml` through smol-toml and loses its comments. The old launcher
-  behaves the same.
+- PATH repeats `/opt/agent-tools/node_modules/.bin` up to 8 times (azure-cli, claude-code, codex, context7,
+  node-stack, opencode, playwright and toolstack each prepend it in `containerEnv`); cosmetic. The login-shell
+  snippet `/etc/profile.d/adw-path.sh` only adds missing directories.
+- adw-configure rewrites Codex's `config.toml` through smol-toml and loses its comments
+  (`harness-config.mjs` `writeCodexConfig`).
 - toolstack `install.sh` (build time only): `install -d` re-modes an existing home directory (0700 → 0755). It also
   `rm -rf`s a pre-existing `~/.config/gh` (and similar) on a foreign base before linking it into the state volume.
   dotnet-stack does the same.
@@ -188,23 +192,23 @@ fixed ones are listed at the end.
   - OpenCode: only one of `opencode.json` / `opencode.jsonc` is read; with both present, a user's server in
     `.jsonc` gets a duplicate in `.json`.
 - plugins:
-  - `safe.directory --replace-all` wipes the user's other entries (parity with today).
+  - `safe.directory --replace-all` wipes the user's other entries (`configure.mjs:326-328`).
   - A reinstall after a Feature update re-enables a plugin the user disabled; OpenCode re-adds a removed plugin
     path on every start.
   - OpenCode logs a reinstall that changed nothing.
 - serena:
   - the Roslyn step runs `python3 -m zipfile` (fails loudly without python3; the venv's own Python would do).
   - The uv version check is a substring match.
-- `dotnet-install.sh` is not pinned by hash (as today).
+- `dotnet-install.sh` is not pinned by hash (`features/src/dotnet-stack/install.sh:52-55`).
 - The harness Features record a dist-tag version as the tag, not the resolved version.
-- toolstack `install.sh:43` guards a pins.env that toolstack does not have: dead code, delete it.
+- toolstack `install.sh:53` guards a pins.env that toolstack does not have: dead code, delete it.
 
 **Tests**
 - `devcontainer features test` builds its autogenerated test image from every `-f` id and runs every listed
   Feature's `test.sh`, scenarios and duplicate test; scenarios copy local Features whether listed or not. So the
   `features` column of the CI matrix (comment at `features.yml:28-30`) only multiplies work: toolstack's tests run
-  in 11 rows, the serena row also runs dotnet-stack's. One id per row would end the next two items too; checks that
-  need toolstack (`dotnet-stack/test.sh`'s state links) then move into a scenario.
+  in 11 rows, the serena row also runs dotnet-stack's, the dotnet-stack row playwright's. One id per row would end
+  the next two items too; checks that need toolstack (`dotnet-stack/test.sh`'s state links) then move into a scenario.
 - `toolstack/test.sh` asserts that adw-configure "writes nothing". It fails in an image that combines
   toolstack, a harness and an MCP marker Feature. No CI row combines them today.
 - Most CI rows include toolstack, so only the `_global/without-toolstack` scenario proves the PATH contract.
@@ -216,7 +220,9 @@ fixed ones are listed at the end.
 - `build-output.sh`: "packages restored" passes on an empty dir (the test app has no PackageReference).
 - Local test runs leave the named state/dind/dotnet volumes behind (the CLI removes containers without `-v`).
   Never clean up by an `adw-*` prefix: that hits real project volumes.
-- The scenarios hardcode `ai-dev-workflow-base:test` (21 places); `-i` reaches only the autogenerated test, so a
+- The scenarios hardcode `ai-dev-workflow-base:test` (19 places in the `scenarios.json` files, plus
+  `_global/dind-compose/compose.yml`, `toolstack/nested-mask-owner/Dockerfile` and the overridable default in
+  `_negative/lib.sh`); `-i` reaches only the autogenerated test, so a
   stale local `:test` gives mixed-image results.
 - `features/install-validation.test.mjs` runs `install.sh` on the host. If validation regressed and the run
   is root, it would install into `/opt`. Guard it with a stub npm on PATH.
@@ -233,7 +239,8 @@ fixed ones are listed at the end.
   - the Debian/Node guard blocks are duplicated;
   - `HOME_ENTRIES` vs the install.sh paths;
   - `isObject` is defined in `configure.mjs`, `harness-config.mjs` and `plugins.mjs`.
-- In `docker/build.mjs`, `pushBase`, `buildBase` and `baseArgs` repeat parts of the existing build/push code.
+- In `docker/build.mjs`, `buildBase` repeats `main`'s drift-check block and calls `findDrift` directly instead of
+  the injected `drifted` (the rest of the base/variant duplication went with 960a206).
 - `inventory.mjs`:
   - `syncFeaturesConfig` also syncs versions, which the name hides;
   - `featureHash` ignores mode bits: a commit that only changes `chmod +x` bumps no version, so it never ships.
@@ -258,11 +265,3 @@ fixed ones are listed at the end.
 - `inventory.mjs check` reports a `versions.json` entry without its Feature, and `sync` removes it.
 - CVE-2026-109461 is accepted for `azure-cli/package-lock.json` only; the `purls` scope had extended the image's own
   entry for the same CVE to 2027-03-01.
-
-## Task 6 findings (2026-12-11)
-
-- Login-shell PATH: reproduced with `docker run --user dev ai-dev-workflow:latest bash -lc 'command -v claude adw-configure'`
-  (Debian's `/etc/profile` resets PATH; only `/usr/local/bin/adw-configure` was found). Not checked under
-  `devcontainer exec` (whether `userEnvProbe` already restores PATH) or in a VS Code integrated terminal. The
-  `/etc/profile.d` snippets are harmless if it does. The dotnet-stack Feature scenario passed locally on 2026-12-12
-  (`node features/run-tests.mjs -f dotnet-stack -i ai-dev-workflow-base:latest`), including its login-shell check.
