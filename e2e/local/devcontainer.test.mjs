@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { devcontainerCli, launchEnv, workspaceMounts, overrideConfig, readDevcontainer, syncProjectCerts } from './devcontainer.mjs';
+import { devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, readDevcontainer, removeDevcontainer, syncProjectCerts, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 
 function project(t, config) {
@@ -106,4 +106,166 @@ test('workspaceMounts: the dev service volumes and the service names of one dock
   assert.deepEqual(calls[0].args, ['compose', '-f', '/p/.devcontainer/compose.yml', 'config', '--format', 'json']);
   assert.deepEqual(calls[0].opts.env, { E: '1' });
   assert.throws(() => workspaceMounts({ devcontainer: { ...composeDevcontainer, config: { ...composeDevcontainer.config, service: 'nope' } }, env: {}, exec }), /nope: no such service/);
+});
+
+// Records every call; `results(cmd, args)` returns a spawnSync-like result or null (success, empty output).
+function recorder(results = () => null) {
+  const calls = [];
+  const exec = (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); return results(cmd, args, opts) ?? { status: 0, stdout: '', stderr: '' }; };
+  return { calls, exec };
+}
+const UP_OK = '{"outcome":"success","containerId":"c1","remoteUser":"dev","remoteWorkspaceFolder":"/workspace"}';
+const tmpDir = (t) => { const d = mkdtempSync(path.join(tmpdir(), 'adw-up-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+
+test('devcontainerId is the CLI\'s ${devcontainerId} of the id label', () => {
+  // What @devcontainers/cli 0.92.0 named the volume `adwtest-${devcontainerId}` of `up --id-label adw.e2e.trial=adw-e2e-repo-t1`.
+  assert.equal(devcontainerId('adw.e2e.trial=adw-e2e-repo-t1'), '1skjgsqjffr36htkrescts1310j2gm36e3d0b62947hv6uulened');
+});
+
+test('upDevcontainer: image mode writes the override config and runs up on the checkout with the id label', (t) => {
+  const dir = path.join(tmpDir(t), 'containers', 'p1');
+  const r = recorder((cmd) => (cmd === 'npx' ? { status: 0, stdout: `log line\n${UP_OK}\n`, stderr: null } : null));
+  const out = upDevcontainer({ dir, checkout: '/runs/work', devcontainer: { config: { image: 'b', mounts: ['type=volume,target=/a'] }, dir: '/p/.devcontainer', composeMode: false },
+    tag: 'adw-e2e:abc', idLabel: 'adw.e2e.trial=p1', composeProject: 'p1', mounts: ['source=/o,target=/o,type=bind'], env: { E: '1' }, exec: r.exec });
+  assert.deepEqual(out, { containerId: 'c1', remoteUser: 'dev', remoteWorkspaceFolder: '/workspace' });
+  const file = path.join(dir, 'devcontainer.json');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { image: 'adw-e2e:abc', mounts: ['type=volume,target=/a', 'source=/o,target=/o,type=bind'] });
+  assert.ok(!existsSync(path.join(dir, 'compose.adw-e2e.yml')));
+  assert.equal(r.calls.length, 1);
+  const { cmd, args, opts } = r.calls[0];
+  const cli = devcontainerCli();
+  assert.equal(cmd, cli.command);
+  assert.deepEqual(args, [...cli.prefix, 'up', '--workspace-folder', '/runs/work', '--override-config', file, '--id-label', 'adw.e2e.trial=p1']);
+  assert.deepEqual(opts.env, { E: '1' });
+  // The CLI logs on stderr: it streams to the user; stdout carries the result.
+  assert.deepEqual(opts.stdio, ['ignore', 'pipe', 'inherit']);
+});
+
+test('upDevcontainer: compose mode names a per-container compose project', (t) => {
+  const base = tmpDir(t);
+  const r = recorder((cmd) => (cmd === 'npx' ? { status: 0, stdout: UP_OK } : null));
+  for (const p of ['adw-e2e-r-1', 'adw-e2e-r-1-judge-1']) {
+    upDevcontainer({ dir: path.join(base, p), checkout: `/runs/${p}`, devcontainer: composeDevcontainer, tag: 'adw-e2e:abc',
+      idLabel: `adw.e2e.trial=${p}`, composeProject: p, env: { E: '1' }, exec: r.exec });
+  }
+  const [agent, judge] = r.calls;
+  assert.deepEqual(agent.opts.env, { E: '1', COMPOSE_PROJECT_NAME: 'adw-e2e-r-1' });
+  assert.deepEqual(judge.opts.env, { E: '1', COMPOSE_PROJECT_NAME: 'adw-e2e-r-1-judge-1' });
+  for (const p of ['adw-e2e-r-1', 'adw-e2e-r-1-judge-1']) {
+    const composeFile = path.join(base, p, 'compose.adw-e2e.yml');
+    const config = JSON.parse(readFileSync(path.join(base, p, 'devcontainer.json'), 'utf8'));
+    assert.deepEqual(config.dockerComposeFile, ['/p/.devcontainer/compose.yml', composeFile]);
+    assert.match(readFileSync(composeFile, 'utf8'), new RegExp(`- /runs/${p}:/workspace`));
+  }
+});
+
+test('upDevcontainer: an outcome other than success throws its message', (t) => {
+  const dir = tmpDir(t);
+  const dc = { config: { image: 'b' }, dir: '/p/.devcontainer', composeMode: false };
+  const up = (result) => upDevcontainer({ dir, checkout: '/w', devcontainer: dc, tag: 't', idLabel: 'l=1', composeProject: 'p', env: {}, exec: () => result });
+  assert.throws(() => up({ status: 1, stdout: '{"outcome":"error","message":"Command failed: docker build","description":"An error occurred building the image."}\n' }),
+    /devcontainer up: Command failed: docker build/);
+  assert.throws(() => up({ status: 1, stdout: '', stderr: 'npx: not found' }), /devcontainer up failed \(exit 1\): npx: not found/);
+  assert.throws(() => up({ status: 1, stdout: '', stderr: null }), /devcontainer up failed \(exit 1\): see the output above/);
+  assert.throws(() => up({ status: null, error: new Error('spawn npx ENOENT') }), /spawn npx ENOENT/);
+});
+
+test('dockerExecArgs: names without values, settings with values', () => {
+  const args = dockerExecArgs({ containerId: 'c1', user: 'dev', workspace: '/workspace', envNames: ['CLAUDE_CODE_OAUTH_TOKEN', 'AZURE_X'] });
+  assert.deepEqual(args(['acpx', 'prompt', 'hi']), ['exec', '-u', 'dev', '-w', '/workspace', '-e', 'CLAUDE_CODE_OAUTH_TOKEN', '-e', 'AZURE_X', 'c1', 'acpx', 'prompt', 'hi']);
+  assert.deepEqual(args(['opencode', 'run'], { interactive: true, env: { ADW_OPENCODE_CONFIG: '{"a":1}' } }),
+    ['exec', '-i', '-u', 'dev', '-w', '/workspace', '-e', 'CLAUDE_CODE_OAUTH_TOKEN', '-e', 'AZURE_X', '-e', 'ADW_OPENCODE_CONFIG={"a":1}', 'c1', 'opencode', 'run']);
+  assert.deepEqual(dockerExecArgs({ containerId: 'c2', user: 'u', workspace: '/w' })(['true']), ['exec', '-u', 'u', '-w', '/w', 'c2', 'true']);
+});
+
+test('writeInContainer: the content goes by stdin into a 600 file of the user, never on argv', () => {
+  const r = recorder();
+  writeInContainer({ exec: r.exec, containerId: 'c1', user: 'dev', to: '/home/dev/.codex/auth.json', input: 'SECRET' });
+  assert.deepEqual(r.calls[0].args, ['exec', '-i', '-u', 'dev', 'c1', 'sh', '-c', 'umask 077 && mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', '/home/dev/.codex/auth.json']);
+  assert.equal(r.calls[0].opts.input, 'SECRET');
+  assert.ok(!r.calls[0].args.join(' ').includes('SECRET'));
+  assert.throws(() => writeInContainer({ exec: () => ({ status: 1, stderr: 'no space' }), containerId: 'c1', user: 'dev', to: '/x', input: 'y' }),
+    /docker exec failed \(exit 1\): no space/);
+});
+
+const inspected = (id, { volumes = [], image = 'adw-e2e:abc' } = {}) => JSON.stringify([{ Id: id, Config: { Image: image },
+  Mounts: [...volumes.map((Name) => ({ Type: 'volume', Name, Destination: `/v/${Name}` })), { Type: 'bind', Source: '/runs/work', Destination: '/workspace' }] }]);
+
+test('removeDevcontainer removes a container a failed up left behind, found by its id label', () => {
+  const idLabel = 'adw.e2e.trial=p1';
+  const id = devcontainerId(idLabel);
+  const r = recorder((cmd, args) => {
+    if (args[0] === 'ps') return { status: 0, stdout: 'c9\n' };
+    if (args[0] === 'inspect') return { status: 0, stdout: inspected('c9', { image: 'vsc-work-0a1b-uid',
+      // The legacy home volume of a migrated project is shared with the project's own container: it stays.
+      volumes: [`adw-state-${id}`, `adw-nm-${id}-root`, 'proj_agent-home', `adw-state-${devcontainerId('adw.e2e.trial=other')}`] }) };
+    return null;
+  });
+  const warnings = [];
+  removeDevcontainer({ composeProject: 'p1', idLabel, exec: r.exec, warn: (m) => warnings.push(m) });
+  assert.deepEqual(r.calls.map((c) => [c.cmd, ...c.args]), [
+    ['docker', 'ps', '-aq', '--no-trunc', '--filter', `label=${idLabel}`],
+    ['docker', 'inspect', 'c9'],
+    ['docker', 'rm', '-f', '-v', 'c9'],
+    ['docker', 'compose', '-p', 'p1', 'down', '-v'],
+    ['docker', 'volume', 'rm', `adw-state-${id}`],
+    ['docker', 'volume', 'rm', `adw-nm-${id}-root`],
+    ['docker', 'image', 'rm', 'vsc-work-0a1b-uid'],
+  ]);
+  assert.deepEqual(warnings, []);
+});
+
+test('removeDevcontainer: the given container and the labelled ones once each; the layer image stays', () => {
+  const r = recorder((cmd, args) => {
+    if (args[0] === 'ps') return { status: 0, stdout: 'c1\nc2\n' };
+    if (args[0] === 'inspect') return { status: 0, stdout: inspected(args[1]) };
+    return null;
+  });
+  removeDevcontainer({ containerId: 'c1', idLabel: 'l=1', exec: r.exec, warn: () => assert.fail('no warning') });
+  assert.deepEqual(r.calls.filter((c) => c.args[0] === 'rm').map((c) => c.args.at(-1)), ['c1', 'c2']);
+  assert.ok(!r.calls.some((c) => c.args[0] === 'compose'), 'no compose project given');
+  assert.ok(!r.calls.some((c) => c.args[0] === 'image'), 'only the CLI\'s uid image goes');
+});
+
+test('removeDevcontainer tolerates containers, volumes and images that are already gone', () => {
+  const idLabel = 'adw.e2e.trial=p1';
+  const id = devcontainerId(idLabel);
+  const gone = { status: 1, stdout: '', stderr: '' };
+  const r = recorder((cmd, args) => {
+    if (args[0] === 'ps') return { status: 0, stdout: 'c1\n' };
+    if (args[0] === 'inspect') return { status: 0, stdout: inspected('c1', { volumes: [`adw-state-${id}`], image: 'vsc-w-1-uid' }) };
+    if (args[0] === 'rm') return { ...gone, stderr: 'Error response from daemon: No such container: c1' };
+    if (args[0] === 'volume') return { ...gone, stderr: `Error response from daemon: get adw-state-${id}: no such volume` };
+    if (args[0] === 'image') return { ...gone, stderr: 'Error response from daemon: No such image: vsc-w-1-uid:latest' };
+    return null;
+  });
+  const warnings = [];
+  removeDevcontainer({ containerId: 'c1', composeProject: 'p1', idLabel, exec: r.exec, warn: (m) => warnings.push(m) });
+  assert.deepEqual(r.calls.map((c) => c.args[0]), ['ps', 'inspect', 'rm', 'compose', 'volume', 'image']);
+  assert.deepEqual(warnings, []);
+
+  // Nothing left at all: an inspect of a gone container finds no volumes, and nothing throws.
+  const empty = recorder((cmd, args) => (args[0] === 'inspect' ? { status: 1, stdout: '[]', stderr: 'error: no such object: c1' } : null));
+  removeDevcontainer({ containerId: 'c1', composeProject: 'p1', idLabel, exec: empty.exec, warn: (m) => warnings.push(m) });
+  assert.deepEqual(empty.calls.map((c) => c.args[0]), ['ps', 'inspect', 'rm', 'compose']);
+  assert.deepEqual(warnings, []);
+});
+
+test('removeDevcontainer warns on other failures and still runs every step', () => {
+  const idLabel = 'adw.e2e.trial=p1';
+  const id = devcontainerId(idLabel);
+  const r = recorder((cmd, args) => {
+    if (args[0] === 'ps') return { status: 1, stdout: '', stderr: 'Cannot connect to the Docker daemon' };
+    if (args[0] === 'inspect') return { status: 0, stdout: inspected('c1', { volumes: [`adw-state-${id}`], image: 'vsc-w-1-uid' }) };
+    if (args[0] === 'rm') throw new Error('spawn docker EAGAIN');
+    if (args[0] === 'volume') return { status: 1, stderr: 'volume is in use' };
+    return null;
+  });
+  const warnings = [];
+  removeDevcontainer({ containerId: 'c1', composeProject: 'p1', idLabel, exec: r.exec, warn: (m) => warnings.push(m) });
+  assert.deepEqual(r.calls.map((c) => c.args[0]), ['ps', 'inspect', 'rm', 'compose', 'volume', 'image']);
+  assert.equal(warnings.length, 3);
+  assert.match(warnings[0], /^! docker ps failed: Cannot connect to the Docker daemon/);
+  assert.match(warnings[1], /^! docker rm failed: spawn docker EAGAIN/);
+  assert.match(warnings[2], /^! docker volume failed: volume is in use/);
 });

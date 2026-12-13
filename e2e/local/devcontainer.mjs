@@ -1,6 +1,8 @@
 // The project's Dev Container as `adw e2e` uses it: the pinned CLI, the config, the certificate step of the launcher,
-// the per-trial config override and the workspace mount points. Node builtins plus agent-src modules only.
-import { readFileSync, statSync } from 'node:fs';
+// the per-trial config override, the workspace mount points and the lifecycle of a trial's dev container (up, exec,
+// remove). Node builtins plus agent-src modules only.
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
@@ -107,4 +109,93 @@ export function workspaceMounts({ devcontainer, env, exec, isFile = isHostFile }
     return [{ path: rel, file: v.type === 'bind' && isFile(source) }];
   });
   return { mountPoints: points, services };
+}
+
+// The CLI's `${devcontainerId}` for `--id-label <name=value>` (CLI 0.92.0): sha256 of the label object's JSON, base 32,
+// 52 digits. The Features name their volumes with it (adw-state-…, adw-nm-…-…, adw-dind-…).
+export function devcontainerId(idLabel) {
+  const i = idLabel.indexOf('=');
+  const labels = { [idLabel.slice(0, i)]: idLabel.slice(i + 1) };
+  const hash = createHash('sha256').update(Buffer.from(JSON.stringify(labels, Object.keys(labels).sort()), 'utf8')).digest('hex');
+  return BigInt(`0x${hash}`).toString(32).padStart(52, '0');
+}
+
+/**
+ * Starts the dev container of one trial (or judge) on `checkout`: the override config (and in compose mode the compose
+ * file) goes into `dir`, one directory per container. `devcontainer` is ensureE2eImage's (compose mode: with services).
+ * `env` is launchEnv; login names never go into the config: the CLI would resolve them into argv or a compose file.
+ * The CLI logs on stderr, which streams to the user; its result is the last JSON line of stdout.
+ */
+export function upDevcontainer({ dir, checkout, devcontainer, tag, idLabel, composeProject, mounts = [], env, exec }) {
+  mkdirSync(dir, { recursive: true });
+  const configFile = path.join(dir, 'devcontainer.json');
+  const composeFile = path.join(dir, 'compose.adw-e2e.yml');
+  const { config, compose } = overrideConfig(devcontainer, { tag, checkout, mounts, composeFile });
+  writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
+  if (compose) writeFileSync(composeFile, compose);
+  const cli = devcontainerCli();
+  const r = exec(cli.command, [...cli.prefix, 'up', '--workspace-folder', checkout, '--override-config', configFile, '--id-label', idLabel],
+    { env: devcontainer.composeMode ? { ...env, COMPOSE_PROJECT_NAME: composeProject } : env, stdio: ['ignore', 'pipe', 'inherit'] });
+  if (r.error) throw r.error;
+  const last = String(r.stdout ?? '').trim().split('\n').reverse().find((l) => l.trim().startsWith('{'));
+  let result = null;
+  try { result = last ? JSON.parse(last) : null; } catch { /* not the result line */ }
+  if (!result) {
+    const detail = String(r.stderr ?? '').trim().slice(-500) || 'see the output above';
+    throw new Error(`devcontainer up failed (exit ${r.status}): ${detail}`);
+  }
+  if (result.outcome !== 'success') throw new Error(`devcontainer up: ${result.message ?? result.outcome}`);
+  return { containerId: result.containerId, remoteUser: result.remoteUser, remoteWorkspaceFolder: result.remoteWorkspaceFolder };
+}
+
+const gone = (r) => /no such/i.test(String(r.stderr ?? ''));
+
+/**
+ * Removes a trial's dev container and everything `up` created for it, best effort (failures warn, "No such …" is
+ * fine): `containerId` and every container of `idLabel` (one a failed or interrupted `up` left behind), their named
+ * volumes of this devcontainerId (a project volume shared by name stays), the compose project `composeProject` (a no-op
+ * for an image-mode container) and the CLI's `vsc-…-uid` image.
+ */
+export function removeDevcontainer({ containerId, composeProject, idLabel, exec, warn = (m) => console.warn(m) }) {
+  const step = (args) => {
+    let r;
+    try { r = exec('docker', args); } catch (e) { r = { error: e }; }
+    if (r.error) warn(`! docker ${args[0]} failed: ${r.error.message}`);
+    else if (r.status !== 0 && !gone(r)) warn(`! docker ${args[0]} failed: ${String(r.stderr ?? '').trim().slice(-500) || `exit ${r.status}`}`);
+    return r;
+  };
+  const ids = new Set(containerId ? [containerId] : []);
+  if (idLabel) {
+    const r = step(['ps', '-aq', '--no-trunc', '--filter', `label=${idLabel}`]);
+    if (r.status === 0) for (const id of String(r.stdout ?? '').split('\n').map((s) => s.trim()).filter(Boolean)) ids.add(id);
+  }
+  const id = idLabel ? devcontainerId(idLabel) : null;
+  const volumes = new Set(); const images = new Set();
+  for (const c of ids) {
+    const r = step(['inspect', c]);
+    let info = [];
+    try { info = r.status === 0 ? JSON.parse(String(r.stdout ?? '') || '[]') : []; } catch { /* nothing to collect */ }
+    for (const i of info) {
+      for (const m of i.Mounts ?? []) if (m.Type === 'volume' && id && m.Name?.includes(id)) volumes.add(m.Name);
+      if (/^vsc-.+-uid(:latest)?$/.test(i.Config?.Image ?? '')) images.add(i.Config.Image);
+    }
+  }
+  for (const c of ids) step(['rm', '-f', '-v', c]);
+  // Compose finds the project by its label: no files needed.
+  if (composeProject) step(['compose', '-p', composeProject, 'down', '-v']);
+  for (const v of volumes) step(['volume', 'rm', v]);
+  for (const image of images) step(['image', 'rm', image]);
+}
+
+// The argv of a docker exec into a dev container. Logins and e2e.env go in by name (docker copies the values from its
+// own env, which the caller sets to launchEnv); `env` holds only non-secret settings.
+export const dockerExecArgs = ({ containerId, user, workspace, envNames = [] }) => (argv, { interactive = false, env = {} } = {}) =>
+  ['exec', ...(interactive ? ['-i'] : []), '-u', user, '-w', workspace, ...envNames.flatMap((n) => ['-e', n]),
+    ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), containerId, ...argv];
+
+// Content by stdin (never argv) into a file in the container, owned by `user`, mode 600.
+export function writeInContainer({ exec, containerId, user, to, input }) {
+  const r = exec('docker', ['exec', '-i', '-u', user, containerId, 'sh', '-c', 'umask 077 && mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', to], { input });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`docker exec failed (exit ${r.status}): ${String(r.stderr ?? '').trim().slice(-500)}`);
 }
