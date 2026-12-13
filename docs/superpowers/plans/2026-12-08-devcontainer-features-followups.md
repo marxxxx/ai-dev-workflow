@@ -11,7 +11,7 @@ every remaining item has an issue.
 | 1 | `feat/143-1-features` | merged (#149) into `feat/143-devcontainer-features`; the first GHCR publish succeeded on 2026-12-10. |
 | 2 | `feat/143-2-internal` | merged (#152) into `feat/143-devcontainer-features` on 2026-12-11 (`2026-12-08-devcontainer-features-2-internal-switch.md`) |
 | 3 | `feat/143-3-generator` | merged (#156) into `feat/143-devcontainer-features` on 2026-12-12 (`2026-12-08-devcontainer-features-3-generator.md`) |
-| 4 | `feat/143-4-adw-e2e` | implemented on the branch, PR not opened yet (`2026-12-08-devcontainer-features-4-adw-e2e.md`) |
+| 4 | `feat/143-4-adw-e2e` | PR opened against `feat/143-devcontainer-features` on 2026-12-13 (`2026-12-08-devcontainer-features-4-adw-e2e.md`) |
 
 The integration branch `feat/143-devcontainer-features` is pushed, with the Step 0 CI commit.
 
@@ -43,8 +43,8 @@ The integration branch `feat/143-devcontainer-features` is pushed, with the Step
     `adw-e2e-entrypoint.sh` directly.
 - [x] Start Plan 3 on its own branch from the integration branch after #152 (PR 3 needs PR 2's `publishedBase` pin
   and `devcontainer-fixture`/`devcontainer-smoke`): `feat/143-3-generator`, 2026-12-11.
-- [ ] PR 4: before it leaves draft, run one full `adw e2e` trial by hand in image mode and in compose mode (one sidecar)
-  on a migrated fixture copy (Plan 4 Task 5 Step 2) and record both run dirs in the PR description.
+- [x] PR 4: full `adw e2e` trials ran on 2026-12-13 in image mode (an `init` fixture) and in compose mode (a
+  migrated-shape fixture with a sidecar and a legacy home volume); results are in the PR description.
 
 ## Decisions taken during Plan 1
 
@@ -98,6 +98,26 @@ matters when a nested home entry is added). Delete each item below once its task
   would bring back the root-owned parent bug: create every ancestor in the loop.
 - The proxy-env scenario covers a CONNECT-only proxy. A TLS-inspecting proxy with a company CA (both real consumers)
   is untested; Plan 3 brings the certificates Dockerfile, so the test belongs there.
+
+## From PR 4 (adw e2e)
+
+- Compose mode runs `adw-configure` twice at once: the toolstack entrypoint at container start and the
+  `postStartCommand`. The second run warns "MCP server … exists and is not managed by adw" because the first has not
+  written `managed.json` yet; the end state is right. Likely the same for `./adw.sh` in compose mode. Serialize the
+  two (a lock in the state dir) or skip the entrypoint's run when a `postStartCommand` follows.
+- The fake `tea` of the e2e layer accepts any flag. An agent that guessed `tea pulls create --draft` (the gitea
+  include says tea has no draft flag and uses a `WIP:` title) got a PR recorded as not draft; a real `tea` without
+  the flag would have failed and let it correct itself. Reject unknown `pulls create` flags with tea's error.
+- `devcontainer build` in compose mode (the project image of `adw e2e`) leaves a
+  `docker-compose.devcontainer.build-*.yml` in `/tmp/devcontainercli-<user>/` (build args only, no secrets); pass a
+  private `--user-data-folder` there too if it accumulates.
+- The image-mode `docker run` of a trial container carries the project's resolved `containerEnv` values
+  (e.g. `CONTEXT7_API_KEY`) in its argv, exactly like `./adw.sh`; a series-level decision.
+- Deferred minors of the PR 4 reviews (non-blocking, see the PR description): attached `-p3000:3000` in `runArgs`;
+  unquoted checkout path in the per-container compose file; `${containerWorkspaceFolder}` mount targets; HOME assumes
+  remote user `dev`; a timed-out verifier keeps running until its container goes; the own-tests container lives
+  until the trial ends; `projectExec` runs `up` once per copied login; `ticket-import` wraps an interrupt as a failed
+  import; `cleanupSetup`'s unused `d`; renamed fixed-name volumes start empty in trials.
 
 ## Release PR
 
