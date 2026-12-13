@@ -28,7 +28,9 @@ function claudeCommand({ model, tools, playwright, addDirs }) {
 // checkout. Codex's read-only sandbox (bwrap) needs user namespaces that a container rarely has, so every shell command of a
 // sandboxed reader would fail. `none` keeps the sandbox: it needs no shell.
 function codexCommand({ model, tools, playwright }) {
-  const browser = playwright ? ['-c', `mcp_servers.playwright.command="${PLAYWRIGHT[0]}"`, '-c', `mcp_servers.playwright.args=${JSON.stringify(PLAYWRIGHT.slice(1))}`] : [];
+  // `approve` pre-approves this server's tools: codex exec cannot ask, and cancels every unapproved MCP tool call.
+  const browser = playwright ? ['-c', `mcp_servers.playwright.command="${PLAYWRIGHT[0]}"`, '-c', `mcp_servers.playwright.args=${JSON.stringify(PLAYWRIGHT.slice(1))}`,
+    '-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'] : [];
   return { argv: ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt', ...(model ? ['-m', model] : []),
     '-s', tools === 'none' ? 'read-only' : 'danger-full-access', ...browser, '-'], env: {} };
 }

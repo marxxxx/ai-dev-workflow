@@ -12,6 +12,7 @@ const COMMON = ['claude', '-p', '--model', 'm', '--output-format', 'stream-json'
 const PW_JSON = '{"mcpServers":{"playwright":{"command":"playwright-mcp","args":["--headless","--browser","chromium","--isolated"]}}}';
 const CODEX = ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt'];
 const CODEX_PW = ['-c', 'mcp_servers.playwright.command="playwright-mcp"', '-c', 'mcp_servers.playwright.args=["--headless","--browser","chromium","--isolated"]'];
+const CODEX_PW_APPROVE = ['-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'];
 // A login mounted by adw e2e goes in through `opencode auth import` first (OpenCode 2 reads no auth.json into a new database).
 const OC_LAUNCH = 'c=/home/dev/.adw-e2e/opencode-credentials.json; { [ ! -f "$c" ] || (cd /tmp && opencode auth import --standalone "$c" >/dev/null); } && '
   + 'f="${TMPDIR:-/tmp}/adw-opencode.json"; printf \'%s\' "$ADW_OPENCODE_CONFIG" > "$f" && OPENCODE_CONFIG="$f" exec opencode "$@"';
@@ -41,7 +42,7 @@ test('codex one-shot argv per profile: the prompt is stdin', () => {
   assert.deepEqual(cmd('none'), { argv: [...CODEX, '-m', 'm', '-s', 'read-only', '-'], env: {} });
   // bwrap (codex's read-only sandbox) needs user namespaces a container rarely has: the read-only mounts are the boundary.
   assert.deepEqual(cmd('read').argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', '-']);
-  assert.deepEqual(cmd('verify', { playwright: true }).argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', ...CODEX_PW, '-']);
+  assert.deepEqual(cmd('verify', { playwright: true }).argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', ...CODEX_PW, ...CODEX_PW_APPROVE, '-']);
   assert.deepEqual(oneShotCommand({ harness: 'codex', tools: 'verify' }).argv, [...CODEX, '-s', 'danger-full-access', '-']);
 });
 
