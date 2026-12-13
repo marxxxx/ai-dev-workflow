@@ -67,8 +67,8 @@ function teaDraft(args) {
   return flag !== undefined && flag !== '--draft=false';
 }
 
-// { draft, title, base, head } of a pull request creation, `{ error }` for one the real CLI would reject, or null for
-// any other command.
+// { draft, title, base, head } of a pull request creation, `{ error }` for one the real CLI would reject, `{ help }` for
+// its usage (no pull request), or null for any other command.
 export function parsePrCreate(tool, args) {
   if (tool === 'gh' && args[0] === 'pr' && args[1] === 'create') {
     return { draft: args.includes('--draft') || args.includes('-d'), title: option(args, ['--title', '-t']),
@@ -77,6 +77,7 @@ export function parsePrCreate(tool, args) {
   if (tool === 'tea' && ['pulls', 'pull', 'pr'].includes(args[0]) && ['create', 'c'].includes(args[1])) {
     const error = teaUsageError(args.slice(2));
     if (error) return { error: `Incorrect Usage: ${error}\n\n${TEA_PR_USAGE}\nError: ${error}\n` };
+    if (args.includes('--help') || args.includes('-h')) return { help: TEA_PR_USAGE };
     const title = option(args, ['--title', '-t']);
     // Gitea treats a WIP title prefix as a draft.
     return { draft: teaDraft(args) || WIP.test(title ?? ''), title: title?.replace(WIP, '') ?? null, base: option(args, ['--base', '-b']),
@@ -96,6 +97,7 @@ export function fakeCli(tool, args, { prs = [], branch = null } = {}) {
   if (['--version', 'version'].includes(args[0])) return ok(`${tool} version 0.0.0 (adw e2e fake)\n`);
   const pr = parsePrCreate(tool, args);
   if (pr?.error) return { status: 1, stdout: '', stderr: pr.error };
+  if (pr?.help) return ok(pr.help);
   if (pr) {
     const record = { tool, branch: pr.head ?? branch, ...pr, args };
     const out = tool === 'az' ? `${JSON.stringify({ pullRequestId: 1, isDraft: pr.draft, title: pr.title, status: 'active', url: FAKE_PR_URL })}\n` : `${FAKE_PR_URL}\n`;

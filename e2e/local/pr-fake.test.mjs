@@ -44,6 +44,15 @@ test('tea pulls create: --draft counts as draft like tea 0.16.0; an unknown or v
   }
 });
 
+test('tea pulls create --help prints the usage on stdout, exits 0 and records nothing, like tea 0.16.0', () => {
+  for (const flag of ['--help', '-h']) {
+    const r = fakeCli('tea', ['pulls', 'create', '--title', '7: X', flag], { prs: [], branch: '7_x' });
+    assert.equal(r.status, 0);
+    assert.equal(r.record, undefined);
+    assert.match(r.stdout, /tea pulls create - Create a pull-request[\s\S]*--draft/);
+  }
+});
+
 test('fakeCli: a pr create is recorded and answered with the fake link; view and list find it; auth and logins pass', () => {
   const created = fakeCli('gh', ['pr', 'create', '--draft', '--title', '7: X'], { prs: [], branch: '7_x' });
   assert.equal(created.status, 0);
