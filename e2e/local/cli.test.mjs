@@ -865,6 +865,19 @@ test('agent and judge containers get different compose projects and id labels', 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('Ctrl-C during the up of the agent\'s dev container stops the run: exit 130, no run.json, the container goes', async () => {
+  const root = project();
+  try {
+    const s = stubs(root);
+    const exec = s.deps.exec;
+    s.deps.exec = (cmd, args, o) => (cmd === 'npx' && args.includes('up') ? (s.exec.push({ argv: [cmd, ...args] }), { status: 130, stdout: '', stderr: '' }) : exec(cmd, args, o));
+    s.deps.startSession = (a) => { s.seen.session = a; return startSession(a); };
+    assert.equal(await runE2e(opts(root), s.deps), 130);
+    assert.equal(existsSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/run.json')), false);
+    assert.ok(downs(s.exec).includes(composeProject(root, '7-2026-10-19T1000Z-1')));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('runE2e resolves the root from git toplevel', async () => {
   const root = project(); const sub = path.join(root, 'sub'); mkdirSync(sub);
   const { deps, calls, exec, out } = stubs(root, { cwd: sub });
