@@ -181,11 +181,11 @@ export async function runE2e(opts, deps = {}) {
   // First-run setup (init interview, container files, …) before the config is read; its env values join the run's env.
   // Ctrl-C at a question (an interrupted rejection) or a signal during a docker call leaves nothing behind: exit 130.
   const state = newSetupState();
-  const offSetup = d.onSignal(() => { cleanupSetup({ root, d, state }); d.exit(130); });
+  const offSetup = d.onSignal(() => { cleanupSetup({ root, state }); d.exit(130); });
   let setup;
   try { setup = await d.runSetup({ root, opts, d, prompter: d.makePrompter(opts, d), state }); } catch (err) {
     if (!isInterrupt(err)) throw err;
-    cleanupSetup({ root, d, state });
+    cleanupSetup({ root, state });
     d.error(`✗ ${err.message}: setup stopped`);
     return 130;
   } finally { offSetup(); }
