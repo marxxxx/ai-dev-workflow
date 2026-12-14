@@ -66,6 +66,7 @@ chmod -R a+rX /opt/dotnet-tools
 # of state-dirs.
 # An existing home keeps its mode; config the base image ships there moves into the state tree.
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
+touch "$ADW/state-dirs"
 [[ -d "$REMOTE_HOME" ]] || install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME"
 for rel in .aspnet .pki; do
   install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
@@ -76,7 +77,6 @@ for rel in .aspnet .pki; do
   rm -rf "${REMOTE_HOME:?}/$rel"
   ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
   chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
-  touch "$ADW/state-dirs"
   grep -qxF "home/$rel" "$ADW/state-dirs" || echo "home/$rel" >> "$ADW/state-dirs"
 done
 
@@ -86,5 +86,5 @@ install -m 0755 "$FEATURE_DIR/trust-dev-cert.sh" "$ADW/startup.d/10-trust-dev-ce
 # A fresh volume takes owner and content from this directory; the toolstack entrypoint repairs a foreign owner.
 CACHE=/var/cache/adw/dotnet
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$CACHE" "$CACHE/artifacts" "$CACHE/nuget" "$CACHE/nuget/packages"
-install -d -m 0755 "$ADW"
-echo "$CACHE" >> "$ADW/owned-mounts"
+touch "$ADW/owned-mounts"
+grep -qxF "$CACHE" "$ADW/owned-mounts" || echo "$CACHE" >> "$ADW/owned-mounts"
