@@ -10,7 +10,7 @@ import {
   HARNESSES, versionOf, resolveUpdates, renderPinsEnv, FEATURE_IDS, FEATURE_NPM, FEATURE_PINS, selectChanges, syncDerivedFiles,
   EXIT_REFRESH_DUE, pinGroup, npmAuditAdvisories, nodeSecurityAdvisories, coreRefreshStatus, outdatedReport,
   parseUpdateArgs, parseAuditOutput, runOutdated, runUpdate,
-  featureHash, bumpPatch, syncFeatureVersions, featureVersionDrift, renderFeaturesConfig, readVersions, syncFeaturesConfig,
+  featureHash, bumpPatch, syncFeatureVersions, featureVersionDrift, renderFeaturesConfig, readVersions, syncFeatureVersionsAndConfig,
 } from '../tools/inventory.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
@@ -199,7 +199,7 @@ test('sync rewrites the Feature pins and the base FROM from the inventory', t =>
   assert.match(pins('dotnet-stack'), /^DOTNET_SDK_VERSION=10\.0\.999$/m);
   assert.match(pins('dotnet-stack'), /^DOTNET_EF_VERSION=10\.0\.99$/m);
   assert.match(pins('docker-in-docker'), /^DOCKER_CLI_VERSION=5:99\.0\.0-1~debian\.12~bookworm$/m);
-  syncFeaturesConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
+  syncFeatureVersionsAndConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
   assert.deepEqual(findDrift(root), []);
 });
 
@@ -635,7 +635,7 @@ test('sync creates the Feature files of a Feature that has none yet', t => {
   rmSync(path.join(root, '../features/src/tea'), { recursive: true });
   syncDerivedFiles(root, { regenerateLockfile: false });
   assert.match(readFileSync(path.join(root, '../features/src/tea/pins.env'), 'utf8'), /^TEA_VERSION=/m);
-  syncFeaturesConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
+  syncFeatureVersionsAndConfig(root); // the Feature versions follow their changed pins.env, as `inventory.mjs sync` does
   assert.deepEqual(findDrift(root), []);
 });
 
@@ -798,11 +798,11 @@ test('no Feature is named base', () => {
   assert.ok(!FEATURE_IDS.includes('base'));
 });
 
-test('findDrift reports a stale features.json and syncFeaturesConfig repairs it', t => {
+test('findDrift reports a stale features.json and syncFeatureVersionsAndConfig repairs it', t => {
   const root = fixture(t);
   assert.deepEqual(findDrift(root), []);
   writeFileSync(path.join(root, featuresConfig), '{}\n');
   assert.match(findDrift(root).join('\n'), /features\.json/);
-  assert.deepEqual(syncFeaturesConfig(root), [featuresConfig]);
+  assert.deepEqual(syncFeatureVersionsAndConfig(root), [featuresConfig]);
   assert.deepEqual(findDrift(root), []);
 });
