@@ -127,9 +127,8 @@ tests one at a time per Docker host; they share containers and state volumes.
 
 ### Publishing
 
-`.github/workflows/features.yml` tests every pull request. On a push to `main` (for now also the
-integration branch `feat/143-devcontainer-features`) it scans the base image and `features/src`, then
-publishes the base image (only when it changed: it builds with the published base as cache) and every
+`.github/workflows/features.yml` tests every pull request. On a push to `main` it scans the base image and
+`features/src`, then publishes the base image (only when it changed: it builds with the published base as cache) and every
 Feature version that is not on GHCR yet. It then attests each pinned
 Feature version and the base image that has no attestation yet, so a failed attest job is made up on the
 next push.
