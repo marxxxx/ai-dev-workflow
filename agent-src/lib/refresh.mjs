@@ -2,8 +2,9 @@
 // (.adw/project.json `container.updates`, the default) it looks up the newest adw Feature versions within
 // their major (`devcontainer outdated`), the digest of the base image's `latest` tag and, for each harness
 // Feature present, the newest release within the harness major the adw release pins that is at least
-// `container.harnessMinAgeDays` old (`npm view`). Then it edits .devcontainer/devcontainer.json textually,
-// once, after all lookups: a failed lookup names itself and leaves its pin. Nothing ever moves backwards,
+// `container.harnessMinAgeDays` old (`npm view`). Then it edits .devcontainer/devcontainer.json textually
+// (the base digest also in every other pin file, e.g. a migrated compose.yml), each file once, after all
+// lookups: a failed lookup names itself and leaves its pin. Nothing ever moves backwards,
 // a new major is only reported. In `pinned` mode it looks nothing up.
 
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ import { DEVCONTAINER_FILE, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
 import { HARNESS_FEATURE, loadFeaturesConfig } from './container.mjs';
 import { parseJsonc } from './jsonc.mjs';
-import { compareVersions, findFeatureOption, setFeatureOption } from './pins.mjs';
+import { compareVersions, findFeatureOption, pinFiles, setFeatureOption } from './pins.mjs';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -105,7 +106,7 @@ function lookupJson(run, cmd, args) {
 const shortDigest = (digest) => `${digest.slice(0, 'sha256:'.length + 12)}…`;
 
 /**
- * Resolve the newest allowed state and write it into devcontainer.json once (`dryRun` only reports).
+ * Resolve the newest allowed state and write each changed pin file once (`dryRun` only reports).
  * Returns display-ready lines: `changes` (pins moved), `problems` (failed lookups), `majors` (new majors).
  * Throws when .adw/project.json has an invalid `container` value or devcontainer.json is missing or unreadable.
  */
@@ -159,36 +160,50 @@ export function refresh(projectRoot, { dryRun = false, run = defaultRun, now = D
     }
   }
 
-  // Every lookup is done: apply them to the text, then write once.
-  let text = before;
+  // Every lookup is done: apply them to the texts, then write each changed file once.
+  const dc = { before, text: before };
   for (const { id, from, to } of featureChanges) {
     const ref = new RegExp(`${reg}/${escapeRe(id)}:${escapeRe(from)}(?![\\w.-])`, 'g');
-    if (!ref.test(text)) continue;
-    text = text.replace(ref, `${features.registry}/${id}:${to}`);
+    if (!ref.test(dc.text)) continue;
+    dc.text = dc.text.replace(ref, `${features.registry}/${id}:${to}`);
     result.changes.push(`${id} ${from} → ${to}`);
   }
+  // The base pin may live outside devcontainer.json (a migrated compose service, a Dockerfile): every pin file moves.
+  const files = new Map([[DEVCONTAINER_FILE, dc]]);
   if (digest) {
-    const old = new Set(text.match(new RegExp(`${reg}/base@sha256:[0-9a-f]{64}`, 'g')) ?? []);
-    for (const ref of old) {
-      const from = ref.slice(ref.indexOf('@') + 1);
-      if (from === digest) continue;
-      text = text.replaceAll(ref, `${repo}@${digest}`);
-      result.changes.push(`base ${shortDigest(from)} → ${shortDigest(digest)}`);
+    const moved = new Set();
+    for (const rel of pinFiles(projectRoot).files) {
+      const abs = path.join(projectRoot, rel);
+      if (!files.has(rel)) {
+        if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
+        const content = fs.readFileSync(abs, 'utf8');
+        files.set(rel, { before: content, text: content });
+      }
+      const entry = files.get(rel);
+      for (const ref of new Set(entry.text.match(new RegExp(`${reg}/base@sha256:[0-9a-f]{64}`, 'g')) ?? [])) {
+        const from = ref.slice(ref.indexOf('@') + 1);
+        if (from === digest) continue;
+        entry.text = entry.text.replaceAll(ref, `${repo}@${digest}`);
+        moved.add(from);
+      }
     }
+    for (const from of moved) result.changes.push(`base ${shortDigest(from)} → ${shortDigest(digest)}`);
   }
   for (const { id, release, version } of harnessPicks) {
-    for (const key of harnessKeys(text, id)) {
-      const explicit = findFeatureOption(text, key, 'version');
+    for (const key of harnessKeys(dc.text, id)) {
+      const explicit = findFeatureOption(dc.text, key, 'version');
       const current = explicit === null || explicit === 'pinned' ? release : explicit;
       if (!SEMVER.test(current) || compareVersions(version, current) <= 0) continue;
       try {
-        text = setFeatureOption(text, key, 'version', version);
+        dc.text = setFeatureOption(dc.text, key, 'version', version);
         result.changes.push(`${id} version ${current} → ${version}`);
       } catch (err) {
         result.problems.push(`${id}: ${err.message}`);
       }
     }
   }
-  if (!dryRun && text !== before) fs.writeFileSync(file, text);
+  if (!dryRun) {
+    for (const [rel, { before: old, text }] of files) if (text !== old) fs.writeFileSync(path.join(projectRoot, rel), text);
+  }
   return result;
 }

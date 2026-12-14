@@ -176,6 +176,22 @@ test('refresh --dry-run writes nothing', () => {
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
+test('refresh moves the base digest in every pin file and reports it once', () => {
+  const dc = '{\n  "dockerComposeFile": "compose.yml",\n  "service": "dev",\n  "features": {},\n}\n';
+  const compose = `services:\n  dev:\n    image: ${R}/base@sha256:${A}\n  other:\n    build:\n      args:\n        BASE_IMAGE: ${R}/base@sha256:${A}\n`;
+  const { root, file } = project(dc);
+  const composeFile = path.join(root, '.devcontainer', 'compose.yml');
+  fs.writeFileSync(composeFile, compose);
+  const base = [`base sha256:${A.slice(0, 12)}… → sha256:${B.slice(0, 12)}…`];
+  const dry = refresh(root, opts(fakeRun().run, { dryRun: true }));
+  assert.deepEqual(dry.changes, base);
+  assert.equal(fs.readFileSync(composeFile, 'utf8'), compose);
+  const result = refresh(root, opts(fakeRun().run));
+  assert.deepEqual(result.changes, base);
+  assert.equal(fs.readFileSync(composeFile, 'utf8'), compose.replaceAll(A, B));
+  assert.equal(fs.readFileSync(file, 'utf8'), dc);
+});
+
 test('refresh fails when devcontainer.json is missing or unreadable', () => {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-refresh-'));
   assert.throws(() => refresh(empty, opts(fakeRun().run)), /\.devcontainer\/devcontainer\.json not found/);
