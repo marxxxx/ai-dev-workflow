@@ -64,9 +64,15 @@ chmod -R a+rX /opt/dotnet-tools
 # The development certificate and its trust live in the state volume (the fixed SSL_CERT_DIR names it). A state
 # volume that exists from before this Feature lacks the directories: the toolstack entrypoint creates every entry
 # of state-dirs.
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home" "$REMOTE_HOME"
+# An existing home keeps its mode; config the base image ships there moves into the state tree.
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
+[[ -d "$REMOTE_HOME" ]] || install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME"
 for rel in .aspnet .pki; do
   install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
+  if [[ -d "$REMOTE_HOME/$rel" && ! -L "$REMOTE_HOME/$rel" ]]; then
+    cp -a "$REMOTE_HOME/$rel/." "$STATE/home/$rel/"
+    chown -R "$REMOTE_USER:$REMOTE_GROUP" "$STATE/home/$rel"
+  fi
   rm -rf "${REMOTE_HOME:?}/$rel"
   ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
   chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"

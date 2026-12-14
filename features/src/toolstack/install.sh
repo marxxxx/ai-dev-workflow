@@ -64,7 +64,12 @@ chmod -R a+rX "$TOOLS" "$ADW"
 
 # State volume layout, owned by the remote user, reached through links from the home directory. Docker copies it
 # into an empty volume only; state-dirs lets the entrypoint create what an existing volume lacks.
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home" "$REMOTE_HOME"
+install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
+# A directory owned by the remote user; one that exists (the base image's home among them) keeps its mode.
+owned_dir() {
+  if [[ -d "$1" ]]; then chown "$REMOTE_USER:$REMOTE_GROUP" "$1"
+  else install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$1"; fi
+}
 # Creates the directory $2 below $1 and every one between them, one by one, owned by the remote user: `install -d`
 # would leave the intermediate ones to root.
 owned_dirs() {
@@ -73,18 +78,27 @@ owned_dirs() {
   IFS=/ read -ra parts <<< "$2"
   for part in "${parts[@]}"; do
     dir="$dir/$part"
-    install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$dir"
+    owned_dir "$dir"
   done
 }
+# Config the base image ships at a linked path moves into the state tree (and so into a fresh state volume).
+keep_image_config() {
+  [[ -e "$1" && ! -L "$1" ]] || return 0
+  if [[ -d "$1" ]]; then cp -a "$1/." "$2/"; else cp -a "$1" "$2"; fi
+  chown -R "$REMOTE_USER:$REMOTE_GROUP" "$2"
+}
+owned_dir "$REMOTE_HOME"
 paths=(.claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea)
 for rel in "${paths[@]}"; do
   owned_dirs "$STATE/home" "$rel"
   [[ "$(dirname "$rel")" == . ]] || owned_dirs "$REMOTE_HOME" "$(dirname "$rel")"
+  keep_image_config "$REMOTE_HOME/$rel" "$STATE/home/$rel"
   rm -rf "${REMOTE_HOME:?}/$rel"
   ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
   chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
   grep -qxF "home/$rel" "$ADW/state-dirs" || echo "home/$rel" >> "$ADW/state-dirs"
 done
+keep_image_config "$REMOTE_HOME/.claude.json" "$STATE/home/.claude.json"
 rm -f "$REMOTE_HOME/.claude.json"
 ln -s "$STATE/home/.claude.json" "$REMOTE_HOME/.claude.json"
 chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/.claude.json"
