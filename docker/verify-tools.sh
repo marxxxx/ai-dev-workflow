@@ -4,7 +4,7 @@
 #     --entrypoint bash <image> /opt/adw-verify/verify-tools.sh <base|node|dotnet>
 set -euo pipefail
 
-variant="${1:-${IMAGE_VARIANT:-base}}"
+variant="${1:-base}"
 verify=/opt/adw-verify/tools
 adw=/usr/local/share/adw
 
