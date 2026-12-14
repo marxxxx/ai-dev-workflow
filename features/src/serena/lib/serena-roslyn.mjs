@@ -43,7 +43,8 @@ function run(command, args) {
 
 // Lays out <destination>/<Class>/<package>.<version>/, the directory name Serena checks
 // below $SERENA_HOME/language_servers/static/<Class>/ before it downloads.
-export function provision(sourceFile, destination, platformId = `linux-${process.arch}`) {
+// python: an interpreter for `-m zipfile`; the build passes the Serena venv's own, so no system Python is needed.
+export function provision(sourceFile, destination, python, platformId = `linux-${process.arch}`) {
   const dependency = parseRoslynDependency(readFileSync(sourceFile, 'utf8'), platformId);
   const work = mkdtempSync(path.join(tmpdir(), 'serena-roslyn-'));
   try {
@@ -51,7 +52,7 @@ export function provision(sourceFile, destination, platformId = `linux-${process
     run('curl', ['-fsSL', '--retry', '3', dependency.url, '-o', archive]);
     const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
     if (digest !== dependency.sha256) throw new Error(`sha256 mismatch for ${dependency.url}: ${digest}`);
-    run('python3', ['-m', 'zipfile', '-e', archive, path.join(work, 'package')]);
+    run(python, ['-m', 'zipfile', '-e', archive, path.join(work, 'package')]);
     const extracted = path.join(work, 'package', dependency.extractPath);
     if (!existsSync(path.join(extracted, dependency.binaryName))) {
       throw new Error(`${dependency.binaryName} not found under ${dependency.extractPath}`);
@@ -66,7 +67,7 @@ export function provision(sourceFile, destination, platformId = `linux-${process
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const [sourceFile, destination] = process.argv.slice(2);
-  if (!sourceFile || !destination) throw new Error('usage: serena-roslyn.mjs <csharp_language_server.py> <destination>');
-  provision(sourceFile, destination);
+  const [sourceFile, destination, python] = process.argv.slice(2);
+  if (!sourceFile || !destination || !python) throw new Error('usage: serena-roslyn.mjs <csharp_language_server.py> <destination> <python>');
+  provision(sourceFile, destination, python);
 }

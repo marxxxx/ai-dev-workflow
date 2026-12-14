@@ -7,6 +7,7 @@ TOOLS=/opt/agent-tools
 PREFIX="$TOOLS/serena"
 RUNTIME=/opt/serena-runtime
 SERENA_SITE=/opt/uv/tools/serena-agent/lib/python3.12/site-packages
+SERENA_PYTHON=/opt/uv/tools/serena-agent/bin/python
 
 command -v node >/dev/null 2>&1 || { echo 'adw serena: needs Node 24 or newer, found none' >&2; exit 1; }
 if (( $(node -p 'process.versions.node.split(".")[0]') < 24 )); then
@@ -34,7 +35,8 @@ export UV_CACHE_DIR=/tmp/adw-serena-uv-cache
 curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/install-uv.sh
 sh /tmp/install-uv.sh
 rm /tmp/install-uv.sh
-uv --version | grep -F "$UV_VERSION"
+uv_version="$(uv --version | cut -d" " -f2)"
+[[ "$uv_version" == "$UV_VERSION" ]] || { echo "adw serena: expected uv $UV_VERSION, got $uv_version" >&2; exit 1; }
 install -d -m 0755 /opt/uv/bin /opt/uv/tools /opt/uv/python
 uv tool install --python 3.12 "git+https://github.com/oraios/serena.git@${SERENA_REVISION}"
 /opt/uv/bin/serena --help >/dev/null
@@ -56,7 +58,7 @@ if command -v dotnet >/dev/null 2>&1; then
   # Serena's C# support downloads the Roslyn language server on first use. Provision the exact package the
   # installed Serena expects, read-only; the startup hook links it into SERENA_HOME on every start.
   DOTNET=true
-  node "$FEATURE_DIR/lib/serena-roslyn.mjs" "$SERENA_SITE/solidlsp/language_servers/csharp_language_server.py" "$RUNTIME/ls"
+  node "$FEATURE_DIR/lib/serena-roslyn.mjs" "$SERENA_SITE/solidlsp/language_servers/csharp_language_server.py" "$RUNTIME/ls" "$SERENA_PYTHON"
 else
   echo 'adw serena: no dotnet on PATH; C# support is not provisioned (install dotnet-stack before serena for it)' >&2
 fi
