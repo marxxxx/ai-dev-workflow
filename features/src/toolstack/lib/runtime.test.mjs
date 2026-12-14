@@ -6,7 +6,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { codexBaseConfig, gitDirOutside, importLegacyHome, resolveWorkspace, runStartupHooks } from './runtime.mjs';
+import { HOME_ENTRIES, codexBaseConfig, gitDirOutside, importLegacyHome, resolveWorkspace, runStartupHooks } from './runtime.mjs';
 
 function temp(t, prefix) {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
@@ -273,4 +273,11 @@ test('gitDirOutside reports a worktree whose gitdir is outside the workspace', t
   assert.equal(gitDirOutside(workspace), null);
   writeFileSync(path.join(inside, 'commondir'), `${path.join(root, 'main', '.git')}\n`);
   assert.match(gitDirOutside(workspace), /outside|missing/);
+});
+
+test('HOME_ENTRIES names exactly the homes install.sh links into the state volume', () => {
+  const install = readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
+  const dirs = install.match(/^paths=\(([^)]*)\)$/m)[1].trim().split(/\s+/);
+  const files = [...install.matchAll(/^ln -s "\$STATE\/home\/([^"$]+)" "\$REMOTE_HOME\/\1"$/gm)].map(match => match[1]);
+  assert.deepEqual([...dirs, ...files].sort(), [...HOME_ENTRIES].sort());
 });

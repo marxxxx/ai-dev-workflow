@@ -8,5 +8,4 @@ check "pnpm" pnpm --version
 check "yarn" yarn --version
 check "tsc" tsc --version
 check "typescript-language-server" typescript-language-server --version
-check "IMAGE_VARIANT is node" bash -c '[ "$IMAGE_VARIANT" = node ]'
 reportResults

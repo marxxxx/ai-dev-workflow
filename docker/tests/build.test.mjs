@@ -29,6 +29,17 @@ test('main refuses to build when findDrift reports drift', () => {
   assert.deepEqual(calls, []);
 });
 
+test('main base refuses to build on drift and builds only the base otherwise', () => {
+  const calls = [];
+  const spawn = (command, args) => { calls.push([command, args]); return { status: 0 }; };
+  assert.equal(main(['base', '--tag', 't'], { findDrift: () => ['x'], spawn }), 1);
+  assert.deepEqual(calls, []);
+  assert.equal(main(['base', '--tag', 't'], { findDrift: () => [], spawn }), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'docker');
+  assert.ok(calls[0][1].includes('ai-dev-workflow-base:t'));
+});
+
 test('main builds the base, then the test images and the dind scan image on it, and --no-cache only reaches the base', () => {
   const calls = [];
   const spawn = (command, args) => { calls.push([command, args]); return { status: 0 }; };

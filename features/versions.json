@@ -4,12 +4,12 @@
     "hash": "sha256:8d0f7ee4ef6f2a8aebaa7a7ea6b791a35e5b16aa61000e9d402feb5c6365f16b"
   },
   "claude-code": {
-    "version": "1.0.0",
-    "hash": "sha256:0959581ec40be1d5fc5f54f5226fb10abe1d1c336c46f890aebb4e128add8bdc"
+    "version": "1.0.1",
+    "hash": "sha256:3b0fa79241bf8bc01a5a8bf95b4ad14d6f6ece1b22abc4a1dbbfc58903e29224"
   },
   "codex": {
-    "version": "1.0.0",
-    "hash": "sha256:f884c45266498544be56bf2fe67166ebdb8f904ad865ef641b5f3a5a12e4e8b9"
+    "version": "1.0.1",
+    "hash": "sha256:7955b8936238cdc2860d11a46afef6dbcbe68a5ab2fb92f3860c45882c0f71ed"
   },
   "context7": {
     "version": "1.0.0",
@@ -20,39 +20,39 @@
     "hash": "sha256:85862052f2316f3f8c5c6c723a17d040fa59fc38b6ad739455e9e6fab8cc52aa"
   },
   "dotnet-stack": {
-    "version": "1.0.2",
-    "hash": "sha256:394fef558e2d671cbca79a16b5e283169d8de40e48aaca99bb629573104bf81b"
+    "version": "1.0.4",
+    "hash": "sha256:15db16ae94a09e2d597d8d507af3bade3d879f76e5c9a955f279059d13308734"
   },
   "github-cli": {
     "version": "1.0.0",
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
   "node-stack": {
-    "version": "1.0.0",
-    "hash": "sha256:06b9a624e03256a367577189dc3a3f66952c21f5725cb28d7f2650cacf5a488c"
+    "version": "1.0.1",
+    "hash": "sha256:d4c23d8e20df1416e83265e9f14916cc9969630583517d9cd0b6bfdbfcc1b257"
   },
   "opencode": {
-    "version": "1.0.0",
-    "hash": "sha256:c08784b26c65c08d070abcb7ee1245c00105c108e047c7e1683af2f0d1395af2"
+    "version": "1.0.1",
+    "hash": "sha256:fb97d6955495c3d9ea28f6b70601eb4ce2c375252e6bfc607a1e69e486e9a877"
   },
   "playwright": {
     "version": "1.0.0",
     "hash": "sha256:7ebc56b415d5e18673c9d70943f3212ee5fc99ee100bc96c36efcf1b301120ac"
   },
   "serena": {
-    "version": "1.0.0",
-    "hash": "sha256:b994ba5ef2feda676d553edd53244a96ef3ba3cb781efbcf5d7bb041505d3d3c"
+    "version": "1.0.2",
+    "hash": "sha256:c66dff02b3d067bb5f0964a6bb193fd1d5ec3e45c4b4ddb81662e05ff5a3771a"
   },
   "superpowers": {
-    "version": "1.0.0",
-    "hash": "sha256:e873aea4e5be8c97534a8f835c5fe5e40960aac4fb349d80d5751c4f8bc53f9b"
+    "version": "1.0.1",
+    "hash": "sha256:ca706698187039e2a611eb0acd75a4406b152fbdd23190572ffaddb432987c63"
   },
   "tea": {
     "version": "1.0.0",
     "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
   },
   "toolstack": {
-    "version": "1.0.6",
-    "hash": "sha256:9a699fa9a8c7d6f2169c0ac613f6e5d4a5cb4a734660e097faccf7c06e731d35"
+    "version": "1.0.9",
+    "hash": "sha256:81e1b26f9a2b1b0d2fa9995999bfa6dce4448a11b3f967a46cb9d58115c4bc39"
   }
 }

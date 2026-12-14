@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, trialIdLabel, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
@@ -79,6 +80,27 @@ test('overrideConfig: compose mode mounts the given checkout at the workspace ta
   assert.equal(config.features, undefined);
   assert.match(compose, /- \/runs\/1\/work:\/workspace/);
   assert.match(compose, /image: t\n    pull_policy: never\n    build: !reset null/);
+});
+
+test('overrideConfig: in compose mode the dev service tells the e2e entrypoint that devcontainer up runs it', () => {
+  const { compose } = overrideConfig(composeDevcontainer, { tag: 't', checkout: '/w', composeFile: '/r/c.yml' });
+  assert.match(compose, /  dev:\n(    .*\n)*    environment:\n      ADW_E2E_DEVCONTAINER_UP: '1'\n/);
+  assert.doesNotMatch(compose.split('  mail:')[1], /ADW_E2E_DEVCONTAINER_UP/);
+});
+
+// Compose mode keeps the layer's ENTRYPOINT as the container's command, after the CLI ran the Feature entrypoints; its
+// postStartCommand runs adw-configure, which a second run from the entrypoint would race.
+test('the e2e entrypoint under devcontainer up only runs the command, as dev', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'adw-entry-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'gosu'), '#!/bin/sh\nshift\nexec "$@"\n', { mode: 0o755 });
+  for (const tool of ['groupmod', 'usermod', 'adw-configure']) writeFileSync(path.join(dir, tool), `#!/bin/sh\necho ${tool} >&2\n`, { mode: 0o755 });
+  const script = new URL('./image/adw-e2e-entrypoint.sh', import.meta.url).pathname;
+  const r = spawnSync('sh', [script, 'echo', 'ran'], { encoding: 'utf8',
+    env: { PATH: `${dir}:${process.env.PATH}`, ADW_E2E_DEVCONTAINER_UP: '1', HOST_UID: '4242', HOST_GID: '4242' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'ran\n');
+  assert.equal(r.stderr, '');
 });
 
 // What `adw upgrade` (devcontainer-migrate.mjs) writes for an old compose setup: fixed-name project volumes, the old home read-only.

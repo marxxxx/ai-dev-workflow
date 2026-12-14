@@ -33,5 +33,14 @@
         "type": "volume"
       }
     ]
+  },
+  "foreign-home": {
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {}
+    },
+    "build": {
+      "dockerfile": "Dockerfile"
+    }
   }
 }

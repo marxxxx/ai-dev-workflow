@@ -47,6 +47,13 @@ test('planPlugins: a new superpowers revision reinstalls', () => {
   assert.equal(plan.managed.superpowers.revision, 'bbb');
 });
 
+test('planPlugins: opencode has nothing to do for a new revision of an installed plugin', () => {
+  // OpenCode's entry is only the path, which a new revision does not change.
+  const plan = planPlugins({ harness: 'opencode', markers: [newer], managed: { superpowers: plugin }, installed: new Set([plugin.path]) });
+  assert.deepEqual(plan.actions, []);
+  assert.equal(plan.managed.superpowers.revision, 'bbb');
+});
+
 test('planPlugins: an unchanged revision does nothing', () => {
   const plan = planPlugins({
     harness: 'claude', markers: [marker], managed: { superpowers: plugin }, installed: new Set(['superpowers@superpowers-dev']),

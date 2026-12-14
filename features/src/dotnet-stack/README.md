@@ -5,7 +5,8 @@ linked as `/usr/local/bin/dotnet`; `dotnet-ef` in `/opt/dotnet-tools`), plus the
 development certificate. The certificate is created and trusted at every start by the
 `/usr/local/share/adw/startup.d/10-trust-dev-cert` hook (run by `adw-configure`, a no-op once trusted).
 Certificate, key and trust live in the state volume: `~/.aspnet` and `~/.pki` link into it, and
-`SSL_CERT_DIR` names its trust directory. Sets `IMAGE_VARIANT=dotnet`.
+`SSL_CERT_DIR` names its trust directory, the remote user's `~/.aspnet/dev-certs/trust`. So the certificate
+is trusted for the remote user only, not for root or another user.
 
 Needs the `toolstack` Feature and Debian 12 (bookworm, for `libicu72`); it fails with a clear message otherwise.
 

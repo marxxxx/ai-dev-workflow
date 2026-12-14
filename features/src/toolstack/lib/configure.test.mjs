@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import {
-  NETWORK_ENV, configure, defHash, desiredServers, managedKey, mcpCommands, planMcp, readMarkers, withCodexServerExtras,
+  NETWORK_ENV, configure, defHash, desiredServers, managedKey, mcpCommands, planMcp, readMarkers, rootRefusal, withCodexServerExtras,
 } from './configure.mjs';
 import { claudeConfigFile, readCodexConfig, readOpenCodeConfig, writeCodexConfig } from './harness-config.mjs';
 
@@ -191,7 +191,8 @@ function fakeGit(home, argv) {
   const file = path.join(home, '.gitconfig-safe');
   const current = existsSync(file) ? readFileSync(file, 'utf8') : '';
   if (argv.includes('--get-all')) return current ? ok(current) : { status: 1, stdout: '', stderr: '' };
-  writeFileSync(file, `${argv.at(-1)}\n`);
+  // As git: --add appends a value, --replace-all leaves only the given one.
+  writeFileSync(file, `${argv.includes('--add') ? current : ''}${argv.at(-1)}\n`);
   return ok();
 }
 
@@ -308,6 +309,13 @@ test('planMcp: a same-named entry adw does not manage is left alone with a warni
   assert.match(r.warnings[0], /^claude: /);
 });
 
+test('planMcp: an unmanaged entry equal to the desired one is adopted, without an action or a warning', () => {
+  const r = planMcp({ harness: 'claude', desired: { playwright: def }, current: { playwright: { ...def, extra: 1 } }, managed: {} });
+  assert.deepEqual(r.actions, []);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.managed, { playwright: defHash(def) });
+});
+
 test('planMcp: a managed entry edited by hand is replaced', () => {
   const edited = { ...def, command: '/somewhere/else' };
   const r = planMcp({ harness: 'claude', desired: { playwright: def }, current: { playwright: edited }, managed: { playwright: defHash(def) } });
@@ -405,6 +413,21 @@ test('configure: a dropped Feature disappears from all three harnesses, nothing 
   for (const harness of ['claude', 'codex', 'opencode']) assert.deepEqual(Object.keys(managed.mcp[harness]).sort(), ['context7', 'serena']);
 });
 
+test('configure: a server registered before managed.json was written is adopted, not warned about', t => {
+  const { state, fake, options } = setup(t);
+  configure(options);
+  rmSync(path.join(state, 'managed.json'));
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(fake.calls.filter(argv => argv[1] === 'mcp'), []);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  for (const harness of ['claude', 'codex', 'opencode']) {
+    assert.deepEqual(Object.keys(managed.mcp[harness]).sort(), ['context7', 'playwright', 'serena']);
+  }
+});
+
 test('configure: a user server with a managed name is never touched', t => {
   const { home, fake, options } = setup(t, { harnesses: ['claude'], markers: [playwright] });
   writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { playwright: { command: 'mine' } } }));
@@ -449,6 +472,35 @@ test('configure: harnesses that are not installed are skipped', t => {
   const codexOnly = setup(t, { harnesses: ['codex'] });
   configure(codexOnly.options);
   assert.deepEqual([...new Set(codexOnly.fake.calls.map(argv => argv[0]))], ['codex']);
+});
+
+test('rootRefusal: root refuses when remote-user names another user, never otherwise', () => {
+  assert.match(rootRefusal({ uid: 0, remoteUser: 'dev' }), /as root.*dev.*docker exec -u dev/s);
+  assert.equal(rootRefusal({ uid: 0, remoteUser: 'root' }), null);
+  assert.equal(rootRefusal({ uid: 0, remoteUser: undefined }), null);
+  assert.equal(rootRefusal({ uid: 0, remoteUser: '' }), null);
+  assert.equal(rootRefusal({ uid: 1000, remoteUser: 'dev' }), null);
+});
+
+test('configure: an unreadable managed.json says it cannot be read, not that it is invalid JSON', t => {
+  const { state, fake, options } = setup(t);
+  mkdirSync(path.join(state, 'managed.json'));
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /managed\.json could not be read/);
+  assert.doesNotMatch(r.failed[0], /not valid JSON/);
+  assert.deepEqual(fake.calls.filter(argv => argv[1] === 'mcp'), []);
+});
+
+test('configure: a managed.json the user may not read names the likely cause and the fix', t => {
+  const { state, options } = setup(t);
+  const file = path.join(state, 'managed.json');
+  writeFileSync(file, '{}');
+  chmodSync(file, 0);
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /managed\.json could not be read \(EACCES/);
+  assert.match(r.failed[0], /run as root.*chown/);
 });
 
 test('configure: an invalid managed.json changes nothing and names the file, the startup hooks still run', t => {
@@ -674,7 +726,7 @@ test('configure runs the startup hooks after the registration, then the advisori
   assert.ok(first('claude mcp add-json') < first('claude plugin list'));
   assert.ok(first('claude plugin install') < first('hook'));
   assert.ok(first('hook') < first('git config --global'));
-  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git').at(-1), ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace]);
+  assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git').at(-1), ['git', 'config', '--global', '--add', 'safe.directory', workspace]);
   const warnings = r.warnings.join('\n');
   assert.match(warnings, /node_modules holds host-platform files/);
   assert.match(warnings, new RegExp(`"target": "${workspace}/node_modules"`));
@@ -684,6 +736,23 @@ test('configure runs the startup hooks after the registration, then the advisori
   fake.calls.length = 0;
   configure({ ...options, workspace, run });
   assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git'), [['git', 'config', '--global', '--get-all', 'safe.directory']]);
+});
+
+test('configure: safe.directory is added next to the user\'s entries, and left alone when listed or *', t => {
+  const { home, fake, options } = setup(t, { harnesses: ['git'], markers: [] });
+  const file = path.join(home, '.gitconfig-safe');
+  const gitCalls = () => fake.calls.filter(argv => argv[0] === 'git');
+  writeFileSync(file, '/other\n');
+  configure(options);
+  assert.equal(readFileSync(file, 'utf8'), '/other\n/work\n');
+  assert.deepEqual(gitCalls().at(-1), ['git', 'config', '--global', '--add', 'safe.directory', '/work']);
+  for (const listed of ['/other\n/work\n', '*\n']) {
+    writeFileSync(file, listed);
+    fake.calls.length = 0;
+    configure(options);
+    assert.deepEqual(gitCalls(), [['git', 'config', '--global', '--get-all', 'safe.directory']]);
+    assert.equal(readFileSync(file, 'utf8'), listed);
+  }
 });
 
 test('configure works without .adw/project.json and never reads it', t => {

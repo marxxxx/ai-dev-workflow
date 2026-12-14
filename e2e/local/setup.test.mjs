@@ -387,7 +387,7 @@ test('copyProjectLogins reads the logins in the project dev container and the ca
   assert.equal(readFileSync(file, 'utf8'), CODEX_LOGIN);
   assert.deepEqual(state.creds.missing, []);
   assert.equal(state.creds.authFiles[0].from, file);
-  cleanupSetup({ root: f.root, d: f.d, state });
+  cleanupSetup({ root: f.root, state });
   assert.equal(existsSync(state.fallbackHome), false);
   f.clean();
 });

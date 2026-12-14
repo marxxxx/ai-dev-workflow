@@ -17,7 +17,7 @@ export class HarnessConfigError extends Error {
   }
 }
 
-const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+export const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 function expectObject(value, label) {
   if (!isObject(value)) throw new HarnessConfigError(`${label} must hold an object`);

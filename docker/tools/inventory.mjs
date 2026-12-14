@@ -176,6 +176,7 @@ export function renderDerivedFiles(inventory, current) {
 // devcontainer-feature.json excluded) is kept in features/versions.json; a changed hash bumps the patch version.
 // Only a dir with a devcontainer-feature.json is a Feature; one with just derived files is not yet.
 // A node_modules there is a local install for the Feature's unit tests (git-ignored), never content.
+// Mode bits are not hashed: the devcontainer CLI runs chmod -R 0755 on a Feature before its install.sh, so they never ship.
 const FEATURE_JSON = 'devcontainer-feature.json';
 const VERSION_VALUE = /("version"\s*:\s*")[^"]*(")/;
 const versionsFile = featuresDir => path.join(featuresDir, 'versions.json');
@@ -280,7 +281,7 @@ function featuresConfigDrift(dir) {
   return rendered === current ? [] : [`${FEATURES_CONFIG}: ${current === '' ? 'missing' : firstDifference(current, rendered)}`];
 }
 
-export function syncFeaturesConfig(dir = DOCKER_DIR) {
+export function syncFeatureVersionsAndConfig(dir = DOCKER_DIR) {
   const changed = syncFeatureVersions(featuresDirOf(dir));
   if (featuresConfigDrift(dir).length) {
     writeDerived(dir, FEATURES_CONFIG, renderFeaturesConfig(readInventory(dir), readVersions(featuresDirOf(dir))));
@@ -794,7 +795,7 @@ export async function runUpdate({ dir = DOCKER_DIR, args, sources, today = new D
     harnesses: NPM_GROUPS.filter(npmGroup => npmGroup.harness || npmGroup.id === 'e2e').map(npmGroup => npmGroup.id),
   }[group];
   syncDerivedFiles(dir, { freshGroups, generateLockfile: generate });
-  syncFeaturesConfig(dir);
+  syncFeatureVersionsAndConfig(dir);
   if (touchesCore) {
     const minSeverity = next.updatePolicy?.auditMinSeverity ?? 'high';
     const remaining = await auditAdvisories(sources, dir, minSeverity);
@@ -815,7 +816,7 @@ async function main([command = 'check', ...args]) {
     case 'check':
       return reportDrift(findDrift());
     case 'sync': {
-      const changed = [...syncDerivedFiles(), ...syncFeaturesConfig()];
+      const changed = [...syncDerivedFiles(), ...syncFeatureVersionsAndConfig()];
       console.log(changed.length ? `Rewrote ${changed.join(', ')}.` : 'Nothing to rewrite.');
       return reportDrift(findDrift());
     }

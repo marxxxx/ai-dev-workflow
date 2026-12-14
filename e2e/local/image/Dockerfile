@@ -17,6 +17,7 @@ COPY pr-cli.mjs /opt/adw-e2e/
 RUN for t in gh tea az; do \
       printf '#!/bin/sh\nexec node /opt/adw-e2e/pr-cli.mjs %s "$@"\n' "$t" > "/usr/local/bin/$t" && chmod 755 "/usr/local/bin/$t"; \
     done
-# Only a plain docker run uses this entrypoint; devcontainer up sets its own.
+# A plain docker run (the preflight) uses this entrypoint. devcontainer up sets its own in image mode; in compose mode it
+# keeps this one as the command, which then steps aside (ADW_E2E_DEVCONTAINER_UP, set by the compose override).
 COPY --chmod=0755 adw-e2e-entrypoint.sh /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/adw-e2e-entrypoint.sh"]

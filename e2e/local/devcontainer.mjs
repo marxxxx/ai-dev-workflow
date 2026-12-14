@@ -68,6 +68,8 @@ function ownVolume(m) {
  * sessions adw-configure would import into every fresh state volume) is masked by an empty tmpfs (image mode: in `mounts`,
  * as the image's label still mounts it; compose mode: in the compose file, as Compose merges a service's volumes by
  * target), and in image mode every named volume becomes the container's own.
+ * Compose mode keeps the e2e layer's ENTRYPOINT as the container's command; ADW_E2E_DEVCONTAINER_UP makes it step aside
+ * (image/adw-e2e-entrypoint.sh).
  */
 export function overrideConfig({ config: base, dir, composeMode, services }, { tag, checkout, mounts = [], composeFile }) {
   const config = { ...base };
@@ -89,7 +91,8 @@ export function overrideConfig({ config: base, dir, composeMode, services }, { t
   delete config.features;
   const target = base.workspaceFolder ?? '/workspace';
   const compose = ['services:', `  ${base.service}:`, `    image: ${tag}`, '    pull_policy: never', '    build: !reset null',
-    '    ports: !reset []', '    volumes:', `      - ${checkout}:${target}`, '      - type: tmpfs', `        target: ${LEGACY_HOME}`,
+    '    ports: !reset []', '    environment:', "      ADW_E2E_DEVCONTAINER_UP: '1'",
+    '    volumes:', `      - ${checkout}:${target}`, '      - type: tmpfs', `        target: ${LEGACY_HOME}`,
     ...services.filter((s) => s !== base.service).flatMap((s) => [`  ${s}:`, '    ports: !reset []']), ''].join('\n');
   return { config, compose };
 }

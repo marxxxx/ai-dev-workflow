@@ -8,6 +8,7 @@ check "TypeScript language server is linked for Serena" ls /opt/serena-runtime/l
 check "typescript-language-server is installed" test -x /opt/agent-tools/serena/node_modules/.bin/typescript-language-server
 check "serena_config.yml points at the Feature's typescript-language-server" grep -F 'ls_path: /opt/agent-tools/serena/node_modules/.bin/typescript-language-server' /opt/serena-runtime/serena_config.yml
 check "startup hook is executable" test -x /usr/local/share/adw/startup.d/20-serena-home
+check "the install left no uv cache" bash -c '[ ! -e /tmp/adw-serena-uv-cache ] && [ ! -e "$HOME/.cache/uv" ]'
 check "UV_NATIVE_TLS is set" bash -c '[ "$UV_NATIVE_TLS" = 1 ]'
 check "marker matches the toolstack contract" node -e '
 const m = JSON.parse(require("fs").readFileSync("/usr/local/share/adw/features.d/serena.json", "utf8"));

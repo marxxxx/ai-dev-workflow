@@ -50,7 +50,6 @@ for file in "$FEATURE_DIR"/lib/*.mjs; do
   case "$file" in *.test.mjs) continue ;; esac
   install -m 0644 "$file" "$ADW/lib/"
 done
-[[ ! -f "$FEATURE_DIR/pins.env" ]] || install -m 0644 "$FEATURE_DIR/pins.env" "$ADW/pins/toolstack.env"
 
 # The Feature's own npm prefix (honours HTTPS_PROXY / NODE_EXTRA_CA_CERTS from the environment).
 install -d -m 0755 "$TOOLS" "$TOOLS/toolstack" "$TOOLS/node_modules/.bin"
@@ -66,19 +65,41 @@ chmod -R a+rX "$TOOLS" "$ADW"
 # State volume layout, owned by the remote user, reached through links from the home directory. Docker copies it
 # into an empty volume only; state-dirs lets the entrypoint create what an existing volume lacks.
 install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE" "$STATE/home"
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/.config" "$STATE/home/.local" "$STATE/home/.local/share"
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME"
-# The parents of the links below, created one by one: `install -d` would leave the intermediate ones to root.
-install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$REMOTE_HOME/.config" "$REMOTE_HOME/.local" "$REMOTE_HOME/.local/share"
+# A directory owned by the remote user; one that exists (the base image's home among them) keeps its mode.
+owned_dir() {
+  if [[ -d "$1" ]]; then chown "$REMOTE_USER:$REMOTE_GROUP" "$1"
+  else install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$1"; fi
+}
+# Creates the directory $2 below $1 and every one between them, one by one, owned by the remote user: `install -d`
+# would leave the intermediate ones to root.
+owned_dirs() {
+  local dir="$1" part
+  local -a parts
+  IFS=/ read -ra parts <<< "$2"
+  for part in "${parts[@]}"; do
+    dir="$dir/$part"
+    owned_dir "$dir"
+  done
+}
+# Config the base image ships at a linked path moves into the state tree (and so into a fresh state volume).
+keep_image_config() {
+  [[ -e "$1" && ! -L "$1" ]] || return 0
+  if [[ -d "$1" ]]; then cp -a "$1/." "$2/"; else cp -a "$1" "$2"; fi
+  chown -R "$REMOTE_USER:$REMOTE_GROUP" "$2"
+}
+owned_dir "$REMOTE_HOME"
+# With .claude.json below: HOME_ENTRIES in lib/runtime.mjs (runtime.test.mjs keeps the two in step).
 paths=(.claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea)
 for rel in "${paths[@]}"; do
-  install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$STATE/home/$rel"
-  install -d -o "$REMOTE_USER" -g "$REMOTE_GROUP" -m 0755 "$(dirname "$REMOTE_HOME/$rel")"
+  owned_dirs "$STATE/home" "$rel"
+  [[ "$(dirname "$rel")" == . ]] || owned_dirs "$REMOTE_HOME" "$(dirname "$rel")"
+  keep_image_config "$REMOTE_HOME/$rel" "$STATE/home/$rel"
   rm -rf "${REMOTE_HOME:?}/$rel"
   ln -s "$STATE/home/$rel" "$REMOTE_HOME/$rel"
   chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/$rel"
   grep -qxF "home/$rel" "$ADW/state-dirs" || echo "home/$rel" >> "$ADW/state-dirs"
 done
+keep_image_config "$REMOTE_HOME/.claude.json" "$STATE/home/.claude.json"
 rm -f "$REMOTE_HOME/.claude.json"
 ln -s "$STATE/home/.claude.json" "$REMOTE_HOME/.claude.json"
 chown -h "$REMOTE_USER:$REMOTE_GROUP" "$REMOTE_HOME/.claude.json"

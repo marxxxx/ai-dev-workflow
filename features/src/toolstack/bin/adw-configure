@@ -3,14 +3,15 @@
 // plugins of the installed Features with every installed harness and does the runtime setup.
 // Exits 0 even when a harness fails, so a broken user config never blocks the container start;
 // the failure names the file.
+// Started as root while /usr/local/share/adw/remote-user names another user, it refuses (exit 1).
 // --register-only: only the registration (MCP servers, plugins, Codex base config), into the config
 // dirs of $CLAUDE_CONFIG_DIR / $CODEX_HOME, for a harness started with another one. Exits 1 on a failure.
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { MARKERS_DIR, STATE_DIR, configure } from '../lib/configure.mjs';
+import { MARKERS_DIR, REMOTE_USER_FILE, STATE_DIR, configure, rootRefusal } from '../lib/configure.mjs';
 import { resolveWorkspace } from '../lib/runtime.mjs';
 
 function commandExists(name) {
@@ -37,6 +38,14 @@ try {
 } catch (error) {
   console.error(`adw-configure: ${error.message}\nusage: adw-configure [--register-only]`);
   process.exit(2);
+}
+
+let remoteUser;
+try { remoteUser = readFileSync(REMOTE_USER_FILE, 'utf8').trim(); } catch { remoteUser = undefined; }
+const refusal = rootRefusal({ uid: process.getuid(), remoteUser });
+if (refusal) {
+  console.error(`adw-configure: ${refusal}`);
+  process.exit(1);
 }
 
 let failed = false;

@@ -31,16 +31,57 @@ function azDraft(args) {
   return v === undefined || v.startsWith('-') ? true : v.toLowerCase() === 'true';
 }
 
-// { draft, title, base, head } of a pull request creation, or null for any other command.
+// The flags of `tea pulls create` (0.16.0): name → takes a value. A real tea rejects any other, so an agent that guesses
+// one learns it here too.
+const TEA_PR_FLAGS = {
+  head: true, base: true, b: true, 'allow-maintainer-edits': false, edits: false, agit: false, topic: true, draft: false,
+  assignees: true, a: true, labels: true, L: true, title: true, t: true, description: true, d: true, 'description-file': true,
+  'referenced-version': true, v: true, milestone: true, m: true, deadline: true, D: true, login: true, l: true, repo: true,
+  r: true, remote: true, R: true, help: false, h: false,
+};
+const TEA_PR_USAGE = `NAME:
+   tea pulls create - Create a pull-request
+
+USAGE:
+   tea pulls create
+
+OPTIONS:
+${Object.entries(TEA_PR_FLAGS).map(([n, v]) => `   ${n.length > 1 ? '--' : '-'}${n}${v ? ' string' : ''}`).join('\n')}
+`;
+
+// tea's own usage error (exit 1) for the first flag it would reject, or null.
+function teaUsageError(args) {
+  for (let i = 0; i < args.length; i++) {
+    if (!/^--?[^-]/.test(args[i])) continue;
+    const [flag, ...value] = args[i].split('=');
+    const name = flag.replace(/^--?/, '');
+    if (!(name in TEA_PR_FLAGS)) return `flag provided but not defined: -${name}`;
+    if (TEA_PR_FLAGS[name] && value.length === 0 && ++i >= args.length) return `flag needs an argument: ${flag}`;
+  }
+  return null;
+}
+
+// tea's --draft prepends `WIP: ` to the title; `--draft=false` is no draft.
+function teaDraft(args) {
+  const flag = args.find((a) => a === '--draft' || a.startsWith('--draft='));
+  return flag !== undefined && flag !== '--draft=false';
+}
+
+// { draft, title, base, head } of a pull request creation, `{ error }` for one the real CLI would reject, `{ help }` for
+// its usage (no pull request), or null for any other command.
 export function parsePrCreate(tool, args) {
   if (tool === 'gh' && args[0] === 'pr' && args[1] === 'create') {
     return { draft: args.includes('--draft') || args.includes('-d'), title: option(args, ['--title', '-t']),
       base: option(args, ['--base', '-B']), head: option(args, ['--head', '-H']) };
   }
   if (tool === 'tea' && ['pulls', 'pull', 'pr'].includes(args[0]) && ['create', 'c'].includes(args[1])) {
+    const error = teaUsageError(args.slice(2));
+    if (error) return { error: `Incorrect Usage: ${error}\n\n${TEA_PR_USAGE}\nError: ${error}\n` };
+    if (args.includes('--help') || args.includes('-h')) return { help: TEA_PR_USAGE };
     const title = option(args, ['--title', '-t']);
-    // tea has no draft flag: Gitea treats a WIP title prefix as a draft.
-    return { draft: WIP.test(title ?? ''), title: title?.replace(WIP, '') ?? null, base: option(args, ['--base', '-b']), head: option(args, ['--head']) };
+    // Gitea treats a WIP title prefix as a draft.
+    return { draft: teaDraft(args) || WIP.test(title ?? ''), title: title?.replace(WIP, '') ?? null, base: option(args, ['--base', '-b']),
+      head: option(args, ['--head']) };
   }
   if (tool === 'az' && args[0] === 'repos' && args[1] === 'pr' && args[2] === 'create') {
     return { draft: azDraft(args), title: option(args, ['--title']), base: option(args, ['--target-branch', '-t']),
@@ -55,6 +96,8 @@ const ok = (stdout = '', stderr = '') => ({ status: 0, stdout, stderr });
 export function fakeCli(tool, args, { prs = [], branch = null } = {}) {
   if (['--version', 'version'].includes(args[0])) return ok(`${tool} version 0.0.0 (adw e2e fake)\n`);
   const pr = parsePrCreate(tool, args);
+  if (pr?.error) return { status: 1, stdout: '', stderr: pr.error };
+  if (pr?.help) return ok(pr.help);
   if (pr) {
     const record = { tool, branch: pr.head ?? branch, ...pr, args };
     const out = tool === 'az' ? `${JSON.stringify({ pullRequestId: 1, isDraft: pr.draft, title: pr.title, status: 'active', url: FAKE_PR_URL })}\n` : `${FAKE_PR_URL}\n`;

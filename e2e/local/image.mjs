@@ -2,7 +2,8 @@
 // with acpx and the ACP adapters (e2e/local/image). Built once per adw e2e call when its tag is missing; the project's
 // older layers are pruned.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devcontainerCli, launchEnv, readDevcontainer, syncProjectCerts, workspaceMounts } from './devcontainer.mjs';
@@ -40,8 +41,13 @@ export function ensureE2eImage({ root, env: processEnv, exec, log, imageDir = IM
   syncProjectCerts({ root, env, log });
   const image = projectImageTag(root);
   const cli = devcontainerCli();
-  // Like adw.sh: the CLI builds on the cached layers.
-  run(cli.command, [...cli.prefix, 'build', '--workspace-folder', root, '--image-name', image], { env, stdio: 'inherit' });
+  // Like adw.sh: the CLI builds on the cached layers. In compose mode it writes a compose file with the build args into
+  // its user data folder (by default a shared /tmp folder, never removed): a private one (mkdtemp: 700) goes with the build.
+  const data = mkdtempSync(path.join(tmpdir(), 'adw-e2e-build-'));
+  try {
+    run(cli.command, [...cli.prefix, 'build', '--workspace-folder', root, '--image-name', image, '--user-data-folder', data],
+      { env, stdio: 'inherit' });
+  } finally { rmSync(data, { recursive: true, force: true }); }
   const imageId = docker(['image', 'inspect', '--format', '{{.Id}}', image]).trim();
   const tag = layerTag(imageId, ...LAYER_FILES.map((f) => readFileSync(path.join(imageDir, f), 'utf8')));
   if (exec('docker', ['image', 'inspect', '--format', '{{.Id}}', tag]).status !== 0) {

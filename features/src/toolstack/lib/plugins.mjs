@@ -3,13 +3,12 @@
 // the plugin path goes into `plugins` of the global config instead.
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { HarnessConfigError, editOpenCodeConfig, readCodexConfig, readJsonc, readOpenCodeConfig } from './harness-config.mjs';
+import { HarnessConfigError, editOpenCodeConfig, isObject, readCodexConfig, readJsonc, readOpenCodeConfig } from './harness-config.mjs';
 
 // The name in the static Codex marketplace the superpowers Feature builds (as the old image did).
 export const CODEX_MARKETPLACE_NAME = 'agent-runtime';
 
 const NAME = /^[A-Za-z0-9_.-]+$/;
-const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function pluginProblem(plugin) {
   if (!isObject(plugin)) return 'plugin must be an object';
@@ -62,7 +61,8 @@ export function planPlugins({ harness, markers, managed = {}, installed = new Se
     // A Claude reinstall updates the marketplace, so without one it is an install.
     const missing = !installed.has(pluginId(harness, plugin)) || (harness === 'claude' && source(plugin) === undefined);
     if (missing) actions.push({ kind: 'install', plugin });
-    else if (!isDeepStrictEqual(before, plugin)) actions.push({ kind: 'reinstall', plugin });
+    // OpenCode's entry is only the path: a new revision changes nothing there.
+    else if (harness !== 'opencode' && !isDeepStrictEqual(before, plugin)) actions.push({ kind: 'reinstall', plugin });
     next[plugin.name] = plugin;
   }
   for (const [name, plugin] of Object.entries(managed)) {

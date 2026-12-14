@@ -17,7 +17,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findHostArtifacts } from './check-host-artifacts.mjs';
 import {
-  HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, readClaudeServers,
+  HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, isObject, readClaudeServers,
   readCodexConfig, readOpenCodeConfig, writeCodexConfig,
 } from './harness-config.mjs';
 import {
@@ -30,6 +30,7 @@ import { workspaceMounts } from './workspace-mounts.mjs';
 export const MARKERS_DIR = '/usr/local/share/adw/features.d';
 export const STARTUP_DIR = '/usr/local/share/adw/startup.d';
 export const STATE_DIR = '/var/lib/adw/state';
+export const REMOTE_USER_FILE = '/usr/local/share/adw/remote-user';
 export const HARNESSES = ['claude', 'codex', 'opencode'];
 // Codex starts stdio MCP servers with only a few base variables (HOME, PATH, ...), while Claude
 // Code and OpenCode pass their whole environment on. Codex gets these by name (env_vars), so the
@@ -41,7 +42,6 @@ export const NETWORK_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isStrings = value => Array.isArray(value) && value.every(item => typeof item === 'string');
 const isEmpty = value => value === undefined
   || (Array.isArray(value) ? value.length === 0 : isObject(value) && Object.keys(value).length === 0);
@@ -142,8 +142,11 @@ export function planMcp({ harness, desired, current = {}, managed = {} }) {
     if (!Object.hasOwn(current, name)) {
       actions.push({ kind: 'add', name, def });
     } else if (!Object.hasOwn(managed, name)) {
-      warnings.push(`${harness}: MCP server ${name} exists and is not managed by adw; left as is`);
-      continue;
+      // Equal to adw's own: registered by a run whose record was lost (interrupted, unwritable state); adopted.
+      if (!entryMatches(current[name], def)) {
+        warnings.push(`${harness}: MCP server ${name} exists and is not managed by adw; left as is`);
+        continue;
+      }
     } else if (managed[name] !== hash || !entryMatches(current[name], def)) {
       actions.push({ kind: 'replace', name, def });
     }
@@ -250,8 +253,16 @@ const MANAGED_RECOVERY = 'fix it or delete it. Without it adw takes the MCP serv
 
 function loadManaged(file) {
   if (!existsSync(file)) return { version: 1, mcp: {}, plugins: {} };
+  let text;
+  try { text = readFileSync(file, 'utf8'); }
+  catch (error) {
+    // The known cause: an earlier run as root (see rootRefusal) left it root-owned and private.
+    const hint = ['EACCES', 'EPERM'].includes(error.code)
+      ? ': an earlier adw-configure run as root may have left it to root; chown it to the remote user (or delete it)' : '';
+    throw new Error(`${file} could not be read (${error.message}); nothing was registered${hint}`);
+  }
   let value;
-  try { value = JSON.parse(readFileSync(file, 'utf8')); }
+  try { value = JSON.parse(text); }
   catch (error) { throw new Error(`${file} is not valid JSON (${error.message}); nothing was registered: ${MANAGED_RECOVERY}`); }
   if (!isObject(value)) throw new Error(`${file} must hold an object; nothing was registered: ${MANAGED_RECOVERY}`);
   return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
@@ -324,8 +335,10 @@ function advisories({ workspace, run, commandExists, warnings }) {
   // Written only on a difference, so an unchanged start only reads ~/.gitconfig.
   try {
     const current = run(['git', 'config', '--global', '--get-all', 'safe.directory']);
-    if (current.status === 0 && current.stdout.trim() === workspace) return;
-    runChecked(run, ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace], 'git config safe.directory');
+    const listed = current.status === 0 ? current.stdout.split('\n').map(line => line.trim()) : [];
+    if (listed.includes(workspace) || listed.includes('*')) return;
+    // --add keeps the user's other entries.
+    runChecked(run, ['git', 'config', '--global', '--add', 'safe.directory', workspace], 'git config safe.directory');
   } catch (error) {
     warnings.push(error.message);
   }
@@ -379,6 +392,14 @@ function register({ home, env, state, workspace, markersDir, legacy, registerOnl
     }
   }
   return changed;
+}
+
+// The harness configs and the state volume belong to the remote user: files root writes there (a plain
+// `docker exec` into a container whose user is root) would lock that user out.
+export function rootRefusal({ uid, remoteUser }) {
+  if (uid !== 0 || !remoteUser || remoteUser === 'root') return null;
+  return `runs as root, but the harness configs belong to ${remoteUser}: run it as that user `
+    + `(docker exec -u ${remoteUser} …, or devcontainer exec)`;
 }
 
 // env: the CLAUDE_CONFIG_DIR and CODEX_HOME to register into (unset: the defaults below home).
