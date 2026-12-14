@@ -794,6 +794,14 @@ test('renderFeaturesConfig: base null until publishedBase.digest is pinned', () 
   assert.equal(pinned.base, 'ghcr.io/x/base@sha256:abc');
 });
 
+test("renderFeaturesConfig lists each harness Feature's package and pinned version", () => {
+  const inventory = JSON.parse(readFileSync(path.join(dockerDir, 'tools/inventory.json'), 'utf8'));
+  const harnessNpmPackages = { '@anthropic-ai/claude-code': '2.1.336', '@openai/codex': '0.174.0', '@opencode/cli': '2.4.4' };
+  const { harnesses } = JSON.parse(renderFeaturesConfig({ ...inventory, harnessNpmPackages }, {}));
+  assert.deepEqual(harnesses['claude-code'], { package: '@anthropic-ai/claude-code', version: '2.1.336' });
+  assert.deepEqual(Object.keys(harnesses), ['claude-code', 'codex', 'opencode']);
+});
+
 test('no Feature is named base', () => {
   assert.ok(!FEATURE_IDS.includes('base'));
 });

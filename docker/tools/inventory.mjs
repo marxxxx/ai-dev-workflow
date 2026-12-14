@@ -268,6 +268,7 @@ export function renderFeaturesConfig(inventory, versions) {
     base: digest ? `${repository}@${digest}` : null,
     devcontainerCli: inventory.buildNpmPackages['@devcontainers/cli'],
     features: Object.fromEntries(Object.entries(sorted(versions)).map(([id, entry]) => [id, entry.version])),
+    harnesses: Object.fromEntries(Object.entries(FEATURE_HARNESS).map(([id, name]) => [id, { package: name, version: versionOf(inventory.harnessNpmPackages[name]) }])),
   });
 }
 
