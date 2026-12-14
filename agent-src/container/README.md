@@ -11,7 +11,8 @@ Windows/macOS) and Node.js 24 or later on the host.
 ```sh
 ./adw.sh                 # shell in the container (starts it first when needed)
 ./adw.sh <command> ...   # run one command, e.g. ./adw.sh git status
-./adw.sh rebuild         # recreate the container now
+./adw.sh rebuild         # update to the newest versions, recreate if something moved
+./adw.sh rebuild --force # recreate anyway
 ```
 
 Each call starts the container when it is not running (`devcontainer up`) and then runs the command in it.
@@ -20,6 +21,11 @@ few minutes; later starts reuse it. When a file under `.devcontainer/` changed s
 (your edit, new certificates, or pins that `upgrade` moved), the next call recreates the container.
 The launcher needs Node.js 24 or later on the host and fetches the pinned Dev Container CLI with `npx`
 on first use. Logins and caches live in Docker volumes of this project and survive restarts and rebuilds.
+
+`rebuild` moves the adw Features, the base image and the harness CLIs to their newest versions and recreates the
+container when something moved; commit `.devcontainer/devcontainer.json` and `devcontainer-lock.json` so your team
+follows. To keep fixed versions, set `"container": { "updates": "pinned" }` in `.adw/project.json`; versions then
+move only with `npx @strobl_dev/adw@<version> upgrade`, Dependabot (`devcontainers` ecosystem) or Renovate.
 
 PowerShell: `.\adw.ps1` instead of `./adw.sh`. If scripts are blocked, run
 `powershell -ExecutionPolicy Bypass -File .\adw.ps1` once, or

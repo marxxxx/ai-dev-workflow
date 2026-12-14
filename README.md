@@ -19,7 +19,7 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `AGENTS.md` | **you** — create with your coding agent's native `/init`; `agent-dev` reads it first (add an [End-to-end testing](#end-to-end-testing) section for agent-run e2e checks) | yes |
 | `.adw/custom/` | **you** (optional) — per-project tweaks to the skill body (see [Customizing the skill](#customizing-the-skill)) | yes |
 | `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards, `upgrade` only moves the version pins in them (see [Run in a container](#run-in-a-container)) | yes |
-| `.devcontainer/devcontainer-lock.json` | written by the Dev Container CLI on the first start: the digest of each Feature; it updates itself when `upgrade` moves the pins | yes |
+| `.devcontainer/devcontainer-lock.json` | written by the Dev Container CLI on the first start: the digest of each Feature; `./adw.sh rebuild` updates it together with `devcontainer.json` | yes |
 | `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | the launchers: generated, with a `DO NOT EDIT` banner; `generate` writes them and `check` flags drift | yes |
 | `.adw/.env` | per-machine container settings | no (git-ignored) |
 | `docs/superpowers/{specs,plans}/` | written by superpowers when a change needs them; the agreed scope is also posted to the ticket | yes |
@@ -299,7 +299,7 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
-**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept.
+**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept. `./adw.sh rebuild` now also updates the container to the newest versions; set `"container": { "updates": "pinned" }` in `.adw/project.json` to keep fixed ones.
 
 **Upgrading to v0.44.1.** `architecture` gives a boundary and a node different ids, so diagrams whose
 cluster is named after one of its modules render again. `upgrade` does it.
@@ -533,6 +533,14 @@ project-owned; `upgrade` only moves the Feature and base image pins in `devconta
 the host; the container does not install or run it. The launchers start the container with the pinned Dev
 Container CLI (they need Node.js 24 or later on the host), and VS Code opens the same container with
 *Dev Containers: Reopen in Container*.
+
+`./adw.sh rebuild` moves the adw Features, the base image and the harness CLIs to their newest versions (harness
+releases at least two days old, within the major version adw pins) and recreates the container when something moved.
+Commit `devcontainer.json` and `devcontainer-lock.json` so your team follows; other launchers recreate their container
+after pulling. `./adw.sh rebuild --force` recreates it anyway. To keep fixed versions, set
+`"container": { "updates": "pinned" }` in `.adw/project.json`: versions then move only with `upgrade`, your own
+Dependabot (`devcontainers` ecosystem, GitHub) or Renovate. `container.harnessMinAgeDays` (default 2, `0` takes the
+newest at once) sets the wait. `npx @strobl_dev/adw@<version> refresh [--dry-run]` does the version move without the recreate.
 
 ```bash
 ./adw.sh claude --dangerously-skip-permissions   # PowerShell: .\adw.ps1 …

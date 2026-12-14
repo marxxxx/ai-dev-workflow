@@ -101,6 +101,8 @@ Open, in issues: the committed `.adw/e2e` store in the clone's history (#158), `
   in 1.4 s when run alone. Ruled out: the registration (`opencode.json` holds the right command, `SERENA_HOME` and
   the `{env:…}` .NET variables, all set by `dotnet-stack`) and an empty `SERENA_HOME` (Serena still starts, but
   degraded: `agent_interface: REPL`, 2 tools). Scenario at the end of #143, for a Node and a .NET project:
+  0. Manual check (#143 updates): `./adw.sh rebuild` on a migrated project moves the pins and recreates the container;
+     a second clone recreates after pulling the committed `devcontainer.json` / `devcontainer-lock.json`.
   1. `./adw.sh rebuild`, then start `opencode` in the container at once (before and after `postStartCommand`
      finished), and once from a VS Code terminal of the same container.
   2. Open the MCP status in the TUI and run `opencode mcp list`; on `failed`, keep

@@ -175,8 +175,15 @@ Run the project's host-side generation first, then from the project root:
 ./adw.sh                                         # bash in the container
 ./adw.sh codex login --device-auth               # one-time logins ...
 ./adw.sh claude --dangerously-skip-permissions   # ... then work
-./adw.sh rebuild                                 # recreate the container now
+./adw.sh rebuild                                 # move to the newest versions, recreate if something moved
+./adw.sh rebuild --force                         # recreate anyway
 ```
+
+`rebuild` moves the adw Features, the base image and the harness CLIs (releases at least `container.harnessMinAgeDays`
+days old, default 2, within the major adw pins) in `devcontainer.json`, recreates the container only when something
+moved, and reminds you to commit `devcontainer.json` and `devcontainer-lock.json`. With
+`"container": { "updates": "pinned" }` in `.adw/project.json`, `rebuild` only recreates and versions move with
+`upgrade`, Dependabot (`devcontainers` ecosystem) or Renovate.
 
 PowerShell uses `.\adw.ps1` with the same arguments. The launcher starts the container with the pinned
 `@devcontainers/cli` (`up --workspace-folder <project root>`, its output on stderr) and then runs the command
