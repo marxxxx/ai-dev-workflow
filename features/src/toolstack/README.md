@@ -15,6 +15,10 @@ Installs:
 else into `~/.claude.json`, `~/.claude/` and `~/.codex/`. For a harness started with another config dir,
 `CLAUDE_CONFIG_DIR=<dir> adw-configure --register-only` (or `CODEX_HOME=<dir>`) registers there too, without the startup
 hooks.
+adw owns the MCP server names it registers while their Feature is installed: a hand edit of such an entry is replaced on
+the next start, and removing the Feature removes the entry. A server you added yourself under the same name stays yours
+(adw warns and leaves it). When adw changes Codex's `config.toml`, it rewrites the file without its comments.
+
 `adw-configure` runs as the remote user. Started as root for another remote user (a plain `docker exec` into a container
 whose user is root), it refuses: files it wrote as root would lock that user out. Use `docker exec -u <user>` or
 `devcontainer exec`.

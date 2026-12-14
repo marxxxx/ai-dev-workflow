@@ -114,7 +114,8 @@ Open, in issues: the committed `.adw/e2e` store in the clone's history (#158), `
 
 ## Release PR
 
-- Once `features.yml` has published toolstack 1.0.7 and serena 1.0.1 (PR 5), move this repo's own
+- Once `features.yml` has published the PR 5 Feature versions (toolstack 1.0.8, serena 1.0.2, dotnet-stack,
+  claude-code, codex, opencode, superpowers; `agent-src/config/features.json`), move this repo's own
   `.devcontainer/devcontainer.json` pins to them (`upgrade`'s `pins.mjs` does it).
 - Remove the integration branch from `ci.yml` (`on.*.branches`) and `features.yml` (`on.*.branches` and the
   publish job's `github.ref` condition, `features.yml:122`), and from the user docs (`docker/README.md:131`).
@@ -141,7 +142,8 @@ Open, in issues: the committed `.adw/e2e` store in the clone's history (#158), `
 
 The reviews of Plan 1 found these and judged none of them blocking. They are in issues now: behaviour (#161), tests
 (#162), code quality (#163). Done in PR 5: the serena Feature leaves no uv cache (~144 MB) in the image; toolstack
-`install.sh` lost its dead `pins.env` guard.
+`install.sh` lost its dead `pins.env` guard; the #161 hardening (`2026-12-14-feature-hardening-161.md`), after which
+#161 is closed with its won't-fix items explained and the download checksums moved to #138.
 
 **Fixed on 2026-12-09 (#149)**
 - docker-in-docker: the entrypoint stops waiting as soon as dockerd exits (it waited 30 s in every container without

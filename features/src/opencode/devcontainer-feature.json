@@ -1,6 +1,6 @@
 {
   "id": "opencode",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "ADW OpenCode",
   "description": "The OpenCode CLI at the version pinned by the ADW Feature collection, root-owned, with its updater switched off.",
   "options": {
