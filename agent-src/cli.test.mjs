@@ -987,3 +987,25 @@ test('generate keeps a launcher of the user\'s own as <file>.orig; a <file>.orig
     cleanup();
   }
 });
+
+test('refresh in pinned mode prints the pinned note and exits 0', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, container: { updates: 'pinned' } });
+  try {
+    const { status, stdout, stderr } = runCli(['refresh', '--root', root]);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /container\.updates is "pinned": versions move with upgrade or your own bot\./);
+  } finally {
+    cleanup();
+  }
+});
+
+test('refresh without a devcontainer.json exits 1', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const { status, stderr } = runCli(['refresh', '--root', root]);
+    assert.equal(status, 1);
+    assert.match(stderr, /devcontainer\.json/);
+  } finally {
+    cleanup();
+  }
+});

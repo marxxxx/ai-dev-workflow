@@ -13,6 +13,8 @@
 //                                                 (.adw/compose*.yml) to a Dev Container, delete ≤0.22 generated
 //                                                 files + obsolete config keys, bump the adw pins in .devcontainer/,
 //                                                 generate, then install/update the pinned third-party skills (show-me)
+//   ai-dev-workflow refresh [--dry-run]           move the Dev Container pins (adw Features, base image, harness versions) to
+//                                                 the newest allowed ones, unless container.updates is "pinned"
 //   ai-dev-workflow e2e <base-commit|.> <ticket> [harness] [--repetitions n] [--model m] [--ticket-file f] [--baseline runDir]
 //                                                 [--no-input] [--answers file] [--reconfigure]
 //                                                 replayable E2E run of agent-dev on a ticket, in containers of the
@@ -46,7 +48,7 @@ import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from '
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
-import { readUpdateMode } from './lib/refresh.mjs';
+import { readUpdateMode, refresh } from './lib/refresh.mjs';
 import { migrateCompose } from './lib/devcontainer-migrate.mjs';
 import { keepOwnLaunchers, keptLauncherNote } from './lib/launchers.mjs';
 
@@ -101,9 +103,13 @@ function main() {
     return;
   }
 
-  if (command !== 'generate' && command !== 'check' && command !== 'upgrade') {
-    console.error(`Unknown command "${command}". Use: generate | check | init | upgrade | e2e`);
+  if (command !== 'generate' && command !== 'check' && command !== 'upgrade' && command !== 'refresh') {
+    console.error(`Unknown command "${command}". Use: generate | check | init | upgrade | refresh | e2e`);
     process.exit(1);
+  }
+
+  if (command === 'refresh') {
+    process.exit(runRefresh(projectRoot, process.argv.includes('--dry-run')));
   }
 
   if (command === 'upgrade') {
@@ -147,6 +153,26 @@ function main() {
   for (const line of skillWarnings(projectRoot, project)) console.warn(line);
   for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
   process.exit(status);
+}
+
+/** `refresh`: print what moved (or would), the failed lookups and the held-back majors. Exit 1 only when it could not run. */
+function runRefresh(projectRoot, dryRun) {
+  try {
+    assertCurrentLayout(projectRoot);
+    const { mode, changes, problems, majors } = refresh(projectRoot, { dryRun });
+    if (mode === 'pinned') {
+      console.log('container.updates is "pinned": versions move with upgrade or your own bot.');
+      return 0;
+    }
+    for (const line of changes) console.log(dryRun ? `Would move ${line}` : line);
+    for (const line of problems) console.warn(line);
+    for (const line of majors) console.log(`${line}; run npx @strobl_dev/adw@<new> upgrade`);
+    if (!changes.length && !problems.length && !majors.length) console.log('Up to date.');
+    return 0;
+  } catch (err) {
+    console.error(err.message);
+    return 1;
+  }
 }
 
 /**
