@@ -4,13 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, argValue } from './constants.mjs';
+import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, DEVCONTAINER_FILE, argValue } from './constants.mjs';
 import { detectRepoSlug } from './identity.mjs';
 import { readJson, buildProjectConfig } from './config.mjs';
 import { STACKS, HARNESSES, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
+import { refresh } from './refresh.mjs';
 
 /**
  * The next-step guidance printed after onboarding: create AGENTS.md with the coding agent's native
@@ -237,8 +238,21 @@ function packageVersion() {
   return readJson(path.join(SRC_DIR, '..', 'package.json'), 'package.json', true).version;
 }
 
+/** Move the freshly written devcontainer.json to the newest allowed versions. Only ever a warning: init still succeeds. */
+function refreshNewContainer(projectRoot, runRefresh) {
+  const warn = (reason) => console.warn(`Warning: ${reason} — the release's pins stay; ./adw.sh rebuild retries.`);
+  try {
+    const { changes, problems, majors } = runRefresh(projectRoot);
+    for (const line of changes) console.log(`Moved ${line}`);
+    for (const line of majors) console.log(`${line}; run npx @strobl_dev/adw@<new> upgrade`);
+    for (const line of problems) warn(line);
+  } catch (err) {
+    warn(`could not look up the newest versions (${err.message})`);
+  }
+}
+
 /** Write the container files for `config` and print what happened plus the next steps. */
-export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env }, config) {
+export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env }, config, { runRefresh = refresh } = {}) {
   const backend = config.ticketing?.backend || 'file';
   const { written, skipped, kept, synced } = writeContainerFiles(projectRoot, {
     name: config.project?.name || path.basename(projectRoot),
@@ -252,6 +266,7 @@ export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env
   });
   for (const f of written) console.log(`Wrote ${f}`);
   for (const f of skipped) console.log(`${f} exists — left untouched.`);
+  if (written.includes(DEVCONTAINER_FILE)) refreshNewContainer(projectRoot, runRefresh);
   if (synced) console.log(`Certificates in ${CERTS_DIR}/: ${synced.copied.length} copied, ${synced.removed.length} removed.`);
   for (const k of kept) console.log(`${k} is already set in .adw/.env — left untouched.`);
   if (env.AGENT_CA_DIR === '' && !kept.includes('AGENT_CA_DIR')) {
@@ -275,7 +290,7 @@ export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env
  * The `--answers` path is a scripted prompter, so interactive and non-interactive init share
  * exactly one interview code path.
  */
-export async function cmdInit(projectRoot, { prompter, runSkill } = {}) {
+export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = {}) {
   assertCurrentLayout(projectRoot);
   const dest = path.join(projectRoot, PROJECT_FILE);
   let active = prompter;
@@ -297,7 +312,7 @@ export async function cmdInit(projectRoot, { prompter, runSkill } = {}) {
       if (!/^y(es)?$/i.test(ow)) {
         console.log('.adw/project.json left untouched.');
         const container = await askContainer(active, projectRoot);
-        if (container.enabled) setUpContainer(projectRoot, container, readExistingConfig(dest));
+        if (container.enabled) setUpContainer(projectRoot, container, readExistingConfig(dest), { runRefresh });
         return 0;
       }
     }
@@ -305,6 +320,7 @@ export async function cmdInit(projectRoot, { prompter, runSkill } = {}) {
     const answers = await runInterview(active, { detectRepoSlug, projectRoot });
     const config = { ...buildProjectConfig(answers), skills: await askSkills(active) };
     const container = await askContainer(active, projectRoot);
+    if (container.enabled) config.container = { updates: 'latest' };
     fs.mkdirSync(path.join(projectRoot, ADW_DIR), { recursive: true });
     fs.writeFileSync(dest, JSON.stringify(config, null, 2) + '\n');
 
@@ -312,7 +328,7 @@ export async function cmdInit(projectRoot, { prompter, runSkill } = {}) {
     const wanted = Object.keys(config.skills).filter((name) => config.skills[name]);
     reportSkills(installSkills(projectRoot, wanted, runSkill ? { run: runSkill } : {}));
     if (container.enabled) {
-      setUpContainer(projectRoot, container, config);
+      setUpContainer(projectRoot, container, config, { runRefresh });
       return 0;
     }
 

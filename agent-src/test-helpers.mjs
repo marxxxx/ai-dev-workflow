@@ -36,6 +36,7 @@ export const FAKE_NPX = (() => {
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (process.env.FAKE_NPX_LOG) fs.appendFileSync(process.env.FAKE_NPX_LOG, JSON.stringify(args) + '\\n');
+if (args.includes('outdated')) { console.error('fake npx: no network in tests'); process.exit(1); }
 if (process.env.FAKE_NPX_FAIL) { console.error('fake npx failure'); process.exit(1); }
 const [, ref] = /\\/tree\\/([0-9a-f]+)\\//.exec(args[3]) || [];
 const name = args[3].split('/').pop();
@@ -77,6 +78,20 @@ process.stdout.write(text.replace(/"\\/p(?=[/"])/g, JSON.stringify(root).slice(0
   return `${file}.cmd`;
 })();
 
+/** A stand-in for `npm view` (lib/refresh.mjs runs ADW_NPM instead of npm): it always fails, so no test reaches the registry. */
+export const FAKE_NPM = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-fake-npm-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'npm');
+  fs.writeFileSync(file, `#!${process.execPath}
+console.error('fake npm: no network in tests');
+process.exit(1);
+`, { mode: 0o755 });
+  if (process.platform !== 'win32') return file;
+  fs.writeFileSync(`${file}.cmd`, `@"${process.execPath}" "%~dp0npm" %*\r\n`);
+  return `${file}.cmd`;
+})();
+
 /**
  * Run the generator CLI as a subprocess. Returns { status, stdout, stderr }.
  * stdin is empty (never a TTY), matching how the tool runs in CI. `npx` is FAKE_NPX, `docker` FAKE_DOCKER.
@@ -86,7 +101,7 @@ export function runCli(args, { cwd, env = {} } = {}) {
     cwd: cwd || process.cwd(),
     input: '',
     encoding: 'utf8',
-    env: { ...process.env, ADW_NPX: FAKE_NPX, ADW_DOCKER: FAKE_DOCKER, ...env },
+    env: { ...process.env, ADW_NPX: FAKE_NPX, ADW_DOCKER: FAKE_DOCKER, ADW_NPM: FAKE_NPM, ...env },
   });
   if (res.error) throw res.error;
   return { status: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };

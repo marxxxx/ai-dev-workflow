@@ -9,7 +9,11 @@ import { PROJECT_FILE } from './constants.mjs';
 import { PassThrough } from 'node:stream';
 import { cmdInit, createScriptedPrompter, buildProjectConfig } from '../generate.mjs';
 import { createReadlinePrompter } from './onboard.mjs';
-import { makeTmpRoot } from '../test-helpers.mjs';
+import { refresh } from './refresh.mjs';
+import { makeTmpRoot, FAKE_NPM } from '../test-helpers.mjs';
+
+// In-process init runs the real refresh unless a test injects one: every lookup tool fails, none reaches the network.
+process.env.ADW_NPX = process.env.ADW_DOCKER = process.env.ADW_NPM = FAKE_NPM;
 
 /** Collect console.log output until restore(). */
 function captureLog() {
@@ -133,8 +137,8 @@ test('cmdInit with container.enabled y writes the container files for the chosen
   try {
     const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'dotnet' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')), { ...buildProjectConfig(GITHUB_ANSWERS), skills: { 'show-me': false } },
-      'container answers are not stored in .adw/project.json');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')), { ...buildProjectConfig(GITHUB_ANSWERS), skills: { 'show-me': false }, container: { updates: 'latest' } },
+      'only the update mode is stored in .adw/project.json, not the container answers');
     assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes('/dotnet-stack:'));
     assert.ok(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('gh auth setup-git'));
     for (const f of ['.devcontainer/devcontainer.json', '.gitignore', '.gitattributes']) {
@@ -429,4 +433,58 @@ test('readline prompter: a Ctrl-C between questions rejects the next one', async
     t.input.write('\x03');
     await assert.rejects(p.ask('Continue', 'k', 'y'), (e) => e.interrupted === true);
   } finally { p.close(); }
+});
+
+/** A `run` for refresh: only the claude-code harness lookup answers, with 2.1.340 as newest. */
+function harnessRun(cmd, args) {
+  if (cmd === 'npm') {
+    return { status: 0, stderr: '', stdout: JSON.stringify({ time: { '2.1.340': '2026-01-01' }, 'dist-tags': { latest: '2.1.340' } }) };
+  }
+  return { status: 1, stdout: '', stderr: `${cmd} unavailable` };
+}
+
+test('init with a container writes container.updates latest and refreshes the new devcontainer.json', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const log = captureLog();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude' } };
+    const runRefresh = (r) => refresh(r, { run: harnessRun, log: () => {} });
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, { updates: 'latest' });
+    assert.match(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'), /"version": "2\.1\.340"/);
+    assert.match(log.text(), /claude-code version 2\.1\.336 → 2\.1\.340/);
+  } finally {
+    log.restore();
+    cleanup();
+  }
+});
+
+test('init: a failed refresh is a warning, init exits 0', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const orig = console.warn;
+  const warned = [];
+  console.warn = (...a) => warned.push(a.join(' '));
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node' } };
+    const runRefresh = () => { throw new Error('boom'); };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
+    assert.ok(fs.existsSync(path.join(root, '.devcontainer/devcontainer.json')));
+    assert.match(warned.join('\n'), /Warning: .*boom.* — the release's pins stay; \.\/adw\.sh rebuild retries\./);
+  } finally {
+    console.warn = orig;
+    cleanup();
+  }
+});
+
+test('init without a container, or declining the overwrite, writes no container.updates', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(FILE_ANSWERS) }), 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, undefined);
+    const answers = { ...FILE_ANSWERS, container: { enabled: 'y', stack: 'node' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh: () => ({ changes: [], problems: [], majors: [] }) }), 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, undefined);
+  } finally {
+    cleanup();
+  }
 });
