@@ -73,7 +73,7 @@ test('syncCerts throws for a relative or missing caDir', () => {
 // --- launcher template (main, env, args) and renderLaunchers ---
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { parseEnvFile, loadEnv, npxInvocation, upArgs, execArgs, refreshArgs, updateMode, main, configHash, HASH_FILE } from '../container/launch.mjs';
+import { parseEnvFile, loadEnv, npxInvocation, upArgs, execArgs, refreshArgs, refreshCwd, updateMode, main, configHash, HASH_FILE, ADW_NAME } from '../container/launch.mjs';
 import { renderLaunchers } from './launchers.mjs';
 import { DEVCONTAINER_FILE, COMPOSE_FILES, LAUNCHERS, BANNER_PREFIX, CONFIG_HASH_FILE } from './constants.mjs';
 
@@ -228,6 +228,33 @@ test('refresh runs the generator refresh on the host and neither starts the cont
       assert.deepEqual(logs, []);
       assert.equal(fs.existsSync(path.join(root, HASH_FILE)), false);
     }
+  } finally { cleanup(); }
+});
+
+test('refreshCwd: the project itself, unless the project is the adw package (npx would take it for the package)', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.equal(refreshCwd(root, { name: '@x/adw', tmp: '/t' }), root);
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@x/other' }));
+    assert.equal(refreshCwd(root, { name: '@x/adw', tmp: '/t' }), root);
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: '@x/adw' }));
+    assert.equal(refreshCwd(root, { name: '@x/adw', tmp: '/t' }), '/t');
+    fs.writeFileSync(path.join(root, 'package.json'), '{ not json');
+    assert.equal(refreshCwd(root, { name: '@x/adw', tmp: '/t' }), root);
+  } finally { cleanup(); }
+});
+
+test('main: in the adw repo itself refresh runs outside the project; up and exec stay in it', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: ADW_NAME }));
+    const { calls } = runMain(['refresh'], root);
+    assert.notEqual(calls[0].o.cwd, root);
+    const rebuild = runMain(['rebuild'], root);
+    assert.ok(isRefresh(rebuild.calls[0].a));
+    assert.notEqual(rebuild.calls[0].o.cwd, root);
+    assert.equal(rebuild.calls[1].o.cwd, root);
   } finally { cleanup(); }
 });
 

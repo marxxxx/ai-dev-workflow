@@ -8,12 +8,14 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const CLI = '@devcontainers/cli@@@DEVCONTAINER_CLI@@';
 const ADW = '@@PACKAGE_SPEC@@';
+export const ADW_NAME = ADW.slice(0, ADW.lastIndexOf('@'));
 
 const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
 export const HASH_FILE = '.adw/.devcontainer.sha256';
@@ -149,6 +151,18 @@ export const execArgs = (root, argv) =>
 export const refreshArgs = (root, { dryRun = false } = {}) =>
   ['--yes', ADW, 'refresh', '--root', root, ...(dryRun ? ['--dry-run'] : [])];
 
+/**
+ * Where `npx <adw> refresh` runs: the project, so its .npmrc applies; but outside it when the project is the
+ * adw package itself, which npx would otherwise take for the requested package (and find no `adw` bin).
+ */
+export function refreshCwd(root, { name = ADW_NAME, tmp = os.tmpdir() } = {}) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))?.name === name ? tmp : root;
+  } catch {
+    return root;
+  }
+}
+
 /** The project's `container.updates` ('latest' | 'pinned'); a missing file or key means 'latest'. */
 export function updateMode(root) {
   try {
@@ -172,14 +186,14 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     } else if (isUsableCaDir(full.AGENT_CA_DIR)) syncCerts(full.AGENT_CA_DIR, path.join(root, '.devcontainer', 'certs'));
     else log(`AGENT_CA_DIR=${full.AGENT_CA_DIR} is not an existing absolute directory; certificates are not copied.`);
   }
-  const run = (npxArgs, stdio) => {
+  const run = (npxArgs, stdio, cwd = root) => {
     const { command, args, shell } = npxInvocation(platform, npxArgs, { execPath, exists });
-    const result = spawn(command, args, { cwd: root, env: full, shell, stdio });
+    const result = spawn(command, args, { cwd, env: full, shell, stdio });
     if (result.error) log(`Could not run npx: ${result.error.message}`);
     return result.status ?? 1;
   };
   if (argv[0] === 'refresh' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--dry-run'))) {
-    return run(refreshArgs(root, { dryRun: argv.length === 2 }), 'inherit');
+    return run(refreshArgs(root, { dryRun: argv.length === 2 }), 'inherit', refreshCwd(root));
   }
   const rebuild = argv[0] === 'rebuild' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--force'));
   const force = rebuild && argv.length === 2;
@@ -188,7 +202,7 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   let updated = false;
   if (rebuild && !force && updateMode(root) === 'latest') {
     const before = configHash(root);
-    const refreshed = run(refreshArgs(root), 'inherit');
+    const refreshed = run(refreshArgs(root), 'inherit', refreshCwd(root));
     if (refreshed !== 0) {
       log('Could not look up newer versions; nothing was rebuilt. ./adw.sh rebuild --force recreates the container with the current pins.');
       return refreshed;
