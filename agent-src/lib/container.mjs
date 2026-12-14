@@ -46,9 +46,9 @@ export function detectStack(projectRoot) {
 
 /** The published Feature pins of agent-src/config/features.json; throws when no base image is pinned. */
 export function loadFeaturesConfig(file = FEATURES_CONFIG) {
-  const { registry, base, devcontainerCli, features } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { registry, base, devcontainerCli, features, harnesses } = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (!base) throw new Error('agent-src/config/features.json pins no published base image');
-  return { registry, base, devcontainerCli, features };
+  return { registry, base, devcontainerCli, features, harnesses };
 }
 
 /** Feature ids of a setup, in devcontainer.json order. */

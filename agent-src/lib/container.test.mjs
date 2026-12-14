@@ -310,6 +310,8 @@ test('loadFeaturesConfig reads the pins and refuses a features.json without a ba
   const real = loadFeaturesConfig();
   assert.match(real.base, /@sha256:[0-9a-f]{64}$/);
   assert.ok(real.features.toolstack);
+  assert.equal(real.harnesses['claude-code'].package, '@anthropic-ai/claude-code');
+  assert.match(real.harnesses['claude-code'].version, /^\d+\.\d+\.\d+$/);
   const { root, cleanup } = makeTmpRoot();
   try {
     const file = path.join(root, 'features.json');

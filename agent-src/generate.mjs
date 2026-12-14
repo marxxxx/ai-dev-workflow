@@ -31,7 +31,7 @@
 // re-exports the public API for back-compat with in-process tests and external importers.
 // The implementation lives in the feature modules under agent-src/lib/:
 //   constants · serialize · identity · config · tokens · units · ticketing · renderers ·
-//   onboard · pipeline · upgrade · skills · layout · container · devcontainer-migrate · pins
+//   onboard · pipeline · upgrade · skills · layout · container · devcontainer-migrate · pins · refresh
 //
 // Zero dependencies: node builtins only. Writes LF line endings on every platform.
 
@@ -46,6 +46,7 @@ import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from '
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
+import { readUpdateMode } from './lib/refresh.mjs';
 import { migrateCompose } from './lib/devcontainer-migrate.mjs';
 import { keepOwnLaunchers, keptLauncherNote } from './lib/launchers.mjs';
 
@@ -115,8 +116,12 @@ function main() {
     }
     process.exit(code);
   }
+  let project;
+  let mode;
   try {
     assertCurrentLayout(projectRoot);
+    project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
+    ({ mode } = readUpdateMode(project));
   } catch (err) {
     console.error(err.message);
     process.exit(1);
@@ -139,9 +144,8 @@ function main() {
   }
   const status = command === 'check' ? checkAll(outputs, projectRoot) : (writeAll(outputs, projectRoot), 0);
   // Missing skills are not drift: point at them, keep the exit status.
-  const project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
   for (const line of skillWarnings(projectRoot, project)) console.warn(line);
-  for (const line of pinWarnings(projectRoot)) console.warn(line);
+  for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
   process.exit(status);
 }
 
@@ -179,6 +183,13 @@ function upgrade(projectRoot, dryRun) {
     console.error(`Generation failed: ${err.message}`);
     return 1;
   }
+  let mode;
+  try {
+    ({ mode } = readUpdateMode(readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false)));
+  } catch (err) {
+    console.error(err.message);
+    return 1;
+  }
   // A launcher of the user's own whose <file>.orig exists already stops the run before anything is written.
   if (fs.existsSync(path.join(projectRoot, DEVCONTAINER_FILE)) || fs.existsSync(path.join(projectRoot, COMPOSE_FILES.base))) {
     keepOwnLaunchers(projectRoot, Object.values(LAUNCHERS), { dryRun: true });
@@ -190,7 +201,7 @@ function upgrade(projectRoot, dryRun) {
     console.log('Dry run: the remaining upgrade steps are listed once the compose setup is migrated.');
     return 0;
   }
-  const bumped = bumpProjectPins(projectRoot, { dryRun });
+  const bumped = bumpProjectPins(projectRoot, { dryRun, mode });
   for (const { file, changes: pins } of bumped) {
     console.log(`${dryRun ? 'Would bump' : 'Bumped'} ${file}: ${pins.map((c) => `${c.from} → ${c.to}`).join(', ')}`);
   }
@@ -221,7 +232,7 @@ function upgrade(projectRoot, dryRun) {
   for (const rel of keepOwnLaunchers(projectRoot, outputs.map((o) => o.path), { dryRun })) console.log(keptLauncherNote(rel, dryRun));
   if (!dryRun) writeAll(outputs, projectRoot);
   reportSkills(syncSkills(projectRoot, { dryRun }), { dryRun });
-  if (!dryRun) for (const line of pinWarnings(projectRoot)) console.warn(line);
+  if (!dryRun) for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
   if (compose.status === 'migrated') printComposeFollowUps(compose, console.log);
   if (dryRun) console.log(`Dry run: would generate ${outputs.length} file(s); nothing was written.`);
   return 0;

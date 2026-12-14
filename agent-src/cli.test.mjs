@@ -583,6 +583,35 @@ test('upgrade bumps the pins textually; --dry-run only reports', () => {
   }
 });
 
+test('upgrade moves the base digest in pinned mode', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, container: { updates: 'pinned' } });
+  try {
+    const { file } = seedOldPins(root);
+    const real = runWithNpxLog(root, ['upgrade', '--root', root]);
+    assert.equal(real.status, 0, real.stderr);
+    assert.match(real.stdout, /Bumped \.devcontainer\/devcontainer\.json: .*base@sha256:000000000000 → base@sha256:/);
+    const after = fs.readFileSync(file, 'utf8');
+    assert.ok(!after.includes(OLD_BASE));
+    assert.ok(after.includes(JSON.parse(fs.readFileSync(new URL('./config/features.json', import.meta.url), 'utf8')).base));
+  } finally {
+    cleanup();
+  }
+});
+
+test('generate, check and upgrade refuse an unknown container.updates value', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, container: { updates: 'lastest' } });
+  try {
+    seedOldPins(root);
+    for (const command of ['generate', 'check', 'upgrade']) {
+      const { status, stderr } = runCli([command, '--root', root]);
+      assert.equal(status, 1, command);
+      assert.match(stderr, /\.adw\/project\.json: container\.updates must be "latest" or "pinned" \(got "lastest"\)/, command);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
 // ---- the old compose setup → Dev Container (`upgrade`; FAKE_DOCKER prints the compose config) ----
 
 const OLD_SH = [
