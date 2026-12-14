@@ -5,18 +5,18 @@
   "devcontainerCli": "0.92.0",
   "features": {
     "azure-cli": "1.0.0",
-    "claude-code": "1.0.0",
-    "codex": "1.0.0",
+    "claude-code": "1.0.1",
+    "codex": "1.0.1",
     "context7": "1.0.0",
     "docker-in-docker": "1.0.0",
-    "dotnet-stack": "1.0.2",
+    "dotnet-stack": "1.0.3",
     "github-cli": "1.0.0",
     "node-stack": "1.0.0",
-    "opencode": "1.0.0",
+    "opencode": "1.0.1",
     "playwright": "1.0.0",
-    "serena": "1.0.1",
-    "superpowers": "1.0.0",
+    "serena": "1.0.2",
+    "superpowers": "1.0.1",
     "tea": "1.0.0",
-    "toolstack": "1.0.7"
+    "toolstack": "1.0.8"
   }
 }
