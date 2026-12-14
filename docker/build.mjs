@@ -220,15 +220,18 @@ function pushBase({ tag, repository, digestsFile }) {
   return 0;
 }
 
-function buildBase({ tag, noCache, cacheFrom }) {
+// True (after naming each drift) when the derived files are not in step with tools/inventory.json.
+function drifts(drifted) {
+  const drift = drifted();
+  for (const line of drift) console.error(`drift: ${line}`);
+  if (drift.length) console.error('Tool pins, Feature versions or the base image drifted from tools/inventory.json; run node docker/tools/inventory.mjs sync first.');
+  return drift.length > 0;
+}
+
+function buildBase({ tag, noCache, cacheFrom, drifted, spawn }) {
+  if (drifts(drifted)) return 1;
   const plan = basePlan({ tag, revision: gitRevision(), noCache, cacheFrom });
-  const drift = findDrift();
-  if (drift.length) {
-    for (const line of drift) console.error(`drift: ${line}`);
-    console.error('Tool pins drifted from tools/inventory.json; run node docker/tools/inventory.mjs sync first.');
-    return 1;
-  }
-  const status = docker([plan]);
+  const status = docker([plan], spawn);
   if (status === 0) console.log(`\nBuilt ${BASE.image}:${tag} (also tagged latest).`);
   return status;
 }
@@ -253,13 +256,8 @@ export function main(args, { findDrift: drifted = findDrift, spawn = spawnSync, 
   if (cmd !== 'base' && args.includes('--cache-from')) throw new Error('--cache-from applies only to the base command');
   if (cmd === 'push-base') return pushBase({ tag, repository: option(args, '--repository'), digestsFile: option(args, '--digests-file') });
   if (cmd === 'published') return buildPublished({ spawn, featuresConfig: featuresConfig ?? loadFeaturesConfig() });
-  if (cmd === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from') });
-  const drift = drifted();
-  if (drift.length) {
-    for (const line of drift) console.error(`drift: ${line}`);
-    console.error('Tool pins, Feature versions or the base image drifted from tools/inventory.json; run node docker/tools/inventory.mjs sync first.');
-    return 1;
-  }
+  if (cmd === 'base') return buildBase({ tag, noCache: args.includes('--no-cache'), cacheFrom: option(args, '--cache-from'), drifted, spawn });
+  if (drifts(drifted)) return 1;
   const basePlanArgs = basePlan({ tag, revision: gitRevision(), noCache: args.includes('--no-cache') });
   let status = docker([basePlanArgs], spawn);
   if (status !== 0) return status;
