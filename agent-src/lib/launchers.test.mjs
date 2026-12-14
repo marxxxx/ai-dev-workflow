@@ -73,7 +73,7 @@ test('syncCerts throws for a relative or missing caDir', () => {
 // --- launcher template (main, env, args) and renderLaunchers ---
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { parseEnvFile, loadEnv, npxInvocation, upArgs, execArgs, main, configHash, HASH_FILE } from '../container/launch.mjs';
+import { parseEnvFile, loadEnv, npxInvocation, upArgs, execArgs, refreshArgs, updateMode, main, configHash, HASH_FILE } from '../container/launch.mjs';
 import { renderLaunchers } from './launchers.mjs';
 import { DEVCONTAINER_FILE, COMPOSE_FILES, LAUNCHERS, BANNER_PREFIX, CONFIG_HASH_FILE } from './constants.mjs';
 
@@ -173,12 +173,95 @@ test('main: returns the exit status of the command and stops when up fails', () 
   } finally { cleanup(); }
 });
 
-test('main: rebuild removes the existing container and does not exec', () => {
+test('main: rebuild --force removes the existing container and does not exec', () => {
   const { root, cleanup } = makeTmpRoot();
   try {
-    const { calls } = runMain(['rebuild'], root);
+    const { calls } = runMain(['rebuild', '--force'], root);
     assert.equal(calls.length, 1);
     assert.ok(calls[0].a.includes('--remove-existing-container'));
+  } finally { cleanup(); }
+});
+
+const withUpdates = (root, updates) => {
+  fs.mkdirSync(path.join(root, '.adw'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.adw', 'project.json'), JSON.stringify({ container: { updates } }));
+};
+const isRefresh = (a) => a.includes('refresh');
+const isRecreate = (a) => a.includes('up') && a.includes('--remove-existing-container');
+
+test('updateMode: missing file or key is latest; pinned is read', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.equal(updateMode(root), 'latest');
+    fs.mkdirSync(path.join(root, '.adw'));
+    fs.writeFileSync(path.join(root, '.adw', 'project.json'), '{}');
+    assert.equal(updateMode(root), 'latest');
+    withUpdates(root, 'pinned');
+    assert.equal(updateMode(root), 'pinned');
+  } finally { cleanup(); }
+});
+
+test('refreshArgs runs the generator refresh on the root', () => {
+  assert.deepEqual(refreshArgs('/r').slice(2), ['refresh', '--root', '/r']);
+  assert.equal(refreshArgs('/r')[0], '--yes');
+});
+
+test('rebuild in latest mode runs refresh, then recreates when the config changed', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    const { calls, logs, status } = runMain(['rebuild'], root, {}, [], (a) => {
+      if (isRefresh(a)) fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{"changed":true}');
+    });
+    assert.equal(status, 0);
+    assert.equal(calls.length, 2);
+    assert.ok(isRefresh(calls[0].a));
+    assert.equal(calls[0].o.stdio, 'inherit');
+    assert.ok(isRecreate(calls[1].a));
+    assert.deepEqual(logs, ['Updated .devcontainer/devcontainer.json; commit it with devcontainer-lock.json so the others follow.']);
+  } finally { cleanup(); }
+});
+
+test('rebuild: nothing to update does not recreate', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    const { calls, logs, status } = runMain(['rebuild'], root);
+    assert.equal(status, 0);
+    assert.equal(calls.length, 1);
+    assert.ok(isRefresh(calls[0].a));
+    assert.deepEqual(logs, ['Up to date; the container was not recreated (./adw.sh rebuild --force recreates it anyway).']);
+  } finally { cleanup(); }
+});
+
+test('rebuild: a failed refresh does not recreate', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    const { calls, logs, status } = runMain(['rebuild'], root, {}, [1]);
+    assert.equal(status, 1);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(logs, ['Could not look up newer versions; nothing was rebuilt. ./adw.sh rebuild --force recreates the container with the current pins.']);
+  } finally { cleanup(); }
+});
+
+test('rebuild --force recreates without refresh', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const { calls, logs } = runMain(['rebuild', '--force'], root);
+    assert.equal(calls.length, 1);
+    assert.ok(isRecreate(calls[0].a));
+    assert.deepEqual(logs, []);
+  } finally { cleanup(); }
+});
+
+test('rebuild in pinned mode recreates without refresh', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withUpdates(root, 'pinned');
+    const { calls } = runMain(['rebuild'], root);
+    assert.equal(calls.length, 1);
+    assert.ok(isRecreate(calls[0].a));
   } finally { cleanup(); }
 });
 
@@ -357,7 +440,7 @@ test('main: rebuild stores the hash too', () => {
   const { root, cleanup } = makeTmpRoot();
   try {
     withDevcontainer(root);
-    const { calls, logs } = runMain(['rebuild'], root);
+    const { calls, logs } = runMain(['rebuild', '--force'], root);
     assert.deepEqual(logs, []);
     assert.equal(calls.length, 1);
     assert.equal(fs.readFileSync(path.join(root, HASH_FILE), 'utf8').trim(), configHash(root));
@@ -370,7 +453,7 @@ test('main: up writes its output to stderr; the command keeps the terminal', () 
     const { calls } = runMain(['x'], root);
     assert.deepEqual(calls[0].o.stdio, ['inherit', 2, 'inherit']);
     assert.equal(calls[1].o.stdio, 'inherit');
-    assert.deepEqual(runMain(['rebuild'], root).calls[0].o.stdio, ['inherit', 2, 'inherit']);
+    assert.deepEqual(runMain(['rebuild', '--force'], root).calls[0].o.stdio, ['inherit', 2, 'inherit']);
   } finally { cleanup(); }
 });
 

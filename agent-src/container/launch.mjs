@@ -1,6 +1,8 @@
 // @@BANNER@@
 // Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
-// ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild recreates the container.
+// ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild [--force] looks up newer
+// versions (container.updates "latest") and recreates the container when they changed the config;
+// --force, or "pinned", recreates it unconditionally.
 // A changed .devcontainer/ recreates the container on the next start.
 
 import crypto from 'node:crypto';
@@ -143,6 +145,18 @@ export const upArgs = (root, { rebuild = false } = {}) =>
 export const execArgs = (root, argv) =>
   ['--yes', CLI, 'exec', '--workspace-folder', root, ...(argv.length ? argv : ['bash'])];
 
+export const refreshArgs = (root) => ['--yes', ADW, 'refresh', '--root', root];
+
+/** The project's `container.updates` ('latest' | 'pinned'); a missing file or key means 'latest'. */
+export function updateMode(root) {
+  try {
+    const project = JSON.parse(fs.readFileSync(path.join(root, '.adw', 'project.json'), 'utf8'));
+    return project?.container?.updates === 'pinned' ? 'pinned' : 'latest';
+  } catch {
+    return 'latest';
+  }
+}
+
 /** Run the launcher; returns the exit status. */
 export function main(argv, { root, env, spawn = spawnSync, platform = process.platform, log = console.error, execPath, exists }) {
   if (fs.existsSync(path.join(root, '.adw', 'compose.yml'))) {
@@ -162,7 +176,22 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     if (result.error) log(`Could not run npx: ${result.error.message}`);
     return result.status ?? 1;
   };
-  const rebuild = argv.length === 1 && argv[0] === 'rebuild';
+  const rebuild = argv[0] === 'rebuild' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--force'));
+  const force = rebuild && argv.length === 2;
+  let updated = false;
+  if (rebuild && !force && updateMode(root) === 'latest') {
+    const before = configHash(root);
+    const refreshed = run(refreshArgs(root), 'inherit');
+    if (refreshed !== 0) {
+      log('Could not look up newer versions; nothing was rebuilt. ./adw.sh rebuild --force recreates the container with the current pins.');
+      return refreshed;
+    }
+    if (configHash(root) === before) {
+      log('Up to date; the container was not recreated (./adw.sh rebuild --force recreates it anyway).');
+      return 0;
+    }
+    updated = true;
+  }
   const hashFile = path.join(root, HASH_FILE);
   const stored = fs.existsSync(hashFile) ? fs.readFileSync(hashFile, 'utf8').trim() : null;
   const changed = stored !== null && stored !== configHash(root);
@@ -174,6 +203,7 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     fs.mkdirSync(path.dirname(hashFile), { recursive: true });
     fs.writeFileSync(hashFile, `${configHash(root)}\n`);
   }
+  if (up === 0 && updated) log('Updated .devcontainer/devcontainer.json; commit it with devcontainer-lock.json so the others follow.');
   if (up !== 0 || rebuild) return up;
   return run(execArgs(root, argv), 'inherit');
 }
