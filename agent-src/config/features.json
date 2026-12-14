@@ -9,14 +9,14 @@
     "codex": "1.0.1",
     "context7": "1.0.0",
     "docker-in-docker": "1.0.0",
-    "dotnet-stack": "1.0.3",
+    "dotnet-stack": "1.0.4",
     "github-cli": "1.0.0",
-    "node-stack": "1.0.0",
+    "node-stack": "1.0.1",
     "opencode": "1.0.1",
     "playwright": "1.0.0",
     "serena": "1.0.2",
     "superpowers": "1.0.1",
     "tea": "1.0.0",
-    "toolstack": "1.0.8"
+    "toolstack": "1.0.9"
   }
 }
