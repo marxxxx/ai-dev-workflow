@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria (optional date, change/remove, HTTP 400, overdue API filter, date display, \"überfällig\" marker, \"nur überfällige\" control) are covered in the spec and the diff.",
+    "scope": "The diff adds an unrelated .adw/project.json agentDev setting, a viewport meta tag, extra empty/error status messages, a 'overdue=false' filter and a browser-preflight test harness, none of which the ticket asked for.",
+    "tests": "Store and HTTP tests are thorough (leap years, UTC rollover, atomic rejection, filters, invalid filter values) and no existing test was weakened. The UI is only covered by a manual Playwright script, which can fail across UTC midnight.",
+    "conventions": "The change keeps to zero dependencies, uses ValidationError mapped to HTTP 400, adds data-testid on every new element, and was done test-first, but it adds a spec doc and project config outside the repo's norms.",
+    "architecture": "Date logic and overdue computation sit in the store with an injectable clock, and the app route only filters. The filter parsing lives inline in the route handler, and the page script grows heavier.",
+    "codeQuality": "Validation is strict and atomic (the update works on a copy) and the overdue status is computed fresh; the redundant length check on the regex and the duplicated 'today' computation are minor."
+  },
+  "error": null
+}

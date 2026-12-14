@@ -78,8 +78,8 @@ Never close an issue — that is the human's acceptance.
 
 ## Pull Requests
 
-Always open PRs as drafts; the human reviewer publishes them after reviewing and testing. `tea` has
-no draft flag: Gitea treats a `WIP:` title prefix as a draft (work in progress).
+Always open PRs as drafts; the human reviewer publishes them after reviewing and testing. Gitea
+treats a `WIP:` title prefix as a draft (work in progress).
 
 ```bash
 tea pulls create --login "{{ticketing.gitea.login}}" --repo {{repo.slug}} \

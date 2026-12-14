@@ -1,0 +1,222 @@
+{
+  "schema": 2,
+  "task": "demo-todo",
+  "harness": "opencode",
+  "fingerprint": {
+    "adw": {
+      "version": "0.44.1",
+      "sha": "472b623a0b16718f650cb3e95c582422c99334ea",
+      "dirty": true
+    },
+    "skill": {
+      "claude": "e9f0f27639123b05072018fa218744463d0e9136a0f4b65e85103ee6cffaf807",
+      "codex": "e9f0f27639123b05072018fa218744463d0e9136a0f4b65e85103ee6cffaf807",
+      "opencode": "e9f0f27639123b05072018fa218744463d0e9136a0f4b65e85103ee6cffaf807",
+      "includes": "230a82ab1bd33092042ae3c01e4531223657d430e4be793cb7e6198d0f275906:deecc57098e7c1f2befcdc8f08b017528f598dd64d08d59d067de478c85da88b"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-node:latest",
+      "id": "sha256:ec96e5a012f63ae77a8b6b5248eaba3c200a80f9ca4ee172bd8ad4b5c152d09d",
+      "inventory": "7234ddb9da3e87432bc30acfc114f4c96a11871f8b7d2849b1836af0e96a6ae5",
+      "harnessVersion": "2.4.4",
+      "superpowers": "22f0b463e7a5e579904dd6211a520321035526f7"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "2c65670c84776495607cad74a33033204c554da1a2e4e73b3c4048f9daf012ff",
+      "lib": "d66a7f2d0653f369adc1477cd450f99c21a01555830552e4e7a17562495fca45"
+    },
+    "config": "a4909ab6baa953566d2d849ffba7effc04b089e43d535064fa94c5784cab9db1",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "mistral/mistral-large-4",
+      "subagents": null,
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "0d61f066419fde2bb89bfb6ef4555276e358cc63d9c41fd757b3dad936d3ce11"
+  },
+  "calibration": "2026-10-12T1659Z",
+  "config": {
+    "model": "mistral/mistral-large-4",
+    "subagentModel": null,
+    "agentKwargs": {},
+    "repetitions": 1
+  },
+  "trials": [
+    {
+      "id": "opencode-1",
+      "reward": 0,
+      "contract": 0.8947,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 0,
+        "show_me_read": 0,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 5,
+        "architecture": 5,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven ACs: optional date-only dueDate, change and clear via null, 400 on invalid dates, the overdue filter, due-date display, the 'überfällig' marker, and the 'nur überfällige' control.",
+        "scope": "The change stays on the ticket, but it also restructures PATCH to validate before applying, adds a .adw/project.json setting and a .gitignore entry, and commits a spec document, none of which was requested.",
+        "tests": "New API tests cover create, update, clear, invalid dates, a rejected patch, done todos and the filter, and the existing assertion was extended rather than weakened; the UI is only checked by regex on the HTML, and there is no test for a due date of today.",
+        "conventions": "It uses ValidationError mapped to 400, adds no dependencies, gives the new UI elements data-testid attributes, and matches the existing naming and test style.",
+        "architecture": "Date validation, the overdue derivation and the filter all live in the store, app.mjs only parses the query param, and overdue is derived on read instead of being stored.",
+        "codeQuality": "The code is clear and handles edge cases such as 2026-02-30, null, non-string values and UTC comparison; minor nits are that the filter button's state lives in an aria-pressed attribute and that fetch errors in the page are not handled."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 16,
+        "agent": 647,
+        "verifier": 1,
+        "total": 704
+      },
+      "tokens": {
+        "input": 134814,
+        "output": 47825,
+        "cacheRead": 4618240,
+        "cacheWrite": 0,
+        "total": 4800879
+      },
+      "cost": 0.518079,
+      "ccusage": {
+        "ccusageTotal": 4800879,
+        "deviation": 0,
+        "warning": null,
+        "cost": 0.518079,
+        "models": {
+          "mistral-large-4": {
+            "input": 134814,
+            "output": 47825,
+            "cacheRead": 4618240,
+            "cacheWrite": 0,
+            "total": 4800879,
+            "cost": 0.518079
+          }
+        }
+      },
+      "userTokens": {
+        "total": 182596
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 0,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": false
+      },
+      "tools": {
+        "builtin": {},
+        "mcp": {
+          "serena": {},
+          "playwright": {},
+          "context7": {}
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 0,
+    "checkRates": {
+      "ticket_open": 1,
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 0,
+      "show_me_read": 0,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "no_screenshots_in_repo": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 4800879,
+      "cost": 0.518079,
+      "agent": 647
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 0,
+        "trials": 0
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 4,
+      "tests": 4,
+      "conventions": 5,
+      "architecture": 5,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

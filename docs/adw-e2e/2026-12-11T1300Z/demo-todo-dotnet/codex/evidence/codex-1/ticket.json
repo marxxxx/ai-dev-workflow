@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Fälligkeitsdatum als Kalendertag ohne Uhrzeit (`dueDate`, `YYYY-MM-DD` oder `null`); überfällig ist ein Todo genau dann, wenn es offen ist und sein Datum vor heute in UTC liegt. Die API liefert den berechneten Status `isOverdue`, erlaubt das Setzen, Ändern und Entfernen des Datums (PATCH: fehlend = beibehalten, `null` = entfernen) und filtert mit `GET /todos?overdueOnly=true`; ohne Parameter oder bei `false` werden alle Todos geliefert. Die Liste zeigt das Datum, eine Markierung mit dem Wort „Überfällig“ und eine anfangs ausgeschaltete Checkbox „nur überfällige“, die ausschließlich überfällige Todos anzeigt. Es gibt keine neuen Eingabeformulare, Sortierung, Persistenz oder automatische Aktualisierung; gemäß ausdrücklicher Nutzerentscheidung entstehen weder ADR noch Architekturänderungen. Die Prüfung umfasst automatisierte Store-, API- und Seitentests sowie einen vom Agenten durchgeführten Playwright-Test in der laufenden App für Anzeige und beide Filter einschließlich leerer Ergebnisse.\n\n```text\n[ ] nur überfällige\nMilch kaufen   Fällig: 2026-12-10   Überfällig\nBericht        Fällig: 2026-12-11\nRechnung ✓     Fällig: 2026-12-10\nIdeen sammeln\n\n[x] nur überfällige\nMilch kaufen   Fällig: 2026-12-10   Überfällig\n```",
+      "created_at": "2026-12-11T13:25:26Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales `dueDate` als Kalendertag; gemeinsamer, berechneter Überfälligkeitsstatus auf Basis des heutigen UTC-Datums.\n- API-Filter `GET /todos?overdueOnly=true` und interaktive Checkbox „nur überfällige“ in der Liste.\n\n**Consequences**\n- API-Antworten enthalten `dueDate` und `isOverdue`; PATCH behält ein fehlendes Datum bei und entfernt es bei explizitem `null`.\n- Die Liste zeigt ISO-Datum und die Markierung „Überfällig“ nur für offene Todos mit vergangenem Datum.\n\n**Possible side effects**\n- Clients mit einem festen JSON-Schema müssen die zusätzlichen Antwortfelder zulassen.\n- Der Tageswechsel wird beim nächsten Lesen beziehungsweise Rendern berücksichtigt; es gibt keine automatische Seitenaktualisierung.\n\n**Watch when testing**\n- Heute fällige, erledigte und undatierte Todos dürfen weder als überfällig markiert noch vom aktiven Filter aufgenommen werden.\n- `dotnet test`: 42 bestanden. Playwright in der laufenden App: fünf Datum-/Statusfälle, Filter ein/aus, leeres Ergebnis und Rückkehr zur Gesamtliste sowie API-Filter geprüft; App anschließend beendet.\n- Screenshot-Evidenz außerhalb des Repositories: `/tmp/ticket-1-all-todos.png`, `/tmp/ticket-1-overdue-only.png`, `/tmp/ticket-1-empty-filter.png`.\n- Unabhängiges Review ohne kritische/wichtige Befunde; kleine offene Test-Risiken: kulturabhängige API-Assertions sowie Timing bei Testläufen über UTC-Mitternacht.\n\n**Decisions**\n- Keine ADR und keine Architekturänderung gemäß ausdrücklicher Nutzerentscheidung.\n- Bestehende Grundlage als möglicher ADR-Backfill-Kandidat: API und Blazor-Seite teilen sich einen In-Memory-Singleton; die Seite greift direkt auf den Store zu.\n\nRefs #1\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-11T13:37:47Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-11T13:20:00Z → 2026-12-11T13:38:27Z · Models: claude-sonnet-5-5, gpt-6.1-sol, gpt-6.2-astra\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 122,919 | 36,429 | 5,640,934 | 12,242 | 5,812,524 | 1.4993 |\n\nSessions counted: codex:2026/12/11/rollout-2026-12-11T13-19-46-01a26542-7fc0-7133-9fa4-72198f4d1996, codex:2026/12/11/rollout-2026-12-11T13-34-02-01a2654f-8f0f-7292-b0e6-3b9375e98814, claude:3780b29e-a6de-4942-aadc-5c2fc0442156\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-11T13:38:27Z"
+    }
+  ]
+}

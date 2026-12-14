@@ -11,6 +11,9 @@
   "git": {
     "prTarget": "main"
   },
+  "container": {
+    "updates": "pinned"
+  },
   "skills": {
     "show-me": true
   }

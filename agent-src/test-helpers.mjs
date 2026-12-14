@@ -36,6 +36,7 @@ export const FAKE_NPX = (() => {
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (process.env.FAKE_NPX_LOG) fs.appendFileSync(process.env.FAKE_NPX_LOG, JSON.stringify(args) + '\\n');
+if (args.includes('outdated')) { console.error('fake npx: no network in tests'); process.exit(1); }
 if (process.env.FAKE_NPX_FAIL) { console.error('fake npx failure'); process.exit(1); }
 const [, ref] = /\\/tree\\/([0-9a-f]+)\\//.exec(args[3]) || [];
 const name = args[3].split('/').pop();
@@ -48,16 +49,59 @@ fs.writeFileSync('skills-lock.json', JSON.stringify({ version: 1, skills: { [nam
   return `${file}.cmd`;
 })();
 
+/** The `docker compose config` output of an untouched old template (dind and certificates overlays included). */
+export const COMPOSE_TEMPLATE_CONFIG = path.join(SRC_DIR, 'lib', 'fixtures', 'compose-template.json');
+
+/**
+ * A stand-in for `docker compose … config --no-interpolate --format json` (lib/devcontainer-migrate.mjs
+ * runs ADW_DOCKER instead of docker): it appends its argv to $FAKE_DOCKER_LOG and prints the JSON file
+ * $FAKE_DOCKER_CONFIG (default COMPOSE_TEMPLATE_CONFIG) with its `/p` project directory replaced by the
+ * `--project-directory` it was given, as the real fixtures record it. $FAKE_DOCKER_FAIL makes it fail.
+ */
+export const FAKE_DOCKER = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-fake-docker-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'docker');
+  fs.writeFileSync(file, `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (process.env.FAKE_DOCKER_LOG) fs.appendFileSync(process.env.FAKE_DOCKER_LOG, JSON.stringify(args) + '\\n');
+if (process.env.FAKE_DOCKER_FAIL) { console.error('some progress line\\nservice "ai-dev-workflow" has neither an image nor a build context specified'); process.exit(1); }
+if (args[0] !== 'compose' || !args.includes('config')) { console.error('fake docker: unsupported call ' + args.join(' ')); process.exit(1); }
+const root = args[args.indexOf('--project-directory') + 1];
+const text = fs.readFileSync(process.env.FAKE_DOCKER_CONFIG || ${JSON.stringify(COMPOSE_TEMPLATE_CONFIG)}, 'utf8');
+process.stdout.write(text.replace(/"\\/p(?=[/"])/g, JSON.stringify(root).slice(0, -1)));
+`, { mode: 0o755 });
+  if (process.platform !== 'win32') return file;
+  // Windows ignores shebangs: a .cmd wrapper, which devcontainer-migrate.mjs runs through a shell.
+  fs.writeFileSync(`${file}.cmd`, `@"${process.execPath}" "%~dp0docker" %*\r\n`);
+  return `${file}.cmd`;
+})();
+
+/** A stand-in for `npm view` (lib/refresh.mjs runs ADW_NPM instead of npm): it always fails, so no test reaches the registry. */
+export const FAKE_NPM = (() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-fake-npm-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'npm');
+  fs.writeFileSync(file, `#!${process.execPath}
+console.error('fake npm: no network in tests');
+process.exit(1);
+`, { mode: 0o755 });
+  if (process.platform !== 'win32') return file;
+  fs.writeFileSync(`${file}.cmd`, `@"${process.execPath}" "%~dp0npm" %*\r\n`);
+  return `${file}.cmd`;
+})();
+
 /**
  * Run the generator CLI as a subprocess. Returns { status, stdout, stderr }.
- * stdin is empty (never a TTY), matching how the tool runs in CI. `npx` is FAKE_NPX.
+ * stdin is empty (never a TTY), matching how the tool runs in CI. `npx` is FAKE_NPX, `docker` FAKE_DOCKER.
  */
 export function runCli(args, { cwd, env = {} } = {}) {
   const res = spawnSync(process.execPath, [GENERATE, ...args], {
     cwd: cwd || process.cwd(),
     input: '',
     encoding: 'utf8',
-    env: { ...process.env, ADW_NPX: FAKE_NPX, ...env },
+    env: { ...process.env, ADW_NPX: FAKE_NPX, ADW_DOCKER: FAKE_DOCKER, ADW_NPM: FAKE_NPM, ...env },
   });
   if (res.error) throw res.error;
   return { status: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };

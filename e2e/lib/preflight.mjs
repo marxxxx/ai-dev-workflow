@@ -34,7 +34,7 @@ export function runPreflight({ config, harnesses, tasks, exec = defaultExec, env
   tryExec('docker', ['info', '--format', '{{.ServerVersion}}']);
   for (const image of new Set(tasks.map((t) => config.tasks[t].baseImage))) {
     if (!tryExec('docker', ['image', 'inspect', '--format', '{{.Id}}', image])) continue;
-    const out = tryExec('docker', ['run', '--rm', '-e', 'AGENT_TOOLSTACK_ONLY=1', '--entrypoint', 'bash', image, '-lc',
+    const out = tryExec('docker', ['run', '--rm', '--entrypoint', 'bash', image, '-c',
       'claude --version; codex --version; opencode --version']) ?? '';
     for (const h of harnesses) {
       const v = harnessVersion(config, h);

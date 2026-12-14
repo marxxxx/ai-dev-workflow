@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// The toolstack Feature's postStartCommand (runs as the remote user): registers the MCP servers and
+// plugins of the installed Features with every installed harness and does the runtime setup.
+// Exits 0 even when a harness fails, so a broken user config never blocks the container start;
+// the failure names the file.
+// Started as root while /usr/local/share/adw/remote-user names another user, it refuses (exit 1).
+// --register-only: only the registration (MCP servers, plugins, Codex base config), into the config
+// dirs of $CLAUDE_CONFIG_DIR / $CODEX_HOME, for a harness started with another one. Exits 1 on a failure.
+import { spawnSync } from 'node:child_process';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { MARKERS_DIR, REMOTE_USER_FILE, STATE_DIR, configure, rootRefusal } from '../lib/configure.mjs';
+import { resolveWorkspace } from '../lib/runtime.mjs';
+
+function commandExists(name) {
+  return (process.env.PATH ?? '').split(path.delimiter).filter(Boolean).some(dir => {
+    const file = path.join(dir, name);
+    try {
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+// stdin closed: a CLI that would prompt fails instead of hanging the container start.
+function run(argv) {
+  const result = spawnSync(argv[0], argv.slice(1), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr || result.error?.message || '' };
+}
+
+let registerOnly;
+try {
+  registerOnly = parseArgs({ options: { 'register-only': { type: 'boolean' } } }).values['register-only'] ?? false;
+} catch (error) {
+  console.error(`adw-configure: ${error.message}\nusage: adw-configure [--register-only]`);
+  process.exit(2);
+}
+
+let remoteUser;
+try { remoteUser = readFileSync(REMOTE_USER_FILE, 'utf8').trim(); } catch { remoteUser = undefined; }
+const refusal = rootRefusal({ uid: process.getuid(), remoteUser });
+if (refusal) {
+  console.error(`adw-configure: ${refusal}`);
+  process.exit(1);
+}
+
+let failed = false;
+try {
+  const result = configure({
+    home: homedir(),
+    env: { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME },
+    state: process.env.ADW_STATE || STATE_DIR,
+    workspace: resolveWorkspace({ env: process.env, run, cwd: process.cwd() }),
+    markersDir: MARKERS_DIR,
+    registerOnly,
+    run,
+    commandExists,
+    log: message => console.log(`adw-configure: ${message}`),
+  });
+  for (const warning of result.warnings) console.warn(`adw-configure: warning: ${warning}`);
+  for (const failure of result.failed) console.error(`adw-configure: failed: ${failure}`);
+  failed = result.failed.length > 0;
+} catch (error) {
+  console.error(`adw-configure: failed: ${error.message}`);
+  failed = true;
+}
+process.exitCode = registerOnly && failed ? 1 : 0;

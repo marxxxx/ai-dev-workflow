@@ -8,6 +8,7 @@ import { loadUnits } from './units.mjs';
 import { substituteManifestStrings, resolveBody } from './tokens.mjs';
 import { renderTicketingInclude, renderMcpJson, renderCodexAdoMcpToml } from './ticketing.mjs';
 import { renderCostInclude } from './cost.mjs';
+import { renderLaunchers } from './launchers.mjs';
 import { RENDERERS, smokeCheck } from './renderers.mjs';
 
 export function renderAll(projectRoot) {
@@ -93,6 +94,11 @@ export function renderAll(projectRoot) {
       }
     }
   }
+  for (const out of renderLaunchers(projectRoot)) {
+    if (seenPaths.has(out.path)) throw new Error(`Duplicate output path declared: ${out.path}`);
+    seenPaths.add(out.path);
+    outputs.push(out);
+  }
   return outputs;
 }
 
@@ -101,6 +107,7 @@ export function writeAll(outputs, projectRoot) {
     const abs = path.join(projectRoot, out.path);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, out.content);
+    if (out.mode) fs.chmodSync(abs, out.mode);
   }
   console.log(`Generated ${outputs.length} file(s) from agent-src/.`);
 }

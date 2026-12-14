@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum (nur Datum, `YYYY-MM-DD`), das beim Anlegen gesetzt und per `PATCH` geändert (`\"dueDate\": \"2026-12-15\"`) oder entfernt (`\"dueDate\": \"\"`) werden kann; fehlt das Feld oder ist es `null`, bleibt es unverändert. Ungültige oder unmögliche Daten (z. B. `2026-02-30`) werden mit 400 `{\"error\": \"...\"}` abgelehnt. Ein Todo ist **überfällig**, wenn sein Datum vor dem heutigen UTC-Datum liegt und es nicht erledigt ist (am Fälligkeitstag noch nicht; erledigte und datumslose nie). Die API liefert `dueDate` und `overdue` und filtert mit `GET /todos?overdue=true|false` (ungültiger Wert → 400); die Liste zeigt `fällig YYYY-MM-DD` und ggf. `überfällig` (ohne Styling) und hat eine Checkbox „nur überfällige“ (Zustand nur für die geöffnete Seite, leeres Ergebnis zeigt „Keine überfälligen Todos.“).\n\nAusdrücklich **nicht** enthalten: Bearbeiten des Datums in der Liste, Uhrzeiten, Sortierung, Erinnerungen, Farben/Styling. Kein ADR und keine Architekturänderung. End-to-end-Test durch den Agenten in der laufenden App.\n\n```mermaid\nsequenceDiagram\n    participant Client as API-Client\n    participant API as /todos\n    participant Store as TodoStore\n    participant Page as Liste (/)\n    Client->>API: POST/PATCH {dueDate: \"2026-12-15\" | \"\" | null}\n    API->>Store: Add / Update\n    Store-->>API: ungültiges Datum → 400\n    Client->>API: GET /todos?overdue=true\n    API->>Store: List(overdue: true)\n    Store->>Store: overdue = !done && dueDate < heute (UTC)\n    Page->>Store: List(overdue: Checkbox ? true : alle)\n```",
+      "created_at": "2026-12-11T11:13:39Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `TodoStore` speichert ein optionales `DueDate` (`DateOnly?`), prüft Eingaben streng als `YYYY-MM-DD` und berechnet `Overdue` beim Lesen (Datum vor heute in UTC, nicht erledigt) über einen injizierten `TimeProvider`.\n- `GET /todos?overdue=true|false` filtert über dieselbe Regel; die Liste zeigt `fällig …` / `überfällig` und hat die Checkbox „nur überfällige“ mit Leerzustand.\n\n**Consequences**\n- Jedes Todo in der API hat zusätzlich `dueDate` (`\"YYYY-MM-DD\"` oder `null`) und `overdue`.\n- `PATCH`: `dueDate` fehlt/`null` = unverändert, `\"\"` = entfernen; ungültiges Datum → 400.\n- Neue `data-testid`s: `todo-due-date`, `todo-overdue`, `filter-overdue`, `todo-empty`.\n\n**Possible side effects**\n- API-Clients, die die exakte JSON-Form erwarten, sehen zwei neue Felder.\n- Die geöffnete Liste aktualisiert sich nicht von selbst (wie bisher), auch nicht um Mitternacht UTC.\n\n**Watch when testing**\n- Fälligkeitstag = heute (UTC) ist nicht überfällig; erledigte Todos nie.\n- `?overdue=abc` liefert die Binding-Meldung des Frameworks als `error`, keine eigene Meldung.\n- End-to-end vom Agenten getestet (Playwright): Anzeige aller vier Fälle, Filter, Leerzustand, API-Fehlerfälle; dabei fehlende Leerzeichen zwischen Titel/Datum/Markierung gefunden und behoben. Screenshots lokal beim Agenten.\n\n**Decisions**\n- Kein ADR (mit dem Nutzer vereinbart); `\"\"` zum Entfernen folgt der bestehenden `null`-heißt-unverändert-Semantik.\n- Keine früheren, unerfassten Entscheidungen zum Nachtragen.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-11T11:21:51Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-11T11:11:27Z → 2026-12-11T11:21:59Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 18 | 1,775 | 187,442 | 11,955 | 201,190 | 0.08 |\n\nSessions counted: claude:862e095e-c94e-4801-bf44-c9879bce3a4b\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones. Note: ccusage found only this one session in the window; the main agent session (and the review subagent) do not appear in its data, so the total is likely incomplete.",
+      "created_at": "2026-12-11T11:22:04Z"
+    }
+  ]
+}

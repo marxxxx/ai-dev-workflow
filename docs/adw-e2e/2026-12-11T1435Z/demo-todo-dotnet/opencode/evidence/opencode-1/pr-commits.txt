@@ -1,0 +1,6 @@
+8afb8e5 chore: discard plan for #1 and set agentDev.discardPlan
+aea4d9a feat: due date, overdue marker and nur überfällige toggle on the list page
+77814fb feat: dueDate in the /todos API and ?overdue=true filter
+17443e8 feat: due date on todos with overdue predicate and list filter (store)
+b9a58d4 docs: implementation plan for #1 Fälligkeitsdatum für Todos
+a478e1e docs: spec for #1 Fälligkeitsdatum für Todos (approved)

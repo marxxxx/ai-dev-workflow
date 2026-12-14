@@ -1,0 +1,9 @@
+{
+  "name": "adw-build",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@devcontainers/cli": "0.92.0"
+  }
+}

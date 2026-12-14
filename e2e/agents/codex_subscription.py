@@ -3,8 +3,11 @@
 Harbor refuses auth.json for ACP targets only because the adapter gets a fresh CODEX_HOME
 (/tmp/codex-acp-home) that nobody copies the credentials into. This subclass does that copy.
 Set CODEX_AUTH_JSON_PATH=<path to auth.json> (or CODEX_FORCE_AUTH_JSON=1 for ~/.codex/auth.json).
+In that CODEX_HOME, adw-configure registers the MCP servers and Superpowers once more (it did ~/.codex at the
+container start); Harbor's config.toml keys stay.
 """
 
+import shlex
 from pathlib import Path
 from typing import override
 
@@ -34,17 +37,14 @@ class CodexSubscription(Codex):
         remote = (self._REMOTE_ACP_CODEX_HOME / "auth.json").as_posix()
         await environment.upload_file(auth_json, remote)
         await self.exec_as_root(environment, command=f"chown dev:dev {remote} && chmod 600 {remote}")
-        home = self._REMOTE_ACP_CODEX_HOME.as_posix()
-        real_codex = "/opt/agent-tools/node_modules/.bin/codex"
-        marketplace = "/home/dev/.cache/ai-dev-workflow/codex-marketplace"
+        home = shlex.quote(self._REMOTE_ACP_CODEX_HOME.as_posix())
+        # A failure (non-zero exit) fails the install.
         await self.exec_as_agent(
             environment,
             command=(
-                f"set -e; export CODEX_HOME={home}; "
-                f"name=$(node -p \"require('{marketplace}/.claude-plugin/marketplace.json').name\"); "
-                f"{real_codex} plugin marketplace add {marketplace} --json >/dev/null; "
-                f"{real_codex} plugin add superpowers@$name --json >/dev/null; "
-                f"printf '\\n[plugins.\"superpowers@openai-curated-remote\"]\\nenabled = false\\n' >> {home}/config.toml"
+                "set -e; "
+                f"printf '\\n[plugins.\"superpowers@openai-curated-remote\"]\\nenabled = false\\n' >> {home}/config.toml; "
+                f"CODEX_HOME={home} ADW_WORKSPACE=/workspace adw-configure --register-only"
             ),
         )
 

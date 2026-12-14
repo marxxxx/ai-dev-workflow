@@ -3,6 +3,9 @@
 The simulated user (also Claude Code) starts the target adapter from its Bash tool, and Claude
 Code does not pass its own OAuth token to tool subprocesses. So the target adapter would start
 logged out. This subclass uploads the token to a file and reads it when the adapter starts.
+
+Harbor starts the target with CLAUDE_CONFIG_DIR=<logs>/agent/sessions, not ~/.claude, so the MCP servers and
+Superpowers that adw-configure registered at the container start are registered there once more.
 """
 
 import os
@@ -21,6 +24,12 @@ class ClaudeSubscription(ClaudeCode):
     @override
     async def acp_install(self, environment: BaseEnvironment) -> None:
         await super().acp_install(environment)
+        # The same directory as Harbor's acp_command; a failure (non-zero exit) fails the install.
+        sessions = shlex.quote((self.environment_logs_dir / "sessions").as_posix())
+        await self.exec_as_agent(
+            environment,
+            command=f"CLAUDE_CONFIG_DIR={sessions} ADW_WORKSPACE=/workspace adw-configure --register-only",
+        )
         token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip()
         if not token:
             raise ValueError("CLAUDE_CODE_OAUTH_TOKEN is not set")

@@ -1,0 +1,6 @@
+9f729d5 fix: validate PATCH fields before applying so a rejected patch changes nothing
+7433189 chore: discard plan document after integration (agentDev.discardPlan)
+2f143bd docs: spec and plan for ticket #1 due dates
+4752cc6 feat: show due date, overdue marker and 'nur überfällige' filter on list page
+aab3fe6 feat: filter todos by overdue via GET /todos?overdue=true
+2ed85d0 feat: add optional dueDate with derived overdue flag to todos

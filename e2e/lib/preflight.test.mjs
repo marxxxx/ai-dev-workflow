@@ -78,3 +78,11 @@ test('preflight checks the base image of every selected task once and names the 
   assert.deepEqual(runs, ['img-a', 'img-b']);
   assert.deepEqual(r.problems, [`codex: img-b does not carry pinned ${versions.codex} (rebuild with node docker/build.mjs)`]);
 });
+
+test('preflight reads the harness versions in a non-login shell, which keeps the image PATH', () => {
+  const runs = [];
+  const spy = (cmd, args) => { if (cmd === 'docker' && args[0] === 'run') runs.push(args); return exec(cmd, args); };
+  runPreflight({ config, harnesses: ['codex'], tasks: ['demo-todo'], exec: spy, probe: () => null, authPresent: () => true, platform: 'linux', root: '/home/u/adw' });
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].at(-2), '-c');
+});

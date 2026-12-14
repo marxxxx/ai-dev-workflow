@@ -1,0 +1,7 @@
+{
+  "id": "tea",
+  "version": "1.0.0",
+  "name": "ADW Gitea CLI",
+  "description": "The Gitea CLI (tea) at the version pinned by the ADW Feature collection, checked against its published sha256, for ticketing.backend gitea.",
+  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+}

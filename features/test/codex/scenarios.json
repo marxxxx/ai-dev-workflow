@@ -1,0 +1,10 @@
+{
+  "version-option": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "codex": { "version": "0.173.0" }
+    }
+  }
+}

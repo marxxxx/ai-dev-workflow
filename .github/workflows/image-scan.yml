@@ -1,6 +1,7 @@
 name: Image scan
 
-# Nightly rescan of the published images: catches vulnerabilities disclosed after an image passed the
+# Nightly rescan of the published base image and of the published Features composed on it
+# (`docker/build.mjs published`): catches vulnerabilities disclosed after an image passed the
 # CI gate. Results go to code scanning (Security tab). On a fixable CRITICAL/HIGH finding, or a new
 # npm/Node advisory from `inventory.mjs outdated`, it opens one pull request with a core refresh
 # (`inventory.mjs update --core`), which runs through the same CI gate before anything is published.
@@ -24,7 +25,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'marxx/ai-dev-workflow' }}
   REMEDIATION_BRANCH: security/core-refresh
 
 jobs:
@@ -50,7 +50,7 @@ jobs:
         with:
           node-version: 24.x
       - name: Install container tool dependencies
-        run: npm ci --prefix docker/tools --ignore-scripts
+        run: npm ci --prefix docker/tools/build --ignore-scripts
       - name: Select the cache day
         run: echo "TODAY=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
       - name: Install Trivy
@@ -64,11 +64,24 @@ jobs:
           path: ~/.cache/trivy
           key: trivy-db-${{ env.TODAY }}
           restore-keys: trivy-db-
+      # A failed build (a Feature version GHCR does not serve yet, a network error) must not stop the base
+      # scan: the scan falls back to the pinned base digest, and the last step fails the job afterwards.
+      - name: Build the published Feature composition
+        id: build
+        continue-on-error: true
+        run: node docker/build.mjs published
       - name: Scan the published images
         id: scan
+        env:
+          BUILT: ${{ steps.build.outcome == 'success' }}
         run: |
           status=0
-          node docker/scan.mjs --repository "$DOCKERHUB_REPOSITORY" --sarif-dir "$RUNNER_TEMP/sarif" || status=$?
+          if [ "$BUILT" = true ]; then
+            node docker/scan.mjs --published --sarif-dir "$RUNNER_TEMP/sarif" || status=$?
+          else
+            echo "::warning::The published composition did not build; scanning only the pinned base digest."
+            node docker/scan.mjs --image "$(jq -r .base agent-src/config/features.json)" --sarif-dir "$RUNNER_TEMP/sarif" || status=$?
+          fi
           case "$status" in
             0) echo "vulnerable=false" >> "$GITHUB_OUTPUT" ;;
             3) echo "vulnerable=true" >> "$GITHUB_OUTPUT"
@@ -90,11 +103,20 @@ jobs:
           if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi
           advisories=$(jq -r '[.coreRefresh.reasons[] | select(startswith("advisory: ")) | ltrimstr("advisory: ")] | join("; ")' "$RUNNER_TEMP/outdated.json")
           echo "advisories=$advisories" >> "$GITHUB_OUTPUT"
+      - name: Fail on a broken composition build
+        if: steps.build.outcome == 'failure'
+        run: |
+          echo "::error::node docker/build.mjs published failed; only the base digest was scanned. See the build step."
+          exit 1
 
   remediate:
     name: Open the core-refresh pull request
     needs: scan
-    if: needs.scan.outputs.vulnerable == 'true' || needs.scan.outputs.advisories != '' || inputs.force_remediate
+    # !cancelled(): a broken composition build fails the scan job after its base scan, and a finding there still
+    # gets its pull request.
+    if: >-
+      !cancelled() &&
+      (needs.scan.outputs.vulnerable == 'true' || needs.scan.outputs.advisories != '' || inputs.force_remediate)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -136,7 +158,6 @@ jobs:
       - name: Refresh the core pins
         if: steps.open-pr.outputs.number == ''
         run: |
-          npm ci --prefix docker/tools --ignore-scripts
           node docker/tools/inventory.mjs update --core
           node docker/tools/inventory.mjs check
       - name: Open the pull request, or report that the refresh changed nothing

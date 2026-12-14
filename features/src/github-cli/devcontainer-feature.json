@@ -1,0 +1,7 @@
+{
+  "id": "github-cli",
+  "version": "1.0.0",
+  "name": "ADW GitHub CLI",
+  "description": "The GitHub CLI (gh) from the official apt repository, for ticketing.backend github.",
+  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+}

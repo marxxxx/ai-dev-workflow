@@ -1,0 +1,24 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (31.223839ms)
+✔ rejects an empty title (7.562072ms)
+✔ marks a todo done (5.892886ms)
+✔ serves the list page (5.215935ms)
+✔ stores a due date (4.939153ms)
+✔ rejects invalid due dates (11.37921ms)
+✔ changes and clears a due date (8.156727ms)
+✔ computes overdue against the UTC day (6.862422ms)
+✔ filters overdue todos (8.040231ms)
+✔ completing an overdue todo removes it from the filter (9.492514ms)
+✔ rejects an invalid overdue filter (3.165146ms)
+✔ rejects request bodies that are not JSON objects (9.738867ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 209.773631

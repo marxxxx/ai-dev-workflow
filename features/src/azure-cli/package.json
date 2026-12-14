@@ -1,0 +1,9 @@
+{
+  "name": "adw-feature-azure-cli",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@azure-devops/mcp": "2.11.1"
+  }
+}

@@ -1,0 +1,57 @@
+# toolstack
+
+Mandatory entry Feature of the ADW Dev Container Features: installing it alone gives a plain toolstack (no harness).
+The harness and MCP Features install after it.
+
+Installs:
+
+- `/usr/local/share/adw/`: `entrypoint.sh`, `bin/adw-configure` (runs on every start), `lib/`, `features.d/`,
+  `startup.d/` (hooks, run in name order by `adw-configure`), `harness/`, `pins/<id>.env`, `remote-user`, `owned-mounts`,
+  `state-dirs`.
+- `/opt/agent-tools/toolstack/`: `ccusage` and the parsers `adw-configure` needs, linked into
+  `/opt/agent-tools/node_modules/.bin` (on `PATH`).
+
+`adw-configure` registers the MCP servers and plugins into `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` when they are set,
+else into `~/.claude.json`, `~/.claude/` and `~/.codex/`. For a harness started with another config dir,
+`CLAUDE_CONFIG_DIR=<dir> adw-configure --register-only` (or `CODEX_HOME=<dir>`) registers there too, without the startup
+hooks.
+adw owns the MCP server names it registers while their Feature is installed: a change to what adw set in such an entry
+is replaced on the next start, and removing the Feature removes the entry. A server you added yourself under the same
+name stays yours (adw warns and leaves it), unless it equals adw's own, which adw then takes over. When adw changes
+Codex's `config.toml`, it rewrites the file without its comments.
+
+`adw-configure` runs as the remote user. Started as root for another remote user (a plain `docker exec` into a container
+whose user is root), it refuses: files it wrote as root would lock that user out. Use `docker exec -u <user>` or
+`devcontainer exec`.
+
+State volume `adw-state-${devcontainerId}` at `/var/lib/adw/state` keeps the harness logins and settings across
+rebuilds. The home directory links into it (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`,
+`~/.local/share/opencode`, `~/.azure`, `~/.config/gh`, `~/.config/tea`).
+
+The root entrypoint creates every directory listed in `state-dirs` (relative to `/var/lib/adw/state`) that the state
+volume lacks, so a Feature added to a project with an existing volume finds its directories. It keeps the state tree,
+every path in `owned-mounts` and every volume nested in `/workspace` (override with `ADW_WORKSPACE`) owned by the
+remote user, then runs its arguments.
+It needs a Debian or Ubuntu base image with Node 24 or newer. On a base without Node, add
+`ghcr.io/devcontainers/features/node` with `"version": "24"`: every Feature of the collection that needs Node
+installs after it.
+
+## Without adw
+
+The workspace is `ADW_WORKSPACE`, else the git toplevel, else the working directory. adw mounts the project at
+`/workspace`; the root entrypoint takes that path by default. A plain Dev Container mounts it at
+`/workspaces/<name>`, so either mount it at `/workspace` as adw does:
+
+```json
+"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+"workspaceFolder": "/workspace"
+```
+
+or tell the Feature where it is:
+
+```json
+"containerEnv": { "ADW_WORKSPACE": "${containerWorkspaceFolder}" }
+```
+
+With that, a volume mounted below the workspace (for example `${containerWorkspaceFolder}/node_modules`) is owned by the
+remote user as well.

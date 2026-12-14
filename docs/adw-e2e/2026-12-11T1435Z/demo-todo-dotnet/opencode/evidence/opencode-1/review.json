@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria, including the PATCH semantics for unchanged, removed and invalid due dates.",
+    "scope": "The feature code stays in scope, but the diff also adds the .serena/ project config, an .adw/project.json change and a design doc under docs/superpowers, none of which the ticket asked for.",
+    "tests": "Store and API tests cover set, change, clear, invalid dates, UTC boundaries and the overdue filter. The page test is weak: \"überfällig\" is a substring of \"nur überfällige\", it never checks that non-overdue todos are unmarked, and it does not test the checkbox filter itself.",
+    "conventions": "It follows AGENTS.md: ValidationException thrown by the store, raw-string records validated in the store, data-testid on new elements, tests written first, and no new packages.",
+    "architecture": "Logic sits in TodoStore and is reused by both Program.cs and Home.razor, and the page calls the store directly instead of the HTTP API.",
+    "codeQuality": "The code is clear and handles edge cases (strict yyyy-MM-dd parsing, null versus empty for PATCH). The Update parsing is slightly verbose, and IsOverdue reads UtcNow separately for each todo."
+  },
+  "error": null
+}

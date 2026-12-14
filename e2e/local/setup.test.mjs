@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { COMPOSE_FILES, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
+import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
-import { detectTestCommand, e2eChanges, makePrompter, ownComposeRun, projectVolume, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
-import { composeProject } from './session.mjs';
+import { cleanupSetup, copyProjectLogins, detectTestCommand, e2eChanges, makePrompter, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
+import { OPENCODE_LOGIN } from './session.mjs';
+import { devcontainerCli } from './devcontainer.mjs';
 import { readLocalState, readTicket, ticketDir, writeLocalState, writeTicket } from './store.mjs';
 import { spawnSync } from 'node:child_process';
 
@@ -38,27 +39,40 @@ test('stepProjectConfig: nothing to do with an .adw/project.json or without a pr
   rmSync(root, { recursive: true });
 });
 
-test('stepContainerFiles: writes the files on yes and git-ignores .adw/.env', async () => {
+test("stepContainerFiles: offers init's container questions when devcontainer.json is missing", async () => {
   const root = tmp();
   putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
-  const prompter = createScriptedPrompter({ setup: { container: 'y' }, container: { enabled: 'y', stack: 'node' } });
+  const prompter = createScriptedPrompter({ setup: { container: 'y' }, container: { enabled: 'y', stack: 'node', harnesses: 'claude' } });
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
-  assert.ok(existsSync(path.join(root, COMPOSE_FILES.base)));
+  assert.ok(existsSync(path.join(root, DEVCONTAINER_FILE)));
   assert.match(readFileSync(path.join(root, '.gitignore'), 'utf8'), /\.adw\/\.env/);
   rmSync(root, { recursive: true });
 });
 
-test('stepContainerFiles: no question when .adw/compose.yml exists; no write without an answer', async () => {
+test('stepContainerFiles: no question when devcontainer.json exists; no write without an answer', async () => {
   const root = tmp();
   const asked = [];
   const prompter = { ...createScriptedPrompter({}), ask: async (q) => { asked.push(q); return 'y'; } };
-  mkdirSync(path.join(root, '.adw'), { recursive: true });
-  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+  writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}\n');
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
   assert.deepEqual(asked, []);
-  rmSync(path.join(root, COMPOSE_FILES.base));
+  rmSync(path.join(root, DEVCONTAINER_FILE));
   await stepContainerFiles({ root, opts: {}, d: noop, prompter: createScriptedPrompter({}), state: {} });
-  assert.equal(existsSync(path.join(root, COMPOSE_FILES.base)), false);
+  assert.equal(existsSync(path.join(root, DEVCONTAINER_FILE)), false);
+  rmSync(root, { recursive: true });
+});
+
+test('stepContainerFiles: an old compose setup fails with the upgrade message', async () => {
+  const root = tmp();
+  putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
+  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
+  const asked = [];
+  const prompter = { ...createScriptedPrompter({}), ask: async (q) => { asked.push(q); return 'y'; } };
+  await assert.rejects(stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} }),
+    { message: "Old compose setup found (.adw/compose.yml). Run adw's `upgrade` command to move it to a Dev Container." });
+  assert.deepEqual(asked, []);
+  assert.equal(existsSync(path.join(root, DEVCONTAINER_FILE)), false);
   rmSync(root, { recursive: true });
 });
 
@@ -94,28 +108,21 @@ const ghProject = (root, backend = 'github') => putProject(root,
 const hostFails = ({ exec }) => { if (!exec) throw new Error('ticket import (github) failed: gh issue view'); return JSON.parse(exec('gh', ['issue', 'view', '7'])); };
 const ticketOpts = { ticket: 7, ticketFile: null };
 
-test('ownComposeRun: own compose project argv, certs overlay and entrypoint', () => {
-  const root = tmp();
-  const calls = [];
-  const exec = (cmd, args, o) => { calls.push([cmd, args, o]); return { status: 0, stdout: 'x' }; };
-  ownComposeRun({ root, env: {}, exec, argv: ['gh', 'a'] });
-  assert.deepEqual(calls[0][1], ['compose', '--project-directory', root, '-f', path.join(root, COMPOSE_FILES.base), 'run', '--rm', '--no-deps', '-T', 'ai-dev-workflow', 'gh', 'a']);
-  ownComposeRun({ root, env: { AGENT_CA_DIR: '/c' }, exec, argv: ['sh'], entrypoint: 'sh' });
-  assert.deepEqual(calls[1][1].slice(0, 8), ['compose', '--project-directory', root, '-f', path.join(root, COMPOSE_FILES.base), '-f', path.join(root, COMPOSE_FILES.certs), 'run']);
-  assert.ok(calls[1][1].join(' ').includes('--entrypoint sh ai-dev-workflow sh'));
-  // As the volume owner: the uid the entrypoint maps dev to, with dev's HOME.
-  ownComposeRun({ root, env: { HOST_UID: '1234', HOST_GID: '5678' }, exec, argv: ['x'], entrypoint: 'sh', asHostUser: true });
-  assert.ok(calls[2][1].join(' ').includes('-T -u 1234:5678 -e HOME=/home/dev --entrypoint sh ai-dev-workflow x'), calls[2][1].join(' '));
-  assert.ok(!calls[0][1].includes('-u') && !calls[1][1].includes('-u'));
-  rmSync(root, { recursive: true });
-});
+// A fake exec for the project's own dev container: `up` succeeds (container c1, user dev), `docker exec` answers `onExec(argv)`.
+const UP_OK = '{"outcome":"success","containerId":"c1","remoteUser":"dev","remoteWorkspaceFolder":"/workspace"}';
+const projectContainer = (onExec, calls = []) => (cmd, args, o = {}) => {
+  calls.push([cmd, args, o]);
+  if (cmd === 'npx' && args.includes('up')) return { status: 0, stdout: `${UP_OK}\n` };
+  if (cmd === 'docker' && args[0] === 'exec') return onExec(args.slice(args.indexOf('c1') + 1), o);
+  return { status: 0, stdout: '' };
+};
+const isUp = (root) => ([cmd, args]) => cmd === devcontainerCli().command && args.join(' ') === [...devcontainerCli().prefix, 'up', '--workspace-folder', root].join(' ');
 
-test('stepTicket: host import fails, the dev container import succeeds', async () => {
+test('the ticket import falls back to the CLI inside the project dev container', async () => {
   const root = tmp();
   ghProject(root);
   const calls = [];
-  const d = { ...noop, importTicket: hostFails, env: {}, uid: 1, gid: 1,
-    exec: (cmd, args) => { calls.push([cmd, args]); return { status: 0, stdout: '{"title":"T","body":"B"}' }; } };
+  const d = { ...noop, importTicket: hostFails, env: {}, uid: 1, gid: 1, exec: projectContainer(() => ({ status: 0, stdout: '{"title":"T","body":"B"}' }), calls) };
   const state = { envAdditions: {}, ticketText: null };
   const events = [];
   const prompter = { ...createScriptedPrompter({}), suspend: () => events.push('suspend'), resume: () => events.push('resume') };
@@ -123,8 +130,10 @@ test('stepTicket: host import fails, the dev container import succeeds', async (
   assert.deepEqual(events, ['suspend', 'resume']);
   assert.equal(readFileSync(path.join(ticketDir(root, 7), 'ticket.md'), 'utf8'), '# T\n\nB\n');
   assert.deepEqual(state.ticketText, { title: 'T', body: 'B' });
-  assert.deepEqual(calls[0][1].slice(0, 11), ['compose', '--project-directory', root, '-f', path.join(root, COMPOSE_FILES.base), 'run', '--rm', '--no-deps', '-T', 'ai-dev-workflow', 'gh']);
-  assert.equal(calls[0][1].includes('-p'), false);
+  // `up` on the project's own config (the container ./adw.sh starts), then the CLI as its remote user: the login is the container's own.
+  assert.ok(isUp(root)(calls[0]), JSON.stringify(calls[0]));
+  assert.deepEqual(calls[1].slice(0, 2), ['docker', ['exec', '-u', 'dev', '-w', '/workspace', 'c1', 'gh', 'issue', 'view', '7']]);
+  assert.equal(calls.length, 2);
   rmSync(root, { recursive: true });
 });
 
@@ -162,8 +171,12 @@ test('stepTicket: without a prompter the dev container is not tried', async () =
 test('stepTicket: Ctrl-C in the dev container import is an interrupt', async () => {
   const root = tmp();
   ghProject(root);
-  const d = { ...noop, importTicket: hostFails, env: {}, exec: () => ({ status: 130, stdout: '', stderr: '' }) };
-  await assert.rejects(stepTicket({ root, opts: ticketOpts, d, prompter: createScriptedPrompter({}), state: {} }), (e) => e.interrupted === true);
+  // In `up` (the image build of a first start) and in the CLI itself.
+  for (const exec of [() => ({ status: 130, stdout: '', stderr: '' }), projectContainer(() => ({ status: 130, stdout: '' })),
+    projectContainer(() => ({ status: null, signal: 'SIGINT', stdout: '' }))]) {
+    const d = { ...noop, importTicket: hostFails, env: {}, exec };
+    await assert.rejects(stepTicket({ root, opts: ticketOpts, d, prompter: createScriptedPrompter({}), state: {} }), (e) => e.interrupted === true);
+  }
   rmSync(root, { recursive: true });
 });
 
@@ -315,108 +328,154 @@ test('stepInterview: without a prompter nothing happens', async () => {
   rmSync(root, { recursive: true });
 });
 
-// stepLogins: a project whose only harness is `harness`; `exec` records every docker call.
+// stepLogins: a project whose only harness is `harness`; `exec` records every call and answers like the project's own
+// dev container (`up` → container c1 of user dev; the reads by their argv).
 const EXPORT = '[{"id":"c","integrationID":"x","label":"API key","active":true,"value":{"type":"key","key":"k"}}]';
+const CODEX_LOGIN = '{"tokens":{"refresh_token":"r"}}';
+const READ_CODEX = ['sh', '-c', 'cat "$HOME/.codex/auth.json"'];
+const EXPORT_OPENCODE = ['sh', '-c', 'cd /tmp && opencode --standalone auth export'];
 
-function loginsFixture(harness, { setupExit = 0, catStatus = 0, volume = true, cat = '{"tokens":{"refresh_token":"r"}}', envFile = null, exportOut = EXPORT, exportStatus = 0 } = {}) {
+function loginsFixture(harness, { setupExit = 0, catStatus = 0, catSignal = null, cat = CODEX_LOGIN, envFile = null, exportOut = EXPORT, exportStatus = 0, up = `${UP_OK}\n`,
+  container = true } = {}) {
   const root = tmp();
   const home = tmp();
-  mkdirSync(path.join(root, '.adw'), { recursive: true });
-  writeFileSync(path.join(root, COMPOSE_FILES.base), 'services: {}\n');
   putProject(root, JSON.stringify({ ticketing: { backend: 'file' }, e2e: { agent: { harness }, answerer: { harness }, verifier: { harness }, review: { harness } } }));
   if (envFile) writeFileSync(path.join(root, ENV_FILE), envFile);
   const calls = [];
   const out = [];
   const exec = (cmd, args, o = {}) => {
     calls.push([cmd, args, o]);
-    if (args.includes('setup-token')) return { status: setupExit };
-    if (args.includes('config')) return { status: 0, stdout: '{"name":"proj","services":{"ai-dev-workflow":{"image":"dev:1"}}}' };
-    if (args[0] === 'volume') return { status: volume ? 0 : 1, stdout: '' };
-    if (args.some((a) => /auth export/.test(a))) return { status: exportStatus, stdout: exportOut };
-    if (args.includes('cat')) return { status: catStatus, stdout: cat };
+    if (cmd === 'npx') return { status: up.includes('success') ? 0 : 1, stdout: up };
+    if (args[0] === 'ps') return { status: 0, stdout: container ? 'own\n' : '' };
+    const argv = args.slice(args.indexOf('c1') + 1).join(' ');
+    if (argv === 'claude setup-token') return { status: setupExit };
+    if (argv === EXPORT_OPENCODE.join(' ')) return { status: exportStatus, stdout: exportOut };
+    if (argv === READ_CODEX.join(' ')) return { status: catStatus, signal: catSignal, stdout: cat };
     return { status: 0, stdout: '' };
   };
   const d = { log: (s) => out.push(String(s)), error() {}, env: {}, home, exec };
   return { root, home, calls, out, d, state: { envAdditions: {}, ticketText: null },
-    run: (answers, state) => stepLogins({ root, opts: {}, d, prompter: createScriptedPrompter(answers), state: state ?? undefined }),
+    execs: () => calls.filter(([cmd, a]) => cmd === 'docker' && a[0] === 'exec').map(([, a, o]) => ({ argv: a.slice(a.indexOf('c1') + 1), args: a, opts: o })),
     clean: () => { rmSync(root, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); } };
 }
 const runLogins = async (f, answers, prompter = createScriptedPrompter(answers)) => {
   await stepLogins({ root: f.root, opts: {}, d: f.d, prompter, state: f.state });
   return f.state;
 };
+const mode = (file) => statSync(file).mode & 0o777;
 
-test('projectVolume: the compose project name plus _agent-home when the volume exists, else null', () => {
+test('copyProjectLogins reads the logins in the project dev container and the caller removes the copy', async () => {
   const f = loginsFixture('codex');
-  assert.equal(projectVolume(f.root, {}, f.d.exec), 'proj_agent-home');
-  assert.deepEqual(f.calls[1][1], ['volume', 'inspect', 'proj_agent-home']);
-  const g = loginsFixture('codex', { volume: false });
-  assert.equal(projectVolume(g.root, {}, g.d.exec), null);
-  f.clean(); g.clean();
-});
+  const into = tmp();
+  const copied = copyProjectLogins({ root: f.root, env: {}, exec: f.d.exec, harnesses: ['codex', 'opencode'], into, log: f.d.log });
+  assert.deepEqual(copied, ['.codex/auth.json', OPENCODE_LOGIN]);
+  assert.equal(readFileSync(path.join(into, '.codex/auth.json'), 'utf8'), CODEX_LOGIN);
+  assert.equal(readFileSync(path.join(into, OPENCODE_LOGIN), 'utf8'), EXPORT);
+  if (process.platform !== 'win32') for (const rel of copied) assert.equal(mode(path.join(into, rel)), 0o600); // no POSIX modes on Windows
+  // Read inside the container as its remote user; nothing goes in, no login name or value on argv.
+  assert.deepEqual(f.execs().map((e) => e.argv), [READ_CODEX, EXPORT_OPENCODE]);
+  for (const e of f.execs()) assert.deepEqual(e.args.slice(0, 6), ['exec', '-u', 'dev', '-w', '/workspace', 'c1']);
+  assert.ok(f.calls.filter(([cmd]) => cmd === 'npx').every(isUp(f.root)));
+  // The log names the harness, never the content.
+  assert.deepEqual(f.out, ["using the codex login of this project's dev container for this run",
+    "using the opencode login of this project's dev container for this run"]);
+  rmSync(into, { recursive: true, force: true });
 
-test('projectVolume: the agent-home volume name from the compose config wins', () => {
-  const calls = [];
-  const exec = (cmd, args) => {
-    calls.push(args);
-    if (args.includes('config')) return { status: 0, stdout: '{"name":"proj","volumes":{"agent-home":{"name":"custom_home"}}}' };
-    return { status: 0, stdout: '' };
-  };
-  assert.equal(projectVolume(tmp(), {}, exec), 'custom_home');
-  assert.deepEqual(calls[1], ['volume', 'inspect', 'custom_home']);
-});
-
-test('stepLogins: no volume means no compose run and no question', async () => {
-  const f = loginsFixture('codex', { volume: false });
-  const asked = [];
-  const prompter = { ...createScriptedPrompter({}), ask: async (q) => { asked.push(q); return 'y'; } };
-  const state = await runLogins(f, {}, prompter);
-  assert.equal(f.calls.some(([, a]) => a.includes('run')), false);
-  assert.deepEqual(asked, []);
-  assert.equal(state.creds.missing.length, 1);
-  assert.equal(state.fallbackHome, null);
-  f.clean();
-});
-
-test('stepLogins: the codex login of the volume lands under fallbackHome with mode 600', async () => {
-  const f = loginsFixture('codex');
+  // stepLogins puts the copy in fallbackHome, which the login check reads and cleanupSetup (or runE2e after the run) removes.
   const state = await runLogins(f, { setup: { volumeLogin: { codex: 'y' } } });
   const file = path.join(state.fallbackHome, '.codex/auth.json');
-  assert.equal(readFileSync(file, 'utf8'), '{"tokens":{"refresh_token":"r"}}');
-  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600); // no POSIX modes on Windows
+  assert.equal(readFileSync(file, 'utf8'), CODEX_LOGIN);
   assert.deepEqual(state.creds.missing, []);
   assert.equal(state.creds.authFiles[0].from, file);
-  const read = f.calls.find(([, a]) => a.includes('cat'));
-  assert.deepEqual(read[1].slice(-3), ['cat', 'ai-dev-workflow', '/home/dev/.codex/auth.json']);
-  assert.ok(!read[1].includes('-p'));
-  rmSync(state.fallbackHome, { recursive: true, force: true });
+  cleanupSetup({ root: f.root, state });
+  assert.equal(existsSync(state.fallbackHome), false);
   f.clean();
 });
 
-test('stepLogins: a declined volume login (or none scripted) reads nothing', async () => {
-  const f = loginsFixture('codex');
-  const state = await runLogins(f, {});
-  assert.equal(f.calls.some(([, a]) => a.includes('cat')), false);
+test('copyProjectLogins: opencode is exported with opencode auth export, an unusable login is skipped', () => {
+  const cases = [
+    [{ exportOut: 'oops' }, 'opencode', "! no usable OpenCode login in this project's dev container"],
+    [{ exportOut: '[]' }, 'opencode', "! no usable OpenCode login in this project's dev container"],
+    [{ exportStatus: 1, exportOut: '' }, 'opencode', "! reading the OpenCode login in this project's dev container failed (exit 1)"],
+    [{ cat: 'not json' }, 'codex', "! no usable .codex/auth.json in this project's dev container"],
+    [{ catStatus: 1, cat: '' }, 'codex', "! reading .codex/auth.json in this project's dev container failed (exit 1)"],
+    [{ up: '{"outcome":"error","message":"no docker"}\n' }, 'codex', "! reading .codex/auth.json in this project's dev container failed: devcontainer up: no docker"],
+  ];
+  for (const [over, harness, line] of cases) {
+    const f = loginsFixture(harness, over);
+    const into = tmp();
+    assert.deepEqual(copyProjectLogins({ root: f.root, env: {}, exec: f.d.exec, harnesses: [harness], into, log: f.d.log }), []);
+    assert.deepEqual(f.out, [line]);
+    assert.equal(existsSync(path.join(into, '.codex')) || existsSync(path.join(into, '.config')), false);
+    rmSync(into, { recursive: true, force: true });
+    f.clean();
+  }
+  const f = loginsFixture('codex', { catStatus: 130 });
+  assert.throws(() => copyProjectLogins({ root: f.root, env: {}, exec: f.d.exec, harnesses: ['codex'], into: f.home, log() {} }), (e) => e.interrupted === true);
+  f.clean();
+  const g = loginsFixture('codex', { catStatus: null, catSignal: 'SIGTERM' });
+  assert.throws(() => copyProjectLogins({ root: g.root, env: {}, exec: g.d.exec, harnesses: ['codex'], into: g.home, log() {} }),
+    (e) => e.interrupted === true && e.signal === 'SIGTERM');
+  g.clean();
+});
+
+test('stepLogins: an unusable login of the project dev container leaves no login copy, not even an empty one', async (t) => {
+  const f = loginsFixture('codex', { cat: 'not json' });
+  // os.tmpdir() follows TMPDIR: an empty one shows that no temporary directory is left behind.
+  const tmpBase = tmp();
+  const saved = process.env.TMPDIR;
+  process.env.TMPDIR = tmpBase;
+  t.after(() => { if (saved === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = saved; rmSync(tmpBase, { recursive: true, force: true }); });
+  const state = await runLogins(f, { setup: { volumeLogin: { codex: 'y' } } });
   assert.equal(state.fallbackHome, null);
+  assert.equal(state.creds.missing.length, 1);
+  assert.deepEqual(readdirSync(tmpBase), []);
   f.clean();
 });
 
 // An interactive (not scripted) prompter answering every question with `answer`; `asked` lists the keys.
-const ttyPrompter = (answer, asked = []) => ({ ...createScriptedPrompter({}), scripted: false,
-  ask: async (_q, key) => { asked.push(key); return answer; } });
+const ttyPrompter = (answer, asked = [], questions = []) => ({ ...createScriptedPrompter({}), scripted: false,
+  ask: async (q, key) => { asked.push(key); questions.push(q); return answer; } });
 
-test('stepLogins: an interactive answer to the volume question is stored in local.json', async () => {
-  for (const [answer, stored] of [['y', true], ['n', false]]) {
-    const f = loginsFixture('codex');
-    const state = await runLogins(f, {}, ttyPrompter(answer));
-    assert.deepEqual(readLocalState(f.root), { loginFromVolume: { codex: stored } });
+test('stepLogins: no project dev container means no up and no question, also for a stored yes', async () => {
+  for (const stored of [undefined, true]) {
+    const f = loginsFixture('codex', { container: false });
+    if (stored) writeLocalState(f.root, { loginFromVolume: { codex: true } });
+    const asked = [];
+    const state = await runLogins(f, {}, ttyPrompter('y', asked));
+    // Only the lookup by the label `up` finds the project's container by; `up` would build and start one.
+    assert.deepEqual(f.calls.map(([cmd, a]) => [cmd, a.slice(0, 4)]), [['docker', ['ps', '-aq', '--filter', `label=devcontainer.local_folder=${f.root}`]]]);
+    assert.deepEqual(asked, []);
+    assert.equal(state.creds.missing.length, 1);
+    assert.equal(state.fallbackHome, null);
+    f.clean();
+  }
+});
+
+test('stepLogins: a declined login of the project dev container (or none scripted) reads nothing', async () => {
+  const f = loginsFixture('codex');
+  const state = await runLogins(f, {});
+  assert.equal(f.calls.some(([cmd]) => cmd === 'npx'), false);
+  assert.equal(f.execs().length, 0);
+  assert.equal(state.fallbackHome, null);
+  f.clean();
+});
+
+test("stepLogins: the question names this project's dev container; an interactive answer is stored in local.json", async () => {
+  for (const [harness, answer, stored] of [['codex', 'y', true], ['codex', 'n', false], ['opencode', 'n', false]]) {
+    const f = loginsFixture(harness);
+    const questions = [];
+    const state = await runLogins(f, {}, ttyPrompter(answer, [], questions));
+    assert.deepEqual(readLocalState(f.root), { loginFromVolume: { [harness]: stored } });
     assert.match(readFileSync(path.join(f.root, '.adw/e2e/.gitignore'), 'utf8'), /^local\.json$/m);
+    assert.match(questions[0], /this project's dev container\? A trial may refresh it; then log in again with \.\/adw\.sh\. \(Y\/n\)$/);
+    assert.doesNotMatch(questions[0], /volume/);
     if (state.fallbackHome) rmSync(state.fallbackHome, { recursive: true, force: true });
     f.clean();
   }
 });
 
-test('stepLogins: a stored yes reads the volume without a question, also without a prompter', async () => {
+test('stepLogins: a stored yes reads the project dev container without a question, also without a prompter', async () => {
   for (const prompter of [null, ttyPrompter('n')]) {
     const f = loginsFixture('codex');
     writeLocalState(f.root, { loginFromVolume: { codex: true } });
@@ -449,12 +508,65 @@ test('stepLogins: a scripted answer is not stored', async () => {
   f.clean();
 });
 
-test('stepLogins: the terminal is handed over around the docker calls of the volume lookup', async () => {
-  const f = loginsFixture('codex', { volume: false });
+test('stepLogins: the terminal is handed over around the reads in the project dev container', async () => {
+  const f = loginsFixture('codex');
   const events = [];
-  const prompter = { ...createScriptedPrompter({}), suspend: () => events.push('suspend'), resume: () => events.push('resume') };
-  await runLogins(f, {}, prompter);
+  const inner = createScriptedPrompter({ setup: { volumeLogin: { codex: 'y' } } });
+  const prompter = { ...inner, suspend: () => events.push('suspend'), resume: () => events.push('resume') };
+  const state = await runLogins(f, {}, prompter);
   assert.deepEqual(events, ['suspend', 'resume']);
+  rmSync(state.fallbackHome, { recursive: true, force: true });
+  f.clean();
+});
+
+test('stepLogins: opencode without a login file is offered an export of the project dev container login', async () => {
+  const f = loginsFixture('opencode');
+  const state = await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
+  const file = path.join(state.fallbackHome, OPENCODE_LOGIN);
+  assert.equal(readFileSync(file, 'utf8'), EXPORT);
+  assert.equal(state.creds.authFiles[0].from, file);
+  assert.deepEqual(f.execs().map((e) => e.argv), [EXPORT_OPENCODE]);
+  rmSync(state.fallbackHome, { recursive: true, force: true });
+  f.clean();
+});
+
+test('stepLogins: opencode with a host login file asks nothing', async () => {
+  const f = loginsFixture('opencode');
+  mkdirSync(path.join(f.home, '.config/adw'), { recursive: true });
+  writeFileSync(path.join(f.home, OPENCODE_LOGIN), EXPORT);
+  await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
+  assert.deepEqual(f.calls, []);
+  f.clean();
+});
+
+test('claude setup-token runs interactively in the project dev container', async () => {
+  const f = loginsFixture('claude-code');
+  const events = [];
+  const inner = createScriptedPrompter({ setup: { claudeToken: 'y', claudeTokenValue: 'tok-1' } });
+  const prompter = { ...inner, suspend: () => events.push('suspend'), resume: () => events.push('resume') };
+  const state = await runLogins(f, {}, prompter);
+  assert.deepEqual(events, ['suspend', 'resume']);
+  assert.ok(isUp(f.root)(f.calls[0]), JSON.stringify(f.calls[0]));
+  // A terminal on both ends; `claude` from the container's PATH, in the container ./adw.sh starts.
+  const [setup] = f.execs();
+  assert.deepEqual(setup.args, ['exec', '-i', '-t', '-u', 'dev', '-w', '/workspace', 'c1', 'claude', 'setup-token']);
+  assert.equal(setup.opts.stdio, 'inherit');
+  assert.equal(f.calls.length, 2);
+  assert.equal(state.envAdditions.CLAUDE_CODE_OAUTH_TOKEN, 'tok-1');
+  f.clean();
+});
+
+test('stepLogins: a failed up of the project dev container stops claude setup-token without a paste question', async () => {
+  const f = loginsFixture('claude-code', { up: '{"outcome":"error","message":"no docker"}\n' });
+  const asked = [];
+  const inner = createScriptedPrompter({ setup: { claudeToken: 'y', claudeTokenValue: 'tok-x' } });
+  const errors = [];
+  f.d.error = (s) => errors.push(s);
+  const state = await runLogins(f, {}, { ...inner, askSecret: async (...a) => { asked.push('paste'); return inner.askSecret(...a); } });
+  assert.deepEqual(errors, ['claude setup-token failed: devcontainer up: no docker']);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(state.envAdditions, {});
+  assert.equal(f.execs().length, 0);
   f.clean();
 });
 
@@ -471,11 +583,6 @@ test('stepLogins: a pasted Claude token is saved, trimmed, and never reaches arg
   assert.equal(state.envAdditions.CLAUDE_CODE_OAUTH_TOKEN, 'tok-123');
   assert.deepEqual(state.creds.missing, []);
   assert.deepEqual(state.creds.secrets, ['tok-123']);
-  const setup = f.calls.find(([, a]) => a.includes('setup-token'));
-  // The real CLI, not the image's `claude` wrapper: the wrapper needs /workspace/.adw/project.json, and nothing is mounted.
-  assert.deepEqual(setup[1], ['run', '--rm', '-it', '--entrypoint', '/opt/agent-tools/node_modules/.bin/claude', 'dev:1', 'setup-token']);
-  assert.equal(setup[2].stdio, 'inherit');
-  assert.equal(f.calls.some(([, a]) => a.includes('compose') && a.includes('run')), false);
   assert.equal(JSON.stringify(f.calls.map(([, a]) => a)).includes('tok-123'), false);
   assert.equal(f.out.join('\n').includes('tok-123'), false);
   f.clean();
@@ -490,69 +597,9 @@ test('stepLogins: the terminal is handed over around setup-token; a failing run 
   const errors = [];
   f.d.error = (s) => errors.push(s);
   const state = await runLogins(f, {}, prompter);
-  // Once for `docker compose config`, once for setup-token.
-  assert.deepEqual(events, ['suspend', 'resume', 'suspend', 'resume']);
+  assert.deepEqual(events, ['suspend', 'resume']);
   assert.deepEqual(errors, ['claude setup-token failed (exit 1)']);
   assert.deepEqual(state.envAdditions, {});
-  f.clean();
-});
-
-test('stepLogins: opencode without a login file is offered an export of the volume login', async () => {
-  const f = loginsFixture('opencode', { exportOut: EXPORT });
-  const state = await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
-  const file = path.join(state.fallbackHome, '.config/adw/opencode-credentials.json');
-  assert.equal(readFileSync(file, 'utf8'), EXPORT);
-  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600); // no POSIX modes on Windows
-  assert.equal(state.creds.authFiles[0].from, file);
-  const run = f.calls.find(([, a]) => a.includes('run'))[1];
-  assert.equal(run[run.indexOf('--entrypoint') + 1], 'sh');
-  // Not as root (HOME=/root holds no login, and root-owned files would be left in the volume): as the volume owner.
-  assert.equal(run[run.indexOf('-u') + 1], `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`);
-  assert.equal(run[run.indexOf('-e') + 1], 'HOME=/home/dev');
-  assert.deepEqual(run.slice(-3), ['ai-dev-workflow', '-c', 'cd /tmp && /opt/agent-tools/node_modules/.bin/opencode --standalone auth export']);
-  assert.ok(run.includes('-T') && !run.includes('-t') && !run.includes('-it'));
-  rmSync(state.fallbackHome, { recursive: true, force: true });
-  f.clean();
-});
-
-test('stepLogins: an opencode volume export that is not an array is reported and copies nothing', async () => {
-  const f = loginsFixture('opencode', { exportOut: 'oops' });
-  const state = await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
-  assert.ok(f.out.includes('! no usable OpenCode login in the agent-home volume'), f.out.join('\n'));
-  assert.equal(state.fallbackHome, null);
-  f.clean();
-});
-
-test('stepLogins: an empty opencode export (no login in the volume) is reported and copies nothing', async () => {
-  const f = loginsFixture('opencode', { exportOut: '[]' });
-  const state = await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
-  assert.ok(f.out.includes('! no usable OpenCode login in the agent-home volume'), f.out.join('\n'));
-  assert.equal(state.fallbackHome, null);
-  f.clean();
-});
-
-test('stepLogins: a failing opencode volume export is reported and copies nothing', async () => {
-  const f = loginsFixture('opencode', { exportStatus: 1 });
-  const state = await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
-  assert.ok(f.out.includes('! reading the OpenCode login from the agent-home volume failed'), f.out.join('\n'));
-  assert.equal(state.fallbackHome, null);
-  f.clean();
-});
-
-test('stepLogins: opencode with a host login file asks nothing', async () => {
-  const f = loginsFixture('opencode');
-  mkdirSync(path.join(f.home, '.config/adw'), { recursive: true });
-  writeFileSync(path.join(f.home, '.config/adw/opencode-credentials.json'), EXPORT);
-  await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
-  assert.deepEqual(f.calls, []);
-  f.clean();
-});
-
-test('stepLogins: a failed volume read reports it and copies nothing', async () => {
-  const f = loginsFixture('codex', { catStatus: 1 });
-  const state = await runLogins(f, { setup: { volumeLogin: { codex: 'y' } } });
-  assert.ok(f.out.some((l) => /reading \.codex\/auth\.json from the agent-home volume failed/.test(l)));
-  assert.equal(state.fallbackHome, null);
   f.clean();
 });
 
@@ -661,10 +708,13 @@ const e2eFixture = (agentsMd = '# P\n') => {
   putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
   if (agentsMd !== null) writeFileSync(path.join(root, 'AGENTS.md'), agentsMd);
   const out = []; const errors = []; const execs = [];
-  const d = { log: (s) => out.push(String(s)), error: (s) => errors.push(String(s)), env: {}, exec: (c, a) => { execs.push(a); return { status: 0 }; }, callLlm: () => { throw new Error('no llm'); } };
+  const images = [];
+  const d = { log: (s) => out.push(String(s)), error: (s) => errors.push(String(s)), env: {}, uid: 1001, gid: 1002,
+    exec: (c, a) => { execs.push(a); return { status: 0 }; }, callLlm: () => { throw new Error('no llm'); },
+    ensureE2eImage: (a) => { images.push(a); return { image: 'adw-e2e-project:p', tag: 'adw-e2e:abc', mountPoints: [{ path: 'node_modules', file: false }] }; } };
   const state = { envAdditions: {}, ticketText: { title: 'T', body: 'b' },
     config: { language: 'en', answerer: { harness: 'claude-code', model: null, timeoutSec: 60 }, env: [] }, creds: { envNames: [], authFiles: [] } };
-  return { root, out, errors, execs, d, state, draft: path.join(root, '.adw', 'e2e', 'agents-e2e-section.md'),
+  return { root, out, errors, execs, images, d, state, draft: path.join(root, '.adw', 'e2e', 'agents-e2e-section.md'),
     run: (answers, over = {}) => stepE2eSection({ root, opts: {}, d: { ...d, ...over.d }, prompter: over.prompter === undefined ? createScriptedPrompter(answers) : over.prompter, state: over.state ?? state }) };
 };
 
@@ -706,42 +756,61 @@ const gitE2eFixture = () => {
   writeFileSync(path.join(f.root, '.gitignore'), '.adw/.env\n');
   writeFileSync(path.join(f.root, ENV_FILE), 'SECRET=s\n');
   git('init', '-q'); git('add', '.'); git('commit', '-qm', 'init');
-  f.d.exec = (c, a, o) => { f.execs.push(a); return c === 'git' ? spawnSync(c, a, { encoding: 'utf8', ...o }) : { status: 0 }; };
+  f.d.exec = (c, a, o) => { f.execs.push(a); f.lastOpts = o; return c === 'git' ? spawnSync(c, a, { encoding: 'utf8', ...o }) : { status: 0 }; };
   return f;
 };
 
-test('stepE2eSection: [d]raft calls the LLM read-only in the setup compose project and appends its section', async () => {
+test('the AGENTS.md draft runs read-only on the layer image and starts no dev container', async () => {
   const f = gitE2eFixture();
+  f.state.config.env = ['AZ_KEY'];
+  f.state.creds = { envNames: ['CLAUDE_CODE_OAUTH_TOKEN'], authFiles: [{ harness: 'codex', from: '/h/auth.json', to: '/home/dev/.codex/auth.json' }] };
+  f.state.envAdditions = { AZ_KEY: 'v' };
   let seen; let clone;
   const events = [];
   const section = renderE2eSection({ start: 'make run', ready: 'ok', url: 'http://localhost:1', stop: 'make stop' });
   const prompter = { ...createScriptedPrompter({ setup: { e2eSection: 'd', e2eSectionConfirm: 'a' } }),
     suspend: () => events.push('suspend'), resume: () => events.push('resume') };
-  await f.run({}, { prompter, d: { callLlm: (a) => {
-    seen = a;
-    events.push('llm');
-    clone = { agents: existsSync(path.join(a.checkout, 'AGENTS.md')), env: existsSync(path.join(a.checkout, ENV_FILE)) };
-    return { section };
-  } } });
-  assert.deepEqual(events, ['suspend', 'llm', 'resume']);
+  await f.run({}, { prompter, d: {
+    ensureE2eImage: (a) => { events.push('image'); return f.d.ensureE2eImage(a); },
+    callLlm: (a) => {
+      seen = a;
+      events.push('llm');
+      clone = { agents: existsSync(path.join(a.checkout, 'AGENTS.md')), env: existsSync(path.join(a.checkout, ENV_FILE)),
+        mountPoint: existsSync(path.join(a.checkout, 'node_modules')) };
+      return { section };
+    } } });
+  // The layer image the run reuses (cached by its tag), built with the terminal handed over.
+  assert.deepEqual(events, ['suspend', 'image', 'llm', 'resume']);
+  assert.equal(f.images.length, 1);
+  assert.equal(f.images[0].root, f.root);
+  assert.deepEqual(f.images[0].env, { AZ_KEY: 'v' });
   assert.equal(seen.role, 'agents-e2e');
   assert.equal(seen.harness, 'claude-code');
   assert.equal(seen.tools, 'read');
   assert.equal(seen.readOnly, true);
   // The model sees a clone of the committed HEAD only: never the live root with its git-ignored secrets.
   assert.notEqual(seen.checkout, f.root);
-  assert.deepEqual(clone, { agents: true, env: false });
+  assert.deepEqual(clone, { agents: true, env: false, mountPoint: true });
   assert.equal(existsSync(seen.checkout), false);
   const cloneCall = f.execs.find((a) => a.includes('clone'));
   assert.deepEqual(cloneCall.slice(-6), ['clone', '-q', '--no-hardlinks', '--template=', f.root, seen.checkout]);
   assert.ok(cloneCall.includes('core.hooksPath=/dev/null'));
   assert.match(seen.input, /Four parts, in English:/);
   assert.match(seen.input, /\{"section":/);
+  // A plain `docker run` of the layer image on the read-only clone; logins by name, only the answerer's login files.
   const argv = seen.buildArgs({ name: 'n', checkout: seen.checkout, readOnly: true, argv: ['x'] });
-  assert.ok(argv.includes('-p'));
-  assert.ok(argv.includes(composeProject(f.root, 'setup')));
+  assert.deepEqual(argv.slice(0, 3), ['run', '--rm', '-i']);
+  assert.deepEqual(argv.slice(-2), ['adw-e2e:abc', 'x']);
+  assert.equal(argv[argv.indexOf(`${seen.checkout}:/workspace:ro`) - 1], '-v');
+  for (const e of ['HOST_UID=1001', 'HOST_GID=1002', 'AZ_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) assert.equal(argv[argv.indexOf(e) - 1], '-e', e);
+  assert.ok(!argv.includes('AZ_KEY=v') && !argv.join(' ').includes('/h/auth.json'));
+  // The docker client gets .adw/.env under the env, so `-e NAME` finds the values.
+  seen.run('docker', ['x'], { env: { OWN: '1' } });
+  assert.deepEqual(f.execs.at(-1), ['x']);
+  assert.deepEqual([f.lastOpts.env.OWN, f.lastOpts.env.SECRET, f.lastOpts.env.AZ_KEY], ['1', 's', 'v']);
   assert.match(readFileSync(path.join(f.root, 'AGENTS.md'), 'utf8'), /- Start: make run/);
-  assert.deepEqual(f.execs.find((a) => a.includes('down')), ['compose', '--project-directory', f.root, '-f', path.join(f.root, COMPOSE_FILES.base), '-p', composeProject(f.root, 'setup'), 'down', '-v']);
+  // No dev container and no compose project: nothing to start, nothing to tear down.
+  assert.equal(f.execs.some((a) => a.includes('up') || a.includes('compose') || a.includes('down')), false);
   rmSync(f.root, { recursive: true });
 });
 

@@ -9,7 +9,7 @@ Agentic verification: `docs/superpowers/specs/2026-10-12-adw-e2e-agentic-verific
 
 ## Prerequisites (host)
 
-- Docker, and the local images: `node docker/build.mjs` (builds `ai-dev-workflow-node` and `ai-dev-workflow-dotnet`)
+- Docker, and the local images: `node docker/build.mjs` (builds `ai-dev-workflow-node` and `ai-dev-workflow-dotnet` from the Features; needs `npm ci --prefix docker/tools/build --ignore-scripts` once)
 - Harbor 0.24.0: `uv tool install harbor==0.24.0`
 - Logins, used as copies and never committed:
   - Claude: `claude setup-token`, then put `CLAUDE_CODE_OAUTH_TOKEN=<token>` into `e2e/.env`
@@ -75,7 +75,7 @@ To re-render a `report.md` from its `run.json` (e.g. after a report template cha
 | review | 1–5 per criterion from a code review with read access to the repo: requirements, scope, tests, conventions, architecture, code quality |
 | tokens | Target agent only, from its own session logs (cross-checked with ccusage) |
 | cost | Target agent only, in USD at API list price, from ccusage (`ccusage.version` in `e2e/config.json`, pinned so its bundled price table stays the same between runs). The run report adds input, output, cache read, cache write, total and cost per model for each trial. A cost rise at equal tokens points to a model mix shift (e.g. more main-model, fewer subagent-model turns). |
-| MCP usage | Information only, never a check: calls per MCP server and tool for every server in `mcpServers` (`e2e/config.json`, kept equal to the servers `docker/launch-agent.mjs` always configures), so an unused server shows `0`; plus the built-in tool counts. From the agent's own session logs. |
+| MCP usage | Information only, never a check: calls per MCP server and tool for every server in `mcpServers` (`e2e/config.json`, kept equal to the servers the Features always configure), so an unused server shows `0`; plus the built-in tool counts. From the agent's own session logs. |
 
 A report that says **Verifier not calibrated** has no passing calibration for its verifier hash (prompts, verifier/review models, review criteria, acceptance criteria). Run `calibrate` before trusting acceptance and review.
 

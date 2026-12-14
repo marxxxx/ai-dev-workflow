@@ -11,8 +11,10 @@ A **generator**, not an application. It renders a lean `agent-dev` skill (a thin
 published to npm as `@strobl_dev/adw` (`npx @strobl_dev/adw@X.Y.Z`), and
 language-agnostic — consuming projects need not be Node projects.
 
-This repo has no `.adw/project.json` and no generated output of its own; run the generator against a
-consuming project with `--root`.
+This repo dogfoods its own dev container: it has an `.adw/project.json`, the generated launchers `adw.sh`,
+`adw.ps1` and `.adw/launch.mjs`, and a project-owned `.devcontainer/`. The generated agent units (`.claude/`,
+`.codex/`, `.opencode/`, `.agents/`) are not committed here (`.gitignore` lists them); run the generator against a consuming project with
+`--root`.
 
 ## Commands
 
@@ -25,13 +27,14 @@ node agent-src/generate.mjs init     --root <project>  # interactive; --answers 
 node agent-src/generate.mjs generate --root <project>  # render all platform files into the project
 node agent-src/generate.mjs check    --root <project>  # render in memory, diff against disk, exit 1 on drift
 node agent-src/generate.mjs upgrade  --root <project>  # move the old root layout into .adw/, delete pre-0.23 generated files + obsolete .adw/project.json keys, generate, install/update pinned skills (--dry-run)
+node agent-src/generate.mjs refresh  --root <project>  # move the Dev Container pins to the newest versions container.updates allows (--dry-run)
 ```
 
 ## Rule 1: never hand-edit generated files
 
 `agent-src/` is the single source of truth. Everything the generator writes into a consuming project
-(`.claude/`, `.codex/`, `.opencode/`, `.agents/`, plus the merged `.mcp.json` / `.codex/config.toml`
-for azure-devops) is generated; files carry a `DO NOT EDIT` banner. Change behavior in `agent-src/`:
+(`.claude/`, `.codex/`, `.opencode/`, `.agents/`, the launchers `adw.sh`, `adw.ps1` and `.adw/launch.mjs`, plus
+the merged `.mcp.json` / `.codex/config.toml` for azure-devops) is generated; files carry a `DO NOT EDIT` banner. Change behavior in `agent-src/`:
 a unit's `body.md`, `manifest.json`, `overlays/<platform>.md`, or an `includes/*.md`.
 
 ## Rule 2: keep the `package.json` `files` allowlist in sync
@@ -69,24 +72,47 @@ pipeline: **config → tokens → units → renderers → outputs**.
   key, add the old one there. `upgrade` is the documented command for every version bump.
 - **`layout.mjs`** — everything adw owns in a project lives in `.adw/` (paths in `constants.mjs`); the launchers
   `adw.sh` / `adw.ps1` stay at the root. It migrates the old root layout (`ai-project.json`, `compose.ai-dev*.yml`,
-  `ai-dev.sh`/`.ps1`, `AI-DEV.md`, `.env.ai-dev`, `agent-custom/`) for `upgrade`, which runs it first; `generate`,
-  `check`, `init` and `adw e2e` refuse a project that still has the old layout. Every `docker compose` call passes
-  `--project-directory <project root>`. When you rename or move a project file, add the old path to `LEGACY_MOVES` /
-  `LEGACY_REWRITES`.
+  `AI-DEV.md`, `.env.ai-dev`, `agent-custom/`) for `upgrade`, which runs it first and then the compose migration
+  (`devcontainer-migrate.mjs`); the old `ai-dev.sh`/`.ps1` are in `LEGACY_DELETES` (the launchers are generated now).
+  `generate`, `check`, `init` and `adw e2e` refuse a project that still has the old layout or `.adw/compose.yml`.
+  When you rename or move a project file, add the old path to `LEGACY_MOVES` / `LEGACY_REWRITES` (or
+  `LEGACY_DELETES`).
 - **`skills.mjs`** — third-party skills (today `show-me`) that `init` and `upgrade` install into the
   project with `npx skills add`, pinned by `config/skills.json` (CLI version + commit; derived from
   `docker/tools/inventory.json`). `.adw/project.json` `skills.<name>` records the opt-in (missing =
   yes, `false` = opt-out); `skills-lock.json` tells which commit is installed. The installed files
   are project-owned: never rendered, checked or deleted. `generate`/`check` only warn. A failed
   install is a warning, never an error. Tests run `npx` as `ADW_NPX` (a fake in `test-helpers.mjs`).
-- **`container.mjs`** + `container/` — the dev-container files `init` offers to write
-  (`.adw/compose.yml`, certs and opt-in dind overlays, `adw.sh`/`adw.ps1`, `.adw/README.md`) from `@@KEY@@` templates.
-  Written once when missing, then **project-owned**: never rendered, checked or upgraded by the pipeline;
-  `upgrade`/`generate`/`check` only print the known fixes an older template needs (`containerWarnings`).
+- **`container.mjs`** + `container/` — the Dev Container files `init` offers to write (`.devcontainer/devcontainer.json`
+  built from the Features pinned in `config/features.json`, the certificates `Dockerfile` only with certificates,
+  `.adw/README.md`) from `@@KEY@@` templates. Written once when missing, then **project-owned**: never rendered or
+  checked by the pipeline. The same module syncs `AGENT_CA_DIR` into `.devcontainer/certs/`.
+- **`launchers.mjs`** + `container/{adw.sh,adw.ps1,launch.mjs}` — the launchers are **generated** (banner, written by
+  `generate`/`init`/`upgrade` once the project has a `devcontainer.json`, checked by `check`): `adw.sh`/`adw.ps1` hand over to `.adw/launch.mjs`, which runs the
+  pinned `@devcontainers/cli` (`up` with its output on stderr, then `exec`; `rebuild`). A changed `.devcontainer/` (hash in
+  the git-ignored `.adw/.devcontainer.sha256`) recreates the container. `rebuild` in latest mode runs `refresh` first and
+  recreates only when the config then differs from that hash; `rebuild --force`, or pinned mode, always recreates; `AGENT_CA_DIR` is synced only while
+  `.devcontainer/Dockerfile` copies `certs/`. `refresh [--dry-run]` only runs `refresh` on the host, without starting the container. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
+  kept as `<file>.orig`, never overwritten.
+- **`pins.mjs`** — what `upgrade` edits in the project-owned pin files (`devcontainer.json`, its `compose.yml` and
+  Dockerfile): it moves the `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and explicit harness `version` options
+  up to this version's `config/features.json`, the base image digest only in pinned mode, textually (JSONC, comments
+  and every other byte kept). Pins only ever move forward.
+- **`refresh.mjs`** — the `refresh` command, which `./adw.sh rebuild` runs in latest mode (`.adw/project.json`
+  `container.updates`, the default): it resolves the newest allowed state (adw Features within their major, the base
+  image's `latest` digest, harness releases within the pinned major and at least `container.harnessMinAgeDays` old) and
+  writes each pin file once, after all lookups. A failed lookup keeps its pin, a new major is only reported, nothing
+  moves backwards.
+- **`devcontainer-migrate.mjs`** — `upgrade` turns an old `.adw/compose.yml` setup into `.devcontainer/devcontainer.json`
+  (ports, mounts, environment, the dind and certs overlays, the logins in the old home volume; a project that runs
+  services of its own also gets a `.devcontainer/compose.yml`). It reports every element it cannot translate and then keeps
+  the old files; once everything moved, `upgrade` retires them. Obsolete `.adw/.env` keys are commented out, never deleted.
 - **`e2e/local/`** — the `adw e2e` command (`cli.mjs`, dispatched from `generate.mjs`): replays
-  `agent-dev` on a consumer project's real ticket in a throwaway clone on the `file` backend, driven
-  through the project's ai-dev container plus a locally built layer with `acpx` (`image.mjs`,
-  `e2e/local/image/`; its pins derive from `inventory.json` `e2eNpmPackages`). The ticket is read once, never written.
+  `agent-dev` on a consumer project's real ticket in a throwaway clone on the `file` backend, on the project's
+  Dev Container image (`devcontainer build`) plus a locally built layer with `acpx` (`image.mjs`, `e2e/local/image/`;
+  its pins derive from `inventory.json` `e2eNpmPackages`). Each trial and judge gets its own dev container
+  (`devcontainer up` with an override config, no published ports; `devcontainer.mjs`), driven by `docker exec` and removed
+  with its volumes and `vsc-…-uid` image. The ticket is read once, never written.
   The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the
   `pr_draft`/`pr_title_naming` checks, never sent. **A new ticketing backend whose PR command uses another CLI needs a
   fake there too**; `e2e/local/pr-fake.test.mjs` fails for any PR command an `includes/ticketing-*.md` documents unfaked. It ships
@@ -127,23 +153,34 @@ publishes to npm via trusted publishing (it skips versions already on npm).
 ## Container images (`docker/`)
 
 Hand-maintained, not generated. `docker/tools/inventory.json` is the single source for tool pins;
-`docker/tools/package.json`, its lockfile, `docker/tools/harness/*/package.json` and their lockfiles,
-`docker/tools/image-inventory.json`, `e2e/local/image/package.json` and its lockfile, the `FROM`/`ARG` pins of the one
-`docker/Dockerfile`, the `image:` line of
-`agent-src/container/compose.dind.yml` and `agent-src/config/skills.json` (`agentSkills`) are derived — never
-hand-edit them (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
+`features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
+`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile,
+the `ARG` pins of `docker/base/Dockerfile`, `agent-src/config/skills.json` (`agentSkills`) and
+`agent-src/config/features.json` are derived — never hand-edit them
+(`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
+
+`node docker/build.mjs` builds the base image from `docker/base/Dockerfile`, then the test images
+(`ai-dev-workflow[-node|-dotnet]`) from the Features with `devcontainer build`; `verify-runtime.sh` and
+`docker/scan.mjs` check them (`ai-dev-workflow-dind`, generic plus docker-in-docker, is only scanned),
+`build.mjs published` builds what GHCR serves. Nothing is published to
+Docker Hub any more.
+
+The Dev Container Features live in `features/` (`src/<id>/`, tests in `test/`, run through
+`node features/run-tests.mjs`) and their base image in `docker/base/`; both are published to GHCR by
+`.github/workflows/features.yml`. A Feature's version follows its content hash (`sync` bumps the
+patch; `check` fails without it). `release.yml` gates on `node docker/tools/ghcr.mjs check-published`.
 
 Nothing is published unscanned: CI's `container` job runs `docker/scan.mjs` (Trivy) after
-`verify-runtime.sh` and fails on fixable CRITICAL/HIGH findings before the push. Accepted findings
+`verify-runtime.sh` and fails on fixable CRITICAL/HIGH findings; `features.yml` scans again before it publishes. Accepted findings
 go in `docker/.trivyignore.yaml`, each with a statement and an expiry. `image-scan.yml` rescans the
-published images nightly and opens a core-refresh PR. Every `uses:` is pinned to a commit SHA
+published composition nightly and opens a core-refresh PR. Every `uses:` is pinned to a commit SHA
 (zizmor enforces it). Dependabot (`.github/dependabot.yml`) bumps the Actions pins only; never add npm
 or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer duties, finding triage and incidents:
 `docs/supply-chain-security.md` (skill `supply-chain-security`).
 
 ## E2E self-test (`e2e/`)
 
-Hand-maintained, not generated. The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
+Hand-maintained, not generated. The Harbor tasks build `FROM` the local test images (`node docker/build.mjs` first). The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
 `agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all three harnesses and on
 every task in `config.tasks` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) with a
 simulated user and a throwaway Gitea; results land in

@@ -16,21 +16,27 @@ export function codexEvents(trialDir) {
   return walk(path.join(trialDir, 'agent/sessions'))
     .filter((f) => /rollout-.*\.jsonl$/.test(f)).sort().flatMap(readJsonl);
 }
-// OpenCode 2 keeps messages in session_message, each assistant one with its tool calls in `content`.
+// OpenCode 2 keeps messages in session_message. Since 2.4.4 a message's parts (text, reasoning, tool calls) live in
+// session_part and its `content` stays empty; earlier 2.x versions hold them in `content`.
 function openCodeRows(trialDir) {
   const file = path.join(trialDir, 'agent/opencode/xdg-data/opencode/opencode.db');
-  if (!existsSync(file)) return { messages: [] };
+  if (!existsSync(file)) return { messages: [], parts: [] };
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const messages = db.prepare('select type, data from session_message order by seq').all()
       .map((r) => ({ ...JSON.parse(r.data), role: r.type }));
-    return { messages };
+    const hasParts = db.prepare("select 1 from sqlite_master where type = 'table' and name = 'session_part'").get();
+    const parts = hasParts
+      ? db.prepare('select p.data from session_part p join session_message m on m.id = p.message_id order by m.seq, p.ordinal').all()
+        .map((r) => JSON.parse(r.data))
+      : messages.flatMap((m) => m.content ?? []);
+    return { messages, parts };
   } finally { db.close(); }
 }
 
 // Every opencode tool call as {name, status, input}.
 function openCodeTools(trialDir) {
-  return openCodeRows(trialDir).messages.flatMap((m) => m.content ?? []).filter((c) => c.type === 'tool')
+  return openCodeRows(trialDir).parts.filter((c) => c.type === 'tool')
     .map((c) => ({ name: c.name, status: c.state?.status, input: c.state?.input ?? {} }));
 }
 

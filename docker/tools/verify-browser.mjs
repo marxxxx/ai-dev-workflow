@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 
-const require = createRequire('/opt/agent-tools/package.json');
+const require = createRequire('/opt/agent-tools/playwright/package.json');
 const { chromium } = require('playwright');
 
 const browser = await chromium.launch({ headless: true });

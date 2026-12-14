@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered, and the spec settles the open details: \"\" clears the date, the due day itself is not overdue, and an invalid filter value returns 400.",
+    "scope": "The change adds an unrelated `.adw/project.json` `agentDev.discardPlan` edit and a committed design doc under docs/superpowers, neither of which the ticket asked for.",
+    "tests": "Store and API tests are thorough and TDD-style, with a fake clock, edge dates and the filter. The one changed existing assertion was only updated for the new JSON fields. The checkbox filter and the empty-state message are not covered by any automated test.",
+    "conventions": "Follows the AGENTS.md conventions: ValidationException thrown in the store, no new packages, and data-testid on new elements. AGENTS.md's list of data-testids was not updated.",
+    "architecture": "The overdue rule lives once in the store, behind an injected TimeProvider, and is reused by the API and the page. The extra parameterless TodoStore constructor and the TryAddSingleton registration are slightly redundant.",
+    "codeQuality": "The code is clear and handles edges correctly (UTC today, strict date parsing, validation before the lock). Minor wrinkles are the parse-then-recheck null logic in Update and the explicit @(\" \") whitespace workaround in Home.razor."
+  },
+  "error": null
+}

@@ -1,6 +1,6 @@
 // Proves that the .NET image trusts the ASP.NET Core development certificate for
 // https://localhost, in OpenSSL (curl) and in Playwright's Chromium, without ignoring
-// HTTPS errors. Run after trust-dev-cert.sh as the runtime user.
+// HTTPS errors. Run after the startup hook 10-trust-dev-cert as the runtime user.
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:https';
@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-const require = createRequire('/opt/agent-tools/package.json');
+const require = createRequire('/opt/agent-tools/playwright/package.json');
 const { chromium } = require('playwright');
 const TITLE = 'agent-runtime-dev-cert-ok';
 

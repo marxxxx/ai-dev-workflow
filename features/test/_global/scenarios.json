@@ -1,0 +1,71 @@
+{
+  "claude-code-only": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "containerEnv": { "CONTEXT7_API_KEY": "fixture-secret" },
+    "features": {
+      "toolstack": {},
+      "claude-code": {},
+      "superpowers": {},
+      "serena": {},
+      "playwright": {},
+      "context7": {}
+    }
+  },
+  "all-three": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "containerEnv": { "CONTEXT7_API_KEY": "fixture-secret" },
+    "features": {
+      "toolstack": {},
+      "claude-code": {},
+      "codex": {},
+      "opencode": {},
+      "superpowers": {},
+      "serena": {},
+      "playwright": {},
+      "context7": {}
+    }
+  },
+  "toolstack-only": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {}
+    }
+  },
+  "without-toolstack": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "claude-code": {},
+      "codex": {},
+      "opencode": {},
+      "context7": {},
+      "playwright": {},
+      "azure-cli": {},
+      "node-stack": {}
+    }
+  },
+  "foreign-base": {
+    "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+    "remoteUser": "vscode",
+    "features": {
+      "ghcr.io/devcontainers/features/node:1": { "version": "24" },
+      "toolstack": {},
+      "claude-code": {},
+      "playwright": {}
+    }
+  },
+  "dind-compose": {
+    "dockerComposeFile": "compose.yml",
+    "service": "dev",
+    "runServices": ["dev", "sidecar"],
+    "workspaceFolder": "/workspace",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "docker-in-docker": {}
+    }
+  }
+}

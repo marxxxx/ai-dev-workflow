@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { targetTokens, userTokens, durations, errors, e2ePerformed, showMeRead, softSignals, toolUsage } from './metrics.mjs';
+import { targetTokens, userTokens, durations, errors, e2ePerformed, showMeRead, softSignals, toolCalls, toolUsage } from './metrics.mjs';
 import { makeClaudeTrial, makeCodexTrial, makeOpenCodeTrial, RESULT } from './fixtures/make.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
@@ -221,6 +221,22 @@ test('toolUsage counts the MCP calls inside opencode Code Mode execute calls', (
   try {
     assert.deepEqual(toolUsage('opencode', dir, SERVERS), {
       builtin: { shell: 1, execute: 1 }, mcp: { serena: {}, playwright: { browser_navigate: 1 }, context7: {} } });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('opencode tool calls come from session_part in message and part order', () => {
+  const dir = makeOpenCodeTrial(tmp(), { read: '.agents/skills/show-me/SKILL.md' });
+  try { assert.deepEqual(toolCalls('opencode', dir).map((c) => c.name), ['execute', 'shell', 'execute', 'read']); }
+  finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('opencode databases before 2.4.4 still give their tool calls from session_message content', () => {
+  const dir = makeOpenCodeTrial(tmp(), { layout: 'content', read: '.agents/skills/show-me/SKILL.md', skills: [{ id: 'brainstorming', status: 'completed' }] });
+  try {
+    assert.deepEqual(toolCalls('opencode', dir).map((c) => c.name), ['execute', 'shell', 'execute', 'skill', 'read']);
+    assert.equal(e2ePerformed('opencode', dir, 3000), 1);
+    assert.equal(showMeRead('opencode', dir), 1);
+    assert.equal(softSignals('opencode', dir).superpowersActive, true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

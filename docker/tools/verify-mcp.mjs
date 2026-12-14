@@ -6,7 +6,7 @@ const definitions = [
     name: 'serena',
     command: '/opt/uv/bin/serena',
     args: ['start-mcp-server', '--context', 'codex', '--project', '/tmp', '--enable-web-dashboard', 'false'],
-    // The image's managed config, as launch-agent.mjs installs it; without one Serena writes its own template default.
+    // The image's managed config, as the startup hook 20-serena-home installs it; without one Serena writes its own template default.
     serenaHome: '/tmp/mcp-probe-home/serena',
     expected: ['get_symbols_overview'],
   },

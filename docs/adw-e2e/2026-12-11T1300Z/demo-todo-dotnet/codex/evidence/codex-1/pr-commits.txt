@@ -1,0 +1,5 @@
+71c0b64 chore: discard completed implementation plan and remember preference
+bfcc567 feat: show due dates and interactive overdue-only list filter
+c753e16 feat: expose overdue-only API filtering with date contract tests
+028aad9 feat: add optional due dates and shared UTC overdue rule
+85d7638 docs: record approved due date design and implementation plan

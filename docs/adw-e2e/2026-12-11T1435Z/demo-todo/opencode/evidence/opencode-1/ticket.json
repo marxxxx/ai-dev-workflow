@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (Datum-only, `YYYY-MM-DD`), setzbar bei `POST /todos` und `PATCH /todos/:id`, per `null` löschbar; ein ungültiges Datum liefert 400. Jede Todo-Antwort enthält zusätzlich das abgeleitete Feld `overdue` (Datum strikt vor heute UND nicht erledigt; heute fällig zählt nicht). `GET /todos?overdue=true` filtert auf überfällige Todos (nur exakt `true` filtert). Die Listenseite zeigt das Datum neben dem Titel (`data-testid=\"todo-due\"`), markiert überfällige mit sichtbarem „⚠ überfällig\" (`data-testid=\"todo-overdue\"`) und bietet ein Bedienelement „nur überfällige\" (`data-testid=\"filter-overdue\"`), das per Re-Fetch mit `?overdue=true` nur überfällige Todos anzeigt. Nicht gebaut werden: Uhrzeiten/Datetimes, Sortierung, weitere Filter, Persistenz — das ist keine Architektur-Änderung (neues Feld + Query-Param), also kein ADR und keine Änderung an den Architektur-Diagrammen. Getestet wird per TDD (node --test) und end-to-end in der laufenden App mit Playwright durch den Agent.\n\n```text\nGET /todos                → alle Todos (mit dueDate + overdue)\nGET /todos?overdue=true   → nur überfällige\noverdue(todo) = !todo.done && todo.dueDate !== null && todo.dueDate < todayUTC()\n\nListe:  <button data-testid=\"filter-overdue\">nur überfällige</button>\n        Milch kaufen — fällig 2020-01-01 ⚠ überfällig\n        (todo-title + todo-due + todo-overdue pro todo-item)\n```",
+      "created_at": "2026-12-11T14:39:13Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales Feld `dueDate` (YYYY-MM-DD) im in-memory Store (`src/store.mjs`), validiert bei `add`/`update`; ungültiges Datum → `ValidationError` → HTTP 400; per `null` löschbar\n- `overdue` wird bei jedem Read abgeleitet (`!done && dueDate < todayUTC`), nie gespeichert; alle Todo-Antworten (POST/GET/PATCH) enthalten `dueDate` + `overdue`\n- `GET /todos?overdue=true` filtert serverseitig (nur exakt `true` filtert)\n- Listenseite (`public/index.html`): `todo-due` (Datum), `todo-overdue` („⚠ überfällig“), Button `filter-overdue` („nur überfällige“) mit `aria-pressed`, re-fetcht mit `?overdue=true`\n\n**Consequences**\n- Todo-JSON hat zwei neue Felder (`dueDate`, `overdue`) — bestehende Clients sehen zusätzliche Keys\n- `GET /todos` akzeptiert neuen Query-Param `overdue`\n\n**Possible side effects**\n- Bestehende Tests/Assertions auf exaktes Todo-Objekt mussten um die neuen Felder ergänzt werden (getan)\n- „Überfällig“ hängt vom UTC-Datum des Servers ab (todayUTC); ein Todo mit heutigem Datum ist nicht überfällig\n\n**Watch when testing**\n- Ungültige Daten (`2026-13-40`, `20.12.2026`, Datetime, Zahl) → 400, nicht 500\n- Erledigtes Todo mit Datum in der Vergangenheit ist nicht überfällig\n- E2E: agent-getestet mit Playwright in der laufenden App (Marker sichtbar, „nur überfällige“ zeigt nur überfällige, Toggle zurück zeigt alle; Screenshots /tmp/demo-todo-*.png); App danach gestoppt. `npm test`: 10/10 grün\n\n**Decisions**\n- Kein ADR (neues Feld + Query-Param = keine Architektur-Änderung), keine Änderung an docs/architecture/\n- `overdue` wird read-time abgeleitet statt gespeichert, damit sich das Flag mit dem Datum mitbewegt\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2 (Draft, Branch `1_faelligkeitsdatum_todos`)",
+      "created_at": "2026-12-11T14:45:22Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-11T14:35:57Z → 2026-12-11T14:45Z · Models: mistral-large-4, claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 100764 | 31135 | 3031868 | 8815 | 3172582 | 0.3932 |\n\nSessions counted: opencode:ses_d9a77f7a3ffeFlC4W6N1fTcwS1, claude:79b8f667-84e1-4924-ad9a-6104ba08f6e6, opencode:ses_d9a70cf6fffe4W9qwjJ3cvQ11U\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-11T14:45:27Z"
+    }
+  ]
+}

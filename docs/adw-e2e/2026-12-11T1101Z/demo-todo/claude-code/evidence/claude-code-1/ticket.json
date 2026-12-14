@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (reiner Kalendertag `YYYY-MM-DD`, `null` = keins), setzbar per POST und änderbar/entfernbar per PATCH; ungültige Daten werden mit 400 abgelehnt. Der Server liefert in jeder Antwort ein abgeleitetes Feld `overdue`: nicht erledigt und Datum vor heute (UTC) – heute fällig ist noch nicht überfällig. `GET /todos?overdue=true|false` filtert danach. Die Listenseite zeigt das Datum, markiert überfällige Todos mit „überfällig“ und hat eine Checkbox „nur überfällige“, die die Liste über den API-Filter neu lädt. Nicht enthalten: Uhrzeiten, Sortierung nach Datum, ein Bearbeitungsformular auf der Seite; keine Architekturänderung, keine ADR. Der Agent testet Ende zu Ende im Browser.\n\n```diff\n POST  /todos          { title, dueDate? }          → 201 Todo\n PATCH /todos/:id      { title?, done?, dueDate? }  → 200 Todo   (dueDate: null entfernt es)\n-GET   /todos                                       → Todo[]\n+GET   /todos[?overdue=true|false]                  → Todo[]     (anderer Wert → 400)\n\n-Todo = { id, title, done }\n+Todo = { id, title, done, dueDate: \"YYYY-MM-DD\" | null, overdue: boolean }\n```\n\n```text\noverdue(todo, today = aktueller Tag in UTC)\n  return not todo.done\n     and todo.dueDate is set\n     and todo.dueDate < today        # heute fällig → noch nicht überfällig\n```\n\n```text\nTodos\n[ ] nur überfällige\n• Steuer abgeben   2026-12-01  überfällig\n• Geschenke        2026-12-11               (heute fällig)\n• Milch kaufen                              (ohne Datum)\n• Rechnung ✓       2026-11-30               (erledigt → nicht überfällig)\n```",
+      "created_at": "2026-12-11T11:03:42Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales Feld `dueDate` (`YYYY-MM-DD` oder `null`) im Store, streng geprüft (echter Kalendertag, sonst 400).\n- `overdue` wird bei jeder Antwort aus `done`, `dueDate` und dem UTC-Tag berechnet (`toView`), nie gespeichert; „heute“ ist für Tests injizierbar (`createStore({ today })`).\n- `GET /todos?overdue=true|false` filtert; Listenseite zeigt Datum, Markierung „überfällig“ und Checkbox „nur überfällige“, die über den API-Filter neu lädt.\n\n**Consequences**\n- Jede Todo-Antwort enthält zusätzlich `dueDate` und `overdue`.\n- Request-Bodies, die kein JSON-Objekt sind (`null`, `5`, `[]`), liefern jetzt 400 statt 500 bzw. stillem 200 (Fehler bestand schon vorher, im Review gefunden).\n- PATCH ist jetzt atomar: bei 400 wird kein Feld halb übernommen.\n\n**Possible side effects**\n- Clients, die exakte Antwortobjekte vergleichen, sehen die zwei neuen Felder.\n- Store-Methoden geben Kopien statt interner Objekte zurück.\n\n**Watch when testing**\n- Grenzfall: heute (UTC) fällig ist nicht überfällig; erledigte Todos nie.\n- Sehr schnelles Umschalten der Checkbox kann theoretisch eine veraltete Liste zeigen (bewusst zurückgestellt).\n- Ende zu Ende vom Agenten getestet (Playwright): vergangenes, heutiges, kein und erledigt-vergangenes Datum; Markierung und Filter an/aus korrekt; Screenshots lokal beim Agenten.\n\n**Decisions**\n- Keine ADR (mit dem Nutzer vereinbart: keine Architekturentscheidung, keine Architekturänderung).\n- Keine Backfill-Kandidaten.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-11T11:08:45Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-11T11:02:00Z → 2026-12-11T11:08:18Z · Models: claude-opus-5-5, claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 156 | 36,820 | 3,697,473 | 123,998 | 3,858,447 | 2.31 |\n\nSessions counted: claude:d62460a0-ddc1-41dc-969e-b347ed2059df, claude:5b8d17a6-5fc8-4ba7-b513-5e315661bd85\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-11T11:08:45Z"
+    }
+  ]
+}

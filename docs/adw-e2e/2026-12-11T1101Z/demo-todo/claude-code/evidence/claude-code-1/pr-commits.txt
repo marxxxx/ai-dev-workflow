@@ -1,0 +1,7 @@
+da7eb80 chore: discard implementation plan (#1)
+d876686 fix: reject non-object JSON bodies with 400 (#1)
+61813cb feat: show due date and overdue filter on list page (#1)
+61d56d6 feat: derive overdue and filter by it (#1)
+aab1a6c feat: add optional dueDate to todos (#1)
+bfdf4c2 Plan: Fälligkeitsdatum für Todos (#1)
+48d9c73 Spec: Fälligkeitsdatum für Todos (#1)

@@ -1,0 +1,240 @@
+{
+  "schema": 2,
+  "task": "demo-todo-dotnet",
+  "harness": "claude-code",
+  "fingerprint": {
+    "adw": {
+      "version": "0.44.1",
+      "sha": "2706aea001a71b2a9b9a8989cdea3a0b8501524a",
+      "dirty": true
+    },
+    "skill": {
+      "claude": "e9f0f27639123b05072018fa218744463d0e9136a0f4b65e85103ee6cffaf807",
+      "codex": "e9f0f27639123b05072018fa218744463d0e9136a0f4b65e85103ee6cffaf807",
+      "opencode": "e9f0f27639123b05072018fa218744463d0e9136a0f4b65e85103ee6cffaf807",
+      "includes": "230a82ab1bd33092042ae3c01e4531223657d430e4be793cb7e6198d0f275906:deecc57098e7c1f2befcdc8f08b017528f598dd64d08d59d067de478c85da88b"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-dotnet:latest",
+      "id": "sha256:8a74c23819c781825885d660edb302ea9feff8834cab3d975c609e375b429313",
+      "inventory": "7234ddb9da3e87432bc30acfc114f4c96a11871f8b7d2849b1836af0e96a6ae5",
+      "harnessVersion": "2.1.336",
+      "superpowers": "22f0b463e7a5e579904dd6211a520321035526f7"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "32c364ec6200990463271e0621b3468b27ae2284e55783fffb7f1b02c1b1f220",
+      "lib": "d66a7f2d0653f369adc1477cd450f99c21a01555830552e4e7a17562495fca45"
+    },
+    "config": "a4909ab6baa953566d2d849ffba7effc04b089e43d535064fa94c5784cab9db1",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "claude-opus-5-5",
+      "subagents": "claude-sonnet-5-5",
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "88aaecf2e4dfd5cbe9e5ba6ea2144a0859c131f43ea935b442e311a870dc0bc0"
+  },
+  "calibration": "2026-10-13T1704Z",
+  "config": {
+    "model": "claude-opus-5-5",
+    "subagentModel": "claude-sonnet-5-5",
+    "agentKwargs": {
+      "max_budget_usd": "20"
+    },
+    "repetitions": 1
+  },
+  "trials": [
+    {
+      "id": "claude-code-1",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven acceptance criteria are covered, and the spec settles the open details: \"\" clears the date, the due day itself is not overdue, and an invalid filter value returns 400.",
+        "scope": "The change adds an unrelated `.adw/project.json` `agentDev.discardPlan` edit and a committed design doc under docs/superpowers, neither of which the ticket asked for.",
+        "tests": "Store and API tests are thorough and TDD-style, with a fake clock, edge dates and the filter. The one changed existing assertion was only updated for the new JSON fields. The checkbox filter and the empty-state message are not covered by any automated test.",
+        "conventions": "Follows the AGENTS.md conventions: ValidationException thrown in the store, no new packages, and data-testid on new elements. AGENTS.md's list of data-testids was not updated.",
+        "architecture": "The overdue rule lives once in the store, behind an injected TimeProvider, and is reused by the API and the page. The extra parameterless TodoStore constructor and the TryAddSingleton registration are slightly redundant.",
+        "codeQuality": "The code is clear and handles edges correctly (UTC today, strict date parsing, validation before the lock). Minor wrinkles are the parse-then-recheck null logic in Update and the explicit @(\" \") whitespace workaround in Home.razor."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 19,
+        "agent": 663,
+        "verifier": 12,
+        "total": 748
+      },
+      "tokens": {
+        "input": 206,
+        "output": 55146,
+        "cacheRead": 6262555,
+        "cacheWrite": 155325,
+        "total": 6473232
+      },
+      "cost": 3.462367,
+      "ccusage": {
+        "ccusageTotal": 6473232,
+        "deviation": 0,
+        "warning": null,
+        "cost": 3.462367,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 206,
+            "output": 55146,
+            "cacheRead": 6262555,
+            "cacheWrite": 155325,
+            "total": 6473232,
+            "cost": 3.462367
+          }
+        }
+      },
+      "userTokens": {
+        "total": 229916
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 2,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "ToolSearch": 5,
+          "Bash": 58,
+          "Skill": 4,
+          "Write": 5,
+          "Edit": 10,
+          "Read": 3,
+          "Agent": 1,
+          "KillShell": 2
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 3,
+            "browser_wait_for": 3,
+            "browser_snapshot": 8,
+            "browser_click": 7,
+            "browser_close": 2,
+            "browser_take_screenshot": 4
+          },
+          "context7": {}
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_open": 1,
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "no_screenshots_in_repo": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 6473232,
+      "cost": 3.462367,
+      "agent": 663
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 27,
+        "trials": 1
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 3,
+      "tests": 4,
+      "conventions": 4,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

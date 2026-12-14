@@ -19,6 +19,7 @@ tasks/*/tests/checks.mjs
 tasks/*/tests/checks.test.mjs
 tasks/*/environment/docker-compose.yaml
 tasks/*/environment/gitea-init.sh
+tasks/*/environment/adw-e2e-entrypoint.sh
 tasks/*/environment/seed/seed.sh
 tasks/*/environment/seed/issue.md
 tasks/*/environment/seed/answers.json

@@ -9,7 +9,11 @@ import { PROJECT_FILE } from './constants.mjs';
 import { PassThrough } from 'node:stream';
 import { cmdInit, createScriptedPrompter, buildProjectConfig } from '../generate.mjs';
 import { createReadlinePrompter } from './onboard.mjs';
-import { makeTmpRoot } from '../test-helpers.mjs';
+import { refresh } from './refresh.mjs';
+import { makeTmpRoot, FAKE_NPM } from '../test-helpers.mjs';
+
+// In-process init runs the real refresh unless a test injects one: every lookup tool fails, none reaches the network.
+process.env.ADW_NPX = process.env.ADW_DOCKER = process.env.ADW_NPM = FAKE_NPM;
 
 /** Collect console.log output until restore(). */
 function captureLog() {
@@ -133,11 +137,11 @@ test('cmdInit with container.enabled y writes the container files for the chosen
   try {
     const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'dotnet' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')), { ...buildProjectConfig(GITHUB_ANSWERS), skills: { 'show-me': false } },
-      'container answers are not stored in .adw/project.json');
-    assert.ok(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8').includes('marxx/ai-dev-workflow:dotnet-latest'));
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')), { ...buildProjectConfig(GITHUB_ANSWERS), skills: { 'show-me': false }, container: { updates: 'latest' } },
+      'only the update mode is stored in .adw/project.json, not the container answers');
+    assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes('/dotnet-stack:'));
     assert.ok(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('gh auth setup-git'));
-    for (const f of ['.adw/compose.certs.yml', 'adw.sh', 'adw.ps1', '.gitignore', '.gitattributes']) {
+    for (const f of ['.devcontainer/devcontainer.json', '.gitignore', '.gitattributes']) {
       assert.ok(fs.existsSync(path.join(root, f)), f);
     }
   } finally {
@@ -156,13 +160,17 @@ test('cmdInit container without dind or certs answers writes no .adw/.env', asyn
   }
 });
 
-test('cmdInit with container.dind y sets AGENT_DIND=1 and prints the isolation warning', async () => {
+const readDevcontainer = (root) => fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8');
+const harnessFeatures = (text) => ['claude-code', 'codex', 'opencode'].filter((id) => text.includes(`/${id}:`));
+
+test('cmdInit with container.dind y adds the docker-in-docker Feature, prints the warning, writes no .adw/.env', async () => {
   const { root, cleanup } = makeTmpRoot();
   const out = captureLog();
   try {
     const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', dind: 'y' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), 'AGENT_DIND=1\n');
+    assert.ok(readDevcontainer(root).includes('/docker-in-docker:'));
+    assert.ok(!fs.existsSync(path.join(root, '.adw/.env')));
     assert.match(out.text(), /root-equivalent/);
   } finally {
     out.restore();
@@ -170,27 +178,108 @@ test('cmdInit with container.dind y sets AGENT_DIND=1 and prints the isolation w
   }
 });
 
-test('cmdInit with container.certs y and a directory sets AGENT_CA_DIR to it', async () => {
+test('cmdInit container.harnesses selects the harness Features and a node stack masks node_modules', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
-    const caDir = path.join(root, 'certs');
-    fs.mkdirSync(caDir);
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', certs: 'y', caDir } };
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude,opencode', dind: 'n', certs: 'n' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), `AGENT_CA_DIR=${caDir}\n`);
+    const text = readDevcontainer(root);
+    assert.deepEqual(harnessFeatures(text), ['claude-code', 'opencode']);
+    assert.ok(JSON.parse(text.replace(/^\s*\/\/.*$/gm, '')).mounts.some((m) => m.target === '/workspace/node_modules'));
   } finally {
     cleanup();
   }
 });
 
-test('cmdInit with container.certs y and no directory writes an empty AGENT_CA_DIR and a hint', async () => {
+test('cmdInit container.harnesses defaults to all three', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.deepEqual(harnessFeatures(readDevcontainer(root)), ['claude-code', 'codex', 'opencode']);
+  } finally {
+    cleanup();
+  }
+});
+
+test('cmdInit container.harnesses none writes no harness Feature', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', harnesses: 'none' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.deepEqual(harnessFeatures(readDevcontainer(root)), []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('cmdInit container.harnesses with an unknown harness throws', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', harnesses: 'claude,vim' } };
+    await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }), /init: answer "container\.harnesses"/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('cmdInit with an existing devcontainer.json reports it untouched', async () => {
   const { root, cleanup } = makeTmpRoot();
   const out = captureLog();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', dind: 'y', certs: 'y' } };
+    fs.mkdirSync(path.join(root, '.devcontainer'));
+    fs.writeFileSync(path.join(root, '.devcontainer/devcontainer.json'), '{ "mine": true }\n');
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), 'AGENT_DIND=1\nAGENT_CA_DIR=\n');
+    assert.equal(readDevcontainer(root), '{ "mine": true }\n');
+    assert.match(out.text(), /\.devcontainer\/devcontainer\.json exists .* left untouched/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit with container.certs y and a directory sets AGENT_CA_DIR, copies the certificates and builds from the Dockerfile', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const caDir = path.join(root, 'ca');
+    fs.mkdirSync(caDir);
+    fs.writeFileSync(path.join(caDir, 'root.crt'), 'CERT');
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', certs: 'y', caDir } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), `AGENT_CA_DIR=${caDir}\n`);
+    assert.equal(fs.readFileSync(path.join(root, '.devcontainer/certs/root.crt'), 'utf8'), 'CERT');
+    assert.ok(fs.existsSync(path.join(root, '.devcontainer/Dockerfile')));
+  } finally {
+    cleanup();
+  }
+});
+
+test('cmdInit with container.certs y and no directory keeps certs on, writes an empty AGENT_CA_DIR and a hint', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', certs: 'y' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.equal(fs.readFileSync(path.join(root, '.adw/.env'), 'utf8'), 'AGENT_CA_DIR=\n');
+    assert.ok(fs.existsSync(path.join(root, '.devcontainer/certs/.gitkeep')));
     assert.match(out.text(), /AGENT_CA_DIR is empty/);
+    assert.match(out.text(), /section 4/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit with an unusable AGENT_CA_DIR warns that the certificates are not copied', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', certs: 'y', caDir: 'relative/dir' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.match(out.text(), /not an existing absolute directory/);
+    assert.match(out.text(), /certificates are not copied/);
+    assert.doesNotMatch(out.text(), /will not start/);
   } finally {
     out.restore();
     cleanup();
@@ -203,7 +292,7 @@ test('cmdInit container stack defaults to the detected one', async () => {
     fs.writeFileSync(path.join(root, 'package.json'), '{}');
     const answers = { ...FILE_ANSWERS, container: { enabled: 'y' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.ok(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8').includes('marxx/ai-dev-workflow:node-latest'));
+    assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes('/node-stack:'));
   } finally {
     cleanup();
   }
@@ -219,7 +308,7 @@ test('cmdInit with declined overwrite still writes container files from the exis
     const answers = { container: { enabled: 'y', stack: 'generic' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
     assert.equal(fs.readFileSync(dest, 'utf8'), existing);
-    assert.match(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8'), /^name: gitea-demo-ai$/m);
+    assert.match(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'), /"name": "Gitea Demo"/);
     assert.ok(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('myserver'));
   } finally {
     cleanup();
@@ -233,8 +322,7 @@ test('cmdInit with declined overwrite and an incomplete .adw/project.json falls 
     fs.writeFileSync(path.join(root, PROJECT_FILE), '{"keep":true}');
     const answers = { container: { enabled: 'y', stack: 'generic' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    const slug = path.basename(root).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-    assert.ok(fs.readFileSync(path.join(root, '.adw/compose.yml'), 'utf8').includes(`name: ${slug}-ai`));
+    assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes(`"name": ${JSON.stringify(path.basename(root))}`));
     assert.ok(!fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('gh auth'));
   } finally {
     cleanup();
@@ -345,4 +433,58 @@ test('readline prompter: a Ctrl-C between questions rejects the next one', async
     t.input.write('\x03');
     await assert.rejects(p.ask('Continue', 'k', 'y'), (e) => e.interrupted === true);
   } finally { p.close(); }
+});
+
+/** A `run` for refresh: only the claude-code harness lookup answers, with 2.1.340 as newest. */
+function harnessRun(cmd, args) {
+  if (cmd === 'npm') {
+    return { status: 0, stderr: '', stdout: JSON.stringify({ time: { '2.1.340': '2026-01-01' }, 'dist-tags': { latest: '2.1.340' }, versions: ['2.1.340'] }) };
+  }
+  return { status: 1, stdout: '', stderr: `${cmd} unavailable` };
+}
+
+test('init with a container writes container.updates latest and refreshes the new devcontainer.json', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const log = captureLog();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude' } };
+    const runRefresh = (r) => refresh(r, { run: harnessRun, log: () => {} });
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, { updates: 'latest' });
+    assert.match(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'), /"version": "2\.1\.340"/);
+    assert.match(log.text(), /claude-code version 2\.1\.336 → 2\.1\.340/);
+  } finally {
+    log.restore();
+    cleanup();
+  }
+});
+
+test('init: a failed refresh is a warning, init exits 0', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const orig = console.warn;
+  const warned = [];
+  console.warn = (...a) => warned.push(a.join(' '));
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node' } };
+    const runRefresh = () => { throw new Error('boom'); };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
+    assert.ok(fs.existsSync(path.join(root, '.devcontainer/devcontainer.json')));
+    assert.match(warned.join('\n'), /Warning: .*boom.* — the release's pins stay; \.\/adw\.sh rebuild retries\./);
+  } finally {
+    console.warn = orig;
+    cleanup();
+  }
+});
+
+test('init without a container, or declining the overwrite, writes no container.updates', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(FILE_ANSWERS) }), 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, undefined);
+    const answers = { ...FILE_ANSWERS, container: { enabled: 'y', stack: 'node' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh: () => ({ changes: [], problems: [], majors: [] }) }), 0);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, undefined);
+  } finally {
+    cleanup();
+  }
 });

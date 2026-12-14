@@ -1,0 +1,355 @@
+{
+  "name": "fixture-ai",
+  "networks": {
+    "default": {
+      "name": "fixture-ai_default"
+    }
+  },
+  "services": {
+    "ai-dev-workflow": {
+      "build": {
+        "args": {
+          "BASE_IMAGE": "marxx/ai-dev-workflow:node-latest",
+          "PLAYWRIGHT_VERSION": "1.50.0"
+        },
+        "context": "/p",
+        "dockerfile": ".adw/Dockerfile"
+      },
+      "cap_add": [
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "KILL",
+        "SETUID",
+        "SETGID"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": [
+        "bash"
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy",
+          "required": true
+        },
+        "db-test": {
+          "condition": "service_healthy",
+          "required": true
+        },
+        "docker": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "environment": [
+        "CONTEXT7_API_KEY=${CONTEXT7_API_KEY:-}",
+        "DATABASE_URL=postgres://app:app@db:5432/app",
+        "HOST_GID=${HOST_GID:-1000}",
+        "HOST_UID=${HOST_UID:-1000}",
+        "HTTPS_PROXY=${HTTPS_PROXY:-}",
+        "HTTP_PROXY=${HTTP_PROXY:-}",
+        "MAPS_API_KEY=${MAPS_API_KEY:-}",
+        "NODE_ENV=development",
+        "NO_PROXY=${NO_PROXY:-}",
+        "PROJECT_ROOT=${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}",
+        "TEST_DATABASE_URL=postgres://app:app@db-test:5432/app_test",
+        "http_proxy=${http_proxy:-}",
+        "https_proxy=${https_proxy:-}",
+        "no_proxy=${no_proxy:-}",
+        "DOCKER_HOST=unix:///run/dind/docker.sock",
+        "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/dind/docker.sock",
+        "TESTCONTAINERS_HOST_OVERRIDE=localhost"
+      ],
+      "init": true,
+      "network_mode": "service:docker",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "shm_size": "2gb",
+      "stdin_open": true,
+      "tty": true,
+      "volumes": [
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "source": "/p/${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}",
+          "target": "/workspace",
+          "type": "bind"
+        },
+        {
+          "source": "agent-home",
+          "target": "/home/dev",
+          "type": "volume"
+        },
+        {
+          "source": "pnpm-store",
+          "target": "/home/dev/.local/share/pnpm/store",
+          "type": "volume"
+        },
+        {
+          "source": "deps-root",
+          "target": "/workspace/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-apps-web",
+          "target": "/workspace/apps/web/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-apps-admin",
+          "target": "/workspace/apps/admin/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-apps-api",
+          "target": "/workspace/apps/api/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-apps-worker",
+          "target": "/workspace/apps/worker/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-apps-docs",
+          "target": "/workspace/apps/docs/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-packages-ui",
+          "target": "/workspace/packages/ui/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-packages-config",
+          "target": "/workspace/packages/config/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-packages-db",
+          "target": "/workspace/packages/db/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-packages-auth",
+          "target": "/workspace/packages/auth/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-packages-utils",
+          "target": "/workspace/packages/utils/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-packages-types",
+          "target": "/workspace/packages/types/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "deps-tools-e2e",
+          "target": "/workspace/tools/e2e/node_modules",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "docker-socket",
+          "target": "/run/dind",
+          "type": "volume"
+        }
+      ],
+      "working_dir": "/workspace"
+    },
+    "db": {
+      "environment": {
+        "POSTGRES_DB": "app",
+        "POSTGRES_PASSWORD": "app",
+        "POSTGRES_USER": "app"
+      },
+      "healthcheck": {
+        "interval": "5s",
+        "retries": 20,
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U app -d app"
+        ],
+        "timeout": "5s"
+      },
+      "image": "postgres:17-alpine",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "source": "db-data",
+          "target": "/var/lib/postgresql/data",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "bind": {
+            "create_host_path": true
+          },
+          "read_only": true,
+          "source": "/p/db-init",
+          "target": "/docker-entrypoint-initdb.d",
+          "type": "bind"
+        }
+      ]
+    },
+    "db-test": {
+      "environment": {
+        "POSTGRES_DB": "app_test",
+        "POSTGRES_PASSWORD": "app",
+        "POSTGRES_USER": "app"
+      },
+      "healthcheck": {
+        "interval": "5s",
+        "retries": 20,
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U app -d app_test"
+        ],
+        "timeout": "5s"
+      },
+      "image": "postgres:17-alpine",
+      "networks": {
+        "default": null
+      },
+      "tmpfs": [
+        "/var/lib/postgresql/data"
+      ]
+    },
+    "docker": {
+      "command": [
+        "dockerd",
+        "--host=unix:///run/dind/docker.sock",
+        "--group=${HOST_GID:-1000}"
+      ],
+      "environment": {
+        "HTTPS_PROXY": "${HTTPS_PROXY:-}",
+        "HTTP_PROXY": "${HTTP_PROXY:-}",
+        "NO_PROXY": "${NO_PROXY:-}",
+        "http_proxy": "${http_proxy:-}",
+        "https_proxy": "${https_proxy:-}",
+        "no_proxy": "${no_proxy:-}"
+      },
+      "extra_hosts": [
+        "host.docker.internal:host-gateway"
+      ],
+      "healthcheck": {
+        "interval": "2s",
+        "retries": 60,
+        "test": [
+          "CMD",
+          "docker",
+          "--host",
+          "unix:///run/dind/docker.sock",
+          "info"
+        ],
+        "timeout": "5s"
+      },
+      "image": "docker:29-dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f",
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        "${WEB_PORT:-3000}:3000",
+        "5173:5173",
+        "127.0.0.1:9229:9229"
+      ],
+      "privileged": true,
+      "volumes": [
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "source": "/p/${PROJECT_ROOT:?Set PROJECT_ROOT to an existing absolute project directory}",
+          "target": "/workspace",
+          "type": "bind"
+        },
+        {
+          "source": "docker-data",
+          "target": "/var/lib/docker",
+          "type": "volume"
+        },
+        {
+          "source": "docker-socket",
+          "target": "/run/dind",
+          "type": "volume"
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "agent-home": {
+      "name": "fixture-ai_agent-home"
+    },
+    "db-data": {
+      "name": "fixture-ai_db-data"
+    },
+    "deps-apps-admin": {
+      "name": "fixture-ai_deps-apps-admin"
+    },
+    "deps-apps-api": {
+      "name": "fixture-ai_deps-apps-api"
+    },
+    "deps-apps-docs": {
+      "name": "fixture-ai_deps-apps-docs"
+    },
+    "deps-apps-web": {
+      "name": "fixture-ai_deps-apps-web"
+    },
+    "deps-apps-worker": {
+      "name": "fixture-ai_deps-apps-worker"
+    },
+    "deps-packages-auth": {
+      "name": "fixture-ai_deps-packages-auth"
+    },
+    "deps-packages-config": {
+      "name": "fixture-ai_deps-packages-config"
+    },
+    "deps-packages-db": {
+      "name": "fixture-ai_deps-packages-db"
+    },
+    "deps-packages-types": {
+      "name": "fixture-ai_deps-packages-types"
+    },
+    "deps-packages-ui": {
+      "name": "fixture-ai_deps-packages-ui"
+    },
+    "deps-packages-utils": {
+      "name": "fixture-ai_deps-packages-utils"
+    },
+    "deps-root": {
+      "name": "fixture-ai_deps-root"
+    },
+    "deps-tools-e2e": {
+      "name": "fixture-ai_deps-tools-e2e"
+    },
+    "docker-data": {
+      "name": "fixture-ai_docker-data"
+    },
+    "docker-socket": {
+      "name": "fixture-ai_docker-socket"
+    },
+    "pnpm-store": {
+      "name": "fixture-ai_pnpm-store"
+    }
+  }
+}

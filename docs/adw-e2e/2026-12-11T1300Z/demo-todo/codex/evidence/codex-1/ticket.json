@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales, streng validiertes Kalenderdatum `dueDate` im Format `YYYY-MM-DD`; die bestehende API kann es beim Anlegen setzen, später ändern und mit `null` entfernen. Ungültige Formate und unmögliche Kalenderdaten werden mit HTTP 400 ohne Teiländerungen abgelehnt; `overdue` wird für unerledigte Todos mit Datum vor dem heutigen UTC-Tag bei jeder Anfrage neu berechnet. `GET /todos?overdue=true` liefert nur überfällige Todos, `overdue=false` die übrigen; die Liste zeigt das Datum, das Wort „überfällig“ und eine Checkbox „nur überfällige“, die den API-Filter verwendet. Die Webseite erhält keine Bearbeitungsformulare; Speicherung bleibt im Arbeitsspeicher, ohne neue Abhängigkeiten, Erinnerungen oder Hintergrundaktualisierung. Der Agent prüft die Änderung per TDD und Playwright end to end; der Nutzer hat ausdrücklich festgelegt, dass weder eine Architekturentscheidung noch eine Architekturänderung vorliegt und kein ADR oder Update der Architekturdiagramme erfolgen soll.\n\n```text\nTodos\n[ ] nur überfällige\n\n• Milch kaufen — 10.12.2026 — überfällig\n• Rechnung prüfen — 11.12.2026\n• Brief abgeben ✓ — 09.12.2026\n• Lesen\n```",
+      "created_at": "2026-12-11T13:05:17Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales `dueDate` als streng validiertes Kalenderdatum (`YYYY-MM-DD` oder `null`) in der bestehenden API; Überfälligkeit wird anhand des aktuellen UTC-Tages berechnet.\n- Die Liste zeigt Datum und „überfällig“; die Checkbox „nur überfällige“ verwendet den API-Filter.\n\n**Consequences**\n- POST setzt das Datum; PATCH ändert es oder entfernt es mit `null`. Weglassen bei PATCH erhält den bisherigen Wert.\n- Todo-Antworten enthalten `dueDate` und `overdue`. `GET /todos?overdue=true|false` filtert; ungültige Daten oder Filter ergeben HTTP 400. Abgelehnte Änderungen hinterlassen keine Teiländerungen.\n\n**Possible side effects**\n- API-Clients mit exakten Objektvergleichen müssen die beiden zusätzlichen Antwortfelder berücksichtigen.\n- Daten bleiben im Arbeitsspeicher; die Liste aktualisiert sich beim Laden oder Umschalten des Filters.\n\n**Watch when testing**\n- `npm test`: 23 Tests erfolgreich, einschließlich Schalttagen und UTC-Tageswechsel.\n- End to end vom Agenten mit Playwright getestet: Datumsanzeige/-änderung/-entfernung, Markierung, Filter ein/aus, leere Treffer, HTTP 400, schnelle Filterwechsel, HTTP-Fehler und Wiederherstellung; Screenshots unter `/tmp/demo-todo-ticket-1-all.png` und `/tmp/demo-todo-ticket-1-filtered.png`. Test-App anschließend gestoppt.\n- Unabhängiges Review abgeschlossen; der Browsertest bricht bei vorhandenen Daten vor Änderungen ab. Kleiner offener Testhinweis: Ein Lauf genau über UTC-Mitternacht kann bei der dynamischen Heute-Fixture fehlschlagen.\n- Wiederholbarer Browsertest: `test/list.playwright`, ausführbar über Playwright MCP.\n\n**Decisions**\n- Kein ADR und keine Architekturänderung, wie vom Nutzer festgelegt.\n- Bestehende In-Memory-Speicherung ist ein möglicher Kandidat zur späteren ADR-Nachdokumentation; dieser PR dokumentiert sie nicht neu.\n\nTicket: #1\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-11T13:14:53Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-11T13:01:08Z → 2026-12-11T13:15:29.113Z · Models: gpt-6.1-sol, gpt-6.2-astra, claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 158806 | 36274 | 3442775 | 23317 | 3661172 | $1.4031 |\n\nSessions counted: codex:2026/12/11/rollout-2026-12-11T13-00-53-01a26531-36de-7f83-8203-a9cc4a72dcad, codex:2026/12/11/rollout-2026-12-11T13-11-31-01a2653a-f083-76a0-95ca-8085d3690c0d, claude:f15f00be-6cce-4bdb-8cc9-41b847441727\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-11T13:15:29Z"
+    }
+  ]
+}

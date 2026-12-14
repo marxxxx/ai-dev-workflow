@@ -1,16 +1,17 @@
 // Serena semantic checks inside an image.
 //   node verify-semantic.mjs                     TypeScript, on a throwaway fixture and home
-//   node verify-semantic.mjs csharp [--restore]  C#, on the project in /workspace, started the
-//     way the launcher starts Serena (its managed SERENA_HOME on the home volume); run through
-//     the normal entrypoint by docker/tests/semantic-csharp.mjs.
+//   node verify-semantic.mjs csharp [--restore]  C#, on the project in /workspace, started from the
+//     Serena server adw-configure registered with Codex (the harness that passes the least
+//     environment on); run after the entrypoint and adw-configure by docker/tests/semantic-csharp.mjs.
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { once } from 'node:events';
 import path from 'node:path';
-import { linkLanguageServers } from './launch-agent.mjs';
+// The serena Feature's startup hook and the toolstack's config reader, as installed in the image.
+import { linkLanguageServers } from '/opt/serena-runtime/prepare-home.mjs';
+import { readCodexConfig } from '/usr/local/share/adw/lib/harness-config.mjs';
 
-const RUNTIME = '/usr/local/lib/agent-runtime';
 const PROVISIONED_LANGUAGE_SERVERS = '/opt/serena-runtime/ls';
 const PROVISIONED_ROSLYN = `${PROVISIONED_LANGUAGE_SERVERS}/CSharpLanguageServer`;
 
@@ -110,15 +111,11 @@ function check(condition, message) {
   if (!condition) throw new Error(`C# semantic verification: ${message}`);
 }
 
-// The Serena server definition the launcher hands to an agent, not a hand-built one.
-function launcherSerena() {
-  const printed = spawnSync(process.execPath, [`${RUNTIME}/launch-agent.mjs`, 'claude'], {
-    env: { ...process.env, AGENT_RUNTIME_PRINT_PLAN: '1' }, encoding: 'utf8',
-  });
-  check(printed.status === 0, `launcher plan failed: ${printed.stderr}`);
-  const { args } = JSON.parse(printed.stdout);
-  const config = JSON.parse(readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8'));
-  return config.mcpServers.serena;
+// The Serena server adw-configure registered, not a hand-built one.
+function registeredSerena(home) {
+  const serena = readCodexConfig(home).mcp_servers?.serena;
+  check(serena, 'adw-configure registered no serena MCP server in ~/.codex/config.toml');
+  return serena;
 }
 
 function findDirectories(root, name) {
@@ -127,30 +124,32 @@ function findDirectories(root, name) {
     .map(entry => path.join(entry.parentPath, entry.name));
 }
 
-function restoreFixture(workspace, home) {
+function restoreFixture(workspace) {
   check(findDirectories(workspace, 'obj').length === 0 && findDirectories(workspace, 'bin').length === 0,
     'the project already holds bin/obj assets; it must start without host build output');
   check(process.env.NUGET_PACKAGES, 'NUGET_PACKAGES is not set');
-  check(!existsSync(process.env.NUGET_PACKAGES), `${process.env.NUGET_PACKAGES} exists; restore must start from an empty NuGet cache`);
+  check(process.env.ArtifactsPath, 'ArtifactsPath is not set');
+  check(!existsSync(process.env.NUGET_PACKAGES) || readdirSync(process.env.NUGET_PACKAGES).length === 0,
+    `${process.env.NUGET_PACKAGES} is not empty; restore must start from an empty NuGet cache`);
   const restored = spawnSync('dotnet', ['restore', 'Fixture.slnx', '--configfile', 'nuget.config'], {
     cwd: workspace, encoding: 'utf8',
   });
   check(restored.status === 0, `dotnet restore failed:\n${restored.stdout}\n${restored.stderr}`);
   for (const project of ['Core', 'App']) {
-    const assets = path.join(home, 'artifacts', 'obj', project, 'project.assets.json');
+    const assets = path.join(process.env.ArtifactsPath, 'obj', project, 'project.assets.json');
     check(existsSync(assets), `restore did not write ${assets}`);
   }
   check(findDirectories(workspace, 'obj').length === 0, 'restore wrote obj into the project tree instead of ArtifactsPath');
   console.log('C# fixture restored offline into ArtifactsPath');
 }
 
-// Agents start MCP servers with a few variables of their own plus the server's env block, not
-// with the full container environment; Serena must work from what the launcher passes.
+// Codex starts MCP servers with a few variables of its own, the server's env block and the
+// variables env_vars names, not with the full container environment; Serena must work from that.
 const AGENT_PASSED_ENV = ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'TERM'];
 
-function agentEnvironment(serverEnv) {
-  const passed = AGENT_PASSED_ENV.filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]);
-  return { ...Object.fromEntries(passed), ...serverEnv };
+function agentEnvironment({ env = {}, env_vars: names = [] }) {
+  const passed = [...AGENT_PASSED_ENV, ...names].filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]);
+  return { ...Object.fromEntries(passed), ...env };
 }
 
 function roslynEnvironment() {
@@ -169,9 +168,9 @@ async function verifyCSharp({ restore }) {
   const home = process.env.HOME;
   check(process.getuid() !== 0, 'must run as the non-root runtime user');
   check(home === '/home/dev', `expected the runtime home /home/dev, got ${home}`);
-  const serena = launcherSerena();
-  const serenaHome = serena.env.SERENA_HOME;
-  check(serenaHome.startsWith(`${home}/`), `launcher SERENA_HOME ${serenaHome} is not on the home volume`);
+  const serena = registeredSerena(home);
+  const serenaHome = serena.env?.SERENA_HOME;
+  check(serenaHome?.startsWith(`${home}/`), `registered SERENA_HOME ${serenaHome} is not below ${home}`);
 
   const packages = readdirSync(PROVISIONED_ROSLYN);
   check(packages.length === 1, `expected one provisioned Roslyn package, found ${packages.join(', ')}`);
@@ -182,9 +181,9 @@ async function verifyCSharp({ restore }) {
   check(existsSync(path.join(link, 'Microsoft.CodeAnalysis.LanguageServer.dll')), 'the linked package has no server DLL');
   console.log(`Roslyn cache link: ${link} -> ${provisioned}`);
 
-  if (restore) restoreFixture(workspace, home);
+  if (restore) restoreFixture(workspace);
 
-  await withSerena({ ...serena, env: agentEnvironment(serena.env), timeoutMs: 240_000 }, async call => {
+  await withSerena({ command: serena.command, args: serena.args, env: agentEnvironment(serena), timeoutMs: 240_000 }, async call => {
     // File-scoped namespaces put the types one level below the namespace symbol.
     for (const [file, namespace, kind, name] of [
       ['Core/IGreeter.cs', 'Fixture.Core', 'Interface', 'IGreeter'],

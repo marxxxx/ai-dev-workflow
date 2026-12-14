@@ -38,7 +38,7 @@ test('runReview runs in a task container: checkout at /workspace, the diff read-
   const { args } = seen;
   assert.equal(seen.cmd, 'docker');
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'r1']);
-  for (const e of ['HOST_UID=1000', 'HOST_GID=1001', 'E2E_VERIFY=1', 'AGENT_TOOLSTACK_ONLY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
+  for (const e of ['E2E_VERIFY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   for (const k of ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH']) assert.equal(args[args.indexOf(k) - 1], '-e', `${k} by name`);
   assert.ok(!args.some((a) => a.includes('sk-secret')), 'token value on argv');
   assert.equal(seen.env.CLAUDE_CODE_OAUTH_TOKEN, 'sk-secret', 'docker inherits the token through its env');

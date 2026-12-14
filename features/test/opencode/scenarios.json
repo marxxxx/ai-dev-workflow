@@ -1,0 +1,10 @@
+{
+  "version-option": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "opencode": { "version": "2.4.3" }
+    }
+  }
+}

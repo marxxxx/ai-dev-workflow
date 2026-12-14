@@ -1,0 +1,19 @@
+{
+  "with-toolstack": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "serena": {}
+    }
+  },
+  "serena-dotnet": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {},
+      "dotnet-stack": {},
+      "serena": {}
+    }
+  }
+}
