@@ -331,8 +331,10 @@ function advisories({ workspace, run, commandExists, warnings }) {
   // Written only on a difference, so an unchanged start only reads ~/.gitconfig.
   try {
     const current = run(['git', 'config', '--global', '--get-all', 'safe.directory']);
-    if (current.status === 0 && current.stdout.trim() === workspace) return;
-    runChecked(run, ['git', 'config', '--global', '--replace-all', 'safe.directory', workspace], 'git config safe.directory');
+    const listed = current.status === 0 ? current.stdout.split('\n').map(line => line.trim()) : [];
+    if (listed.includes(workspace) || listed.includes('*')) return;
+    // --add keeps the user's other entries.
+    runChecked(run, ['git', 'config', '--global', '--add', 'safe.directory', workspace], 'git config safe.directory');
   } catch (error) {
     warnings.push(error.message);
   }
