@@ -30,15 +30,15 @@ install -d -m 0755 "$TOOLS" "$TOOLS/node_modules/.bin" "$PREFIX" "$ADW" "$ADW/ha
 if [[ "$VERSION_OPTION" == pinned ]]; then
   install -m 0644 "$FEATURE_DIR/package.json" "$FEATURE_DIR/package-lock.json" "$PREFIX/"
   npm ci --prefix "$PREFIX" --omit=dev --no-audit --no-fund
-  INSTALLED="$VERSION"
 else
   echo "adw opencode: installing $PACKAGE@$VERSION_OPTION instead of the pinned $VERSION; the pin is bypassed" >&2
   npm install --prefix "$PREFIX" --omit=dev --no-audit --no-fund --no-save "$PACKAGE@$VERSION_OPTION"
-  INSTALLED="$VERSION_OPTION"
 fi
 # OpenCode's postinstall links the binary it selected into @opencode/cli/bin; its platform
 # packages (all four linux-x64 variants, about 1 GB) are unused after that.
 rm -rf "$PREFIX/node_modules/@opencode/cli-linux-"*
+# The version npm installed: a dist-tag or range resolves to one.
+INSTALLED="$(node -p 'require(process.argv[1]).version' "$PREFIX/node_modules/$PACKAGE/package.json")"
 npm cache clean --force >/dev/null 2>&1 || true
 ln -sfn "$PREFIX/node_modules/.bin/$BIN" "$TOOLS/node_modules/.bin/$BIN"
 node -e 'process.stdout.write(JSON.stringify({ package: process.argv[1], version: process.argv[2], bin: process.argv[3] }) + "\n")' "$PACKAGE" "$INSTALLED" "$BIN" > "$ADW/harness/opencode.json"
