@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import {
-  NETWORK_ENV, configure, defHash, desiredServers, managedKey, mcpCommands, planMcp, readMarkers, withCodexServerExtras,
+  NETWORK_ENV, configure, defHash, desiredServers, managedKey, mcpCommands, planMcp, readMarkers, rootRefusal, withCodexServerExtras,
 } from './configure.mjs';
 import { claudeConfigFile, readCodexConfig, readOpenCodeConfig, writeCodexConfig } from './harness-config.mjs';
 
@@ -471,6 +471,24 @@ test('configure: harnesses that are not installed are skipped', t => {
   const codexOnly = setup(t, { harnesses: ['codex'] });
   configure(codexOnly.options);
   assert.deepEqual([...new Set(codexOnly.fake.calls.map(argv => argv[0]))], ['codex']);
+});
+
+test('rootRefusal: root refuses when remote-user names another user, never otherwise', () => {
+  assert.match(rootRefusal({ uid: 0, remoteUser: 'dev' }), /as root.*dev.*docker exec -u dev/s);
+  assert.equal(rootRefusal({ uid: 0, remoteUser: 'root' }), null);
+  assert.equal(rootRefusal({ uid: 0, remoteUser: undefined }), null);
+  assert.equal(rootRefusal({ uid: 0, remoteUser: '' }), null);
+  assert.equal(rootRefusal({ uid: 1000, remoteUser: 'dev' }), null);
+});
+
+test('configure: an unreadable managed.json says it cannot be read, not that it is invalid JSON', t => {
+  const { state, fake, options } = setup(t);
+  mkdirSync(path.join(state, 'managed.json'));
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /managed\.json could not be read/);
+  assert.doesNotMatch(r.failed[0], /not valid JSON/);
+  assert.deepEqual(fake.calls.filter(argv => argv[1] === 'mcp'), []);
 });
 
 test('configure: an invalid managed.json changes nothing and names the file, the startup hooks still run', t => {

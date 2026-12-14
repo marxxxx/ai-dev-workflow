@@ -15,6 +15,9 @@ Installs:
 else into `~/.claude.json`, `~/.claude/` and `~/.codex/`. For a harness started with another config dir,
 `CLAUDE_CONFIG_DIR=<dir> adw-configure --register-only` (or `CODEX_HOME=<dir>`) registers there too, without the startup
 hooks.
+`adw-configure` runs as the remote user. Started as root for another remote user (a plain `docker exec` into a container
+whose user is root), it refuses: files it wrote as root would lock that user out. Use `docker exec -u <user>` or
+`devcontainer exec`.
 
 State volume `adw-state-${devcontainerId}` at `/var/lib/adw/state` keeps the harness logins and settings across
 rebuilds. The home directory links into it (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`,

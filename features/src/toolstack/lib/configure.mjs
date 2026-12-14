@@ -30,6 +30,7 @@ import { workspaceMounts } from './workspace-mounts.mjs';
 export const MARKERS_DIR = '/usr/local/share/adw/features.d';
 export const STARTUP_DIR = '/usr/local/share/adw/startup.d';
 export const STATE_DIR = '/var/lib/adw/state';
+export const REMOTE_USER_FILE = '/usr/local/share/adw/remote-user';
 export const HARNESSES = ['claude', 'codex', 'opencode'];
 // Codex starts stdio MCP servers with only a few base variables (HOME, PATH, ...), while Claude
 // Code and OpenCode pass their whole environment on. Codex gets these by name (env_vars), so the
@@ -253,8 +254,11 @@ const MANAGED_RECOVERY = 'fix it or delete it. Without it adw takes the MCP serv
 
 function loadManaged(file) {
   if (!existsSync(file)) return { version: 1, mcp: {}, plugins: {} };
+  let text;
+  try { text = readFileSync(file, 'utf8'); }
+  catch (error) { throw new Error(`${file} could not be read (${error.message}); nothing was registered`); }
   let value;
-  try { value = JSON.parse(readFileSync(file, 'utf8')); }
+  try { value = JSON.parse(text); }
   catch (error) { throw new Error(`${file} is not valid JSON (${error.message}); nothing was registered: ${MANAGED_RECOVERY}`); }
   if (!isObject(value)) throw new Error(`${file} must hold an object; nothing was registered: ${MANAGED_RECOVERY}`);
   return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
@@ -382,6 +386,14 @@ function register({ home, env, state, workspace, markersDir, legacy, registerOnl
     }
   }
   return changed;
+}
+
+// The harness configs and the state volume belong to the remote user: files root writes there (a plain
+// `docker exec` into a container whose user is root) would lock that user out.
+export function rootRefusal({ uid, remoteUser }) {
+  if (uid !== 0 || !remoteUser || remoteUser === 'root') return null;
+  return `runs as root, but the harness configs belong to ${remoteUser}: run it as that user `
+    + `(docker exec -u ${remoteUser} …, or devcontainer exec)`;
 }
 
 // env: the CLAUDE_CONFIG_DIR and CODEX_HOME to register into (unset: the defaults below home).
