@@ -16,8 +16,9 @@ release would have to convert.
 ## Goals
 
 - Default mode **`latest`**: `./adw.sh rebuild` moves the project to the newest published adw Feature versions
-  (within the current major), the newest base image, and the newest npm version of each installed harness, and
-  recreates the container only when one of those changed.
+  (within the current major), the newest base image, and the newest npm version of each installed harness that is
+  at least two days old (within the harness major the adw release pins), and recreates the container only when
+  one of those changed.
 - The team follows the last rebuild: the resolved state is committed (in `devcontainer.json` and the CLI's
   `devcontainer-lock.json`), and every other launcher recreates its container on the next start after a pull
   (the existing `.devcontainer/` hash check).
@@ -66,7 +67,7 @@ mechanism the Dev Container tooling does not already have.
 ### Mode
 
 `.adw/project.json` gets `container.updates`: `"latest"` (default, also when the key is missing) or
-`"pinned"`. `init` writes `"latest"` when it sets up the container (no extra question); the README documents
+`"pinned"`, and `container.harnessMinAgeDays` (default `2`, used in `latest` mode only). `init` writes `"latest"` when it sets up the container (no extra question); the README documents
 `"pinned"` with a Dependabot (`devcontainers` ecosystem, GitHub) and a Renovate (any host) hint. This repo sets
 `"pinned"`: `docker/tools/inventory.mjs` owns its pins (AGENTS.md).
 
@@ -84,14 +85,19 @@ auth themselves:
   (`docker buildx imagetools inspect … --format '{{json .Manifest}}'`, as `docker/build.mjs` does).
   Only a `…/base@sha256:<digest>` reference is moved.
 - **Harnesses**: for each of `claude-code`, `codex`, `opencode` present in `features`, `npm view <package>
-  version` (packages: `@anthropic-ai/claude-code`, `@openai/codex`, `@opencode/cli`, from the generator's
-  config, not hard-coded twice). The result is written as the Feature's `"version"` option: `{}` becomes
-  `{ "version": "<v>" }`, an existing `"version"` value is replaced, other options stay.
-  **Decided by the maintainer:** plain dist-tag `latest`, with no minimum release age and no major bound. Any
-  value other than `pinned` makes the Feature run `npm install <package>@<v>`, which bypasses the Feature's
-  lockfile, so the harness's dependencies float too and the release is not scanned by adw before it lands. The
-  README states this trade-off and names `pinned` mode as the way to avoid it. A harness major that breaks
-  `adw-configure` is caught by the CI Feature tests only for the version the adw release pins.
+  time dist-tags --json` (packages `@anthropic-ai/claude-code`, `@openai/codex`, `@opencode/cli`). The chosen
+  version is the highest one that
+  - has the same major as the version the adw release pins for that harness (the Feature's `pins.env`
+    `VERSION`, derived from `inventory.json`),
+  - is no prerelease and not above the `latest` dist-tag,
+  - was published at least `container.harnessMinAgeDays` days ago (default **2**; `0` takes the newest at once).
+  A version under a newer major is reported (`run upgrade`), never taken. Why the bounds: a value other than
+  `pinned` makes the Feature run `npm install <package>@<version>`, which bypasses its lockfile and installs an
+  unscanned release; the age keeps out the typical compromised release (pulled within hours), the major keeps out
+  CLI changes that break `adw-configure`'s registration. Package names and the release's harness versions live in
+  the generator config, derived from `inventory.json`, not hard-coded twice.
+  The result is written as the Feature's `"version"` option: `{}` becomes `{ "version": "<v>" }`, an existing
+  `"version"` value is replaced, other options stay. The current value never moves backwards.
 
 It writes `devcontainer.json` once, after all lookups, and prints one line per changed pin. A failed lookup is
 reported by name and leaves that pin as it is; the others still move. Exit status: 0 when it ran (changed or not),
@@ -120,19 +126,17 @@ is a warning; the pins of the adw release (`features.json`) stay.
 
 - `pins.mjs` moves a Feature pin only forward (semver compare); the base digest moves only in `pinned` mode
   or when the project has no newer digest of its own — the builder settles how (see Left to the builder).
-- **Decided by the maintainer:** in both modes, `upgrade` raises an explicit harness `version` option that is
-  older than the version the adw release's Feature pins (its `pins.env` `VERSION`, carried into the generator
-  config) to that version, and never lowers it. A missing option or `pinned` stays as it is. So a project that
-  switched to `pinned` after a `latest` rebuild does not stay frozen, and a project that has not rebuilt since an
-  adw release is not behind it.
+- In both modes, `upgrade` raises an explicit harness `"version"` option that is older than the version the
+  release pins for that harness to that version; it never lowers one and never adds or removes the option. (Bots
+  move Feature references, not Feature options, so without this a `pinned` project would keep the harness
+  version of its last `latest` rebuild for good.)
 - `upgrade` does not add `container.updates`; a missing key means `latest`.
 - Projects migrated from compose in v0.45 get `latest` behaviour on their first `./adw.sh rebuild`.
 
 ### Docs
 
 README: the file table (`devcontainer-lock.json` is committed and moved by `rebuild`), *Run in a container*
-(the two modes, `rebuild` / `rebuild --force`, and that `latest` takes each harness's newest npm release
-unscanned, with its dependencies unpinned), *Updating* → **Upgrading to v0.45** (one sentence: projects
+(the two modes, `rebuild` / `rebuild --force`), *Updating* → **Upgrading to v0.45** (one sentence: projects
 follow the newest Features and harness versions on `./adw.sh rebuild`; set `container.updates` to `pinned` to
 keep fixed versions). `docker/README.md` *Set up a consuming project*, the generated `.adw/README.md` template.
 
@@ -142,7 +146,7 @@ keep fixed versions). `docker/README.md` *Set up a consuming project*, the gener
   forward-only; the missing key means `latest`, so no project file has to change.
 - **E2E**: `e2e/` exercises `agent-dev`, not the container's update path; Harbor runs on locally built images
   and `adw e2e` builds from the project's `devcontainer.json` as committed. No contract check applies. Coverage is
-  unit tests: the forward-only harness `version` raise in `upgrade`; `refresh` with faked `devcontainer outdated`, `docker buildx imagetools` and `npm view` output
+  unit tests: `refresh` with faked `devcontainer outdated`, `docker buildx imagetools` and `npm view` output
   (changed, unchanged, failed lookup, new major, JSONC with comments, harness option `{}` vs existing
   `version`), `pins.mjs` forward-only, and the launcher's `rebuild` / `--force` / `pinned` paths with a fake
   spawn. One manual release check: `./adw.sh rebuild` on a migrated project moves pins, recreates, and a second
@@ -156,11 +160,17 @@ keep fixed versions). `docker/README.md` *Set up a consuming project*, the gener
 4. The Features keep `pinned` as their own option default (non-adw users, CI tests).
 5. A new Feature major is only reported, never adopted by `refresh`.
 6. Only adw's own Features, base and harness options are refreshed.
+7. No release age for the adw Features and the base image: they are published from `main`, scanned and attested.
+
+Decided by the maintainer: harness versions in `latest` mode stay within the release's major and are at least
+two days old (configurable, `0` opts out); `upgrade` raises explicit harness versions only upwards, in both modes.
 
 ## Left to the builder
 
-- The exact name/shape of the `refresh` output, and where the harness package names live in the generator
-  config (`features.json` or a sibling derived from `inventory.json`).
+- The exact name/shape of the `refresh` output, and where the harness package names and versions live in the
+  generator config (`features.json` or a sibling derived from `inventory.json`).
+- What `rebuild` does when `refresh` itself cannot run (e.g. no network for `npx`): report it and recreate with the
+  current pins, or stop.
 - How `pins.mjs` decides about the base digest in `latest` mode (digests have no order: e.g. move it only when it
   equals a digest an earlier adw release pinned, or leave it to `refresh` in `latest` mode).
 - The textual JSONC edit for the harness `version` option.
