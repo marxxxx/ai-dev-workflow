@@ -13,7 +13,8 @@ only `sync` and `npm test`, no dev image rebuild — system tools, the serena / 
 the commit of each third-party skill such as `show-me` that `adw init`/`upgrade` install into
 consuming projects). The set also holds the pins of the Feature collection: `publishedBase` (the published base image digest;
 refresh it with `update --only publishedBase` after a base publish), `buildNpmPackages` (`@devcontainers/cli`, the build tooling in
-`docker/tools/build/`), `dockerCeDebianPackage` and `containerdDebianPackage` (Debian package versions of the `docker-in-docker` Feature).
+`docker/tools/build/`) and the Docker Debian packages of the `docker-in-docker` Feature (`dockerCeDebianPackage`, `containerdDebianPackage`,
+`dockerCliDebianPackage`, `dockerBuildxDebianPackage`, `dockerComposeDebianPackage`).
 Feature version bumps follow automatically: `sync` bumps the patch version of every Feature whose content changed, so a PR that
 moves a Feature's pins carries the `features/versions.json` and `devcontainer-feature.json` changes. Check every pin against its
 upstream source, classify the available updates, and take the correct action for each class in a
@@ -37,12 +38,13 @@ node docker/tools/inventory.mjs outdated
 ```
 
 This resolves the latest upstream version for every npm package, the `node:24-bookworm-slim` base
-image, the Azure CLI Debian package + azure-devops extension, `uv`, `tea`, the .NET SDK channel, and the
+image, the published base digest (`publishedBase`), the Azure CLI Debian package + azure-devops extension, the Docker
+Debian packages, `uv`, `tea`, the .NET SDK and `dotnet-ef` of the pinned channel, and the
 serena / superpowers / `agentSkills` HEAD revisions and the `skills` CLI — honoring `updatePolicy` in `inventory.json` (major-version
 holds, `npmFollowDependency` coupling such as `playwright` following `@playwright/mcp`). Treat its
 output as the authoritative "current pin → latest available" diff for this pass. It groups the
 result as Harness (the three harness CLIs), Core (everything else in the image) and Outside the
-image, then lists Advisories (npm audit of high or above on the core lockfile, Node security
+image, then lists Advisories (npm audit of high or above on the lockfiles of the non-harness Features, Node security
 releases) and the core refresh status (`due` or `not due`; `--json` exits 3 when due).
 
 Harness and outside-the-image pins move on every pass (`update --harnesses`). Core pins move in a
@@ -91,7 +93,10 @@ there changes the image even when no changelog entry calls it breaking.
    `node docker/build.mjs` — confirm the base and every test image still build.
 4. Run `bash docker/verify-runtime.sh`, the same verification CI's container job runs (unit tests,
    Feature unit tests, in-image tool and MCP probes, devcontainer smoke, Serena C#), **if a container
-   runtime is available**; note in the PR if it could not run.
+   runtime is available**; note in the PR if it could not run. It does not run the Feature scenario tests;
+   for a Feature whose `install.sh` or `lib/` changed, also run them as `docker/README.md` ("Test a Feature locally")
+   describes: `node features/run-tests.mjs -f <id> -i ai-dev-workflow-base -u dev` on the base image from step 3, plus a `-f`
+   for each Feature its scenarios install (the matrix in `.github/workflows/features.yml`).
 5. Open a PR titled `chore(docker): update <deps> (non-breaking)` summarizing each bump with a link
    to its changelog / release notes, naming which group moved (harness, core, outside the image) and why
    (7-day interval, advisory id, or request), and stating what was verified (check, build, tests).
@@ -102,7 +107,8 @@ there changes the image even when no changelog entry calls it breaking.
 2. Make the **minimal** corresponding changes in the Features (`features/src/<id>/`), `docker/base/Dockerfile`,
    `docker/*.sh`, `docker/tools/*.mjs`, or MCP/config wiring so the stack keeps working — do not over-refactor
    beyond what the breaking change requires.
-3. Verify with `inventory.mjs check`, `node docker/build.mjs`, and `docker/verify-runtime.sh` (step 4 above).
+3. Verify with `inventory.mjs check`, `node docker/build.mjs`, `docker/verify-runtime.sh` and the scenario tests of
+   every changed Feature (step 4 above).
 4. Open a PR titled `fix(docker): adapt to <dep> breaking change` that: quotes the specific
    breaking change from the changelog, explains the adjustment, and lists verification steps. Flag
    anything you could not verify locally (e.g. requires the published Features on GHCR or a live

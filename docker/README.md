@@ -546,7 +546,7 @@ its tag and refreshes the digest. Raise a hold or channel deliberately by editin
 Harness CLI pins (and the pins outside the image) update with every pass. The core pins,
 everything else in the image, are refreshed together every 7 days
 (`updatePolicy.coreRefreshIntervalDays`), earlier for a security advisory or when needed.
-`outdated` flags npm advisories of severity high or above in the core lockfile and Node
+`outdated` flags npm advisories of severity high or above in the lockfiles of the non-harness Features and Node
 security releases, and prints `Core refresh: due` or `not due`. With `--json` it exits 0 when
 nothing is due, 3 when a core refresh is due, 1 when a check failed and 2 on a usage error.
 `update --core` also records the refresh date, which rebuilds the system packages, and
