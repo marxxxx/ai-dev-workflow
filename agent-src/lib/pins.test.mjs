@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bumpPins, bumpProjectPins, pinWarnings, pinFiles } from './pins.mjs';
+import { bumpPins, bumpProjectPins, pinWarnings, pinFiles, setFeatureOption, findFeatureOption } from './pins.mjs';
 import { PACKAGE_SPEC } from './constants.mjs';
 
 const R = 'ghcr.io/marxxxx/ai-dev-workflow';
@@ -29,7 +29,7 @@ test('bumpPins leaves every other byte unchanged', () => {
 
 test('bumpPins replaces the base digest in build args and compose image lines', () => {
   const text = `"args": { "BASE_IMAGE": "${B1}" }\n    image: ${B1}\nFROM ${B1}\n`;
-  const { text: out, changes } = bumpPins(text, F({}));
+  const { text: out, changes } = bumpPins(text, F({}), { mode: 'pinned' });
   assert.equal(out, text.replaceAll(B1, B2));
   assert.equal(changes.length, 3);
 });
@@ -45,7 +45,7 @@ test('pinWarnings is empty for a current project and names the upgrade otherwise
   const cur = project({ '.devcontainer/devcontainer.json': `{ "image": "${B2}", "features": { "${R}/codex:1.0.3": {} } }` });
   assert.deepEqual(pinWarnings(cur, { features: F({ codex: '1.0.3' }) }), []);
   const old = project({ '.devcontainer/devcontainer.json': `{ "image": "${B1}" }` });
-  const w = pinWarnings(old, { features: F({}) });
+  const w = pinWarnings(old, { features: F({}), mode: 'pinned' });
   assert.equal(w.length, 1);
   assert.match(w[0], /\.devcontainer\/devcontainer\.json pins older adw Features or base image/);
   assert.ok(w[0].includes(`npx ${PACKAGE_SPEC} upgrade`));
@@ -58,14 +58,14 @@ test('bumpProjectPins rewrites the files, honours dryRun, and follows build.dock
     'docker/Dev.Dockerfile': `ARG BASE_IMAGE=${B1}\n`,
     '.devcontainer/compose.yml': `services:\n  a:\n    image: ${B1}\n`,
   });
-  const dry = bumpProjectPins(root, { dryRun: true, features: F({ codex: '1.0.3' }) });
+  const dry = bumpProjectPins(root, { dryRun: true, features: F({ codex: '1.0.3' }), mode: 'pinned' });
   assert.deepEqual(dry.map((d) => d.file).sort(), ['.devcontainer/compose.yml', '.devcontainer/devcontainer.json', 'docker/Dev.Dockerfile']);
   assert.match(fs.readFileSync(path.join(root, 'docker/Dev.Dockerfile'), 'utf8'), /aaaa/);
-  const done = bumpProjectPins(root, { features: F({ codex: '1.0.3' }) });
+  const done = bumpProjectPins(root, { features: F({ codex: '1.0.3' }), mode: 'pinned' });
   assert.equal(done.length, 3);
   assert.match(fs.readFileSync(path.join(root, 'docker/Dev.Dockerfile'), 'utf8'), /bbbb/);
   assert.match(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'), /codex:1\.0\.3": \{\}, \},\n\}\n$/);
-  assert.deepEqual(bumpProjectPins(root, { features: F({ codex: '1.0.3' }) }), []);
+  assert.deepEqual(bumpProjectPins(root, { features: F({ codex: '1.0.3' }), mode: 'pinned' }), []);
 });
 
 test('pinFiles dedupes, ignores paths outside the root, and survives an unparseable devcontainer.json', () => {
@@ -76,5 +76,58 @@ test('pinFiles dedupes, ignores paths outside the root, and survives an unparsea
   const bad = project({ '.devcontainer/devcontainer.json': `{ "image": "${B1}" ` });
   assert.match(pinFiles(bad).problem, /devcontainer\.json/);
   assert.doesNotThrow(() => pinWarnings(bad, { features: F({}) }));
-  assert.equal(bumpProjectPins(bad, { features: F({}) }).length, 1);
+  assert.equal(bumpProjectPins(bad, { features: F({}), mode: 'pinned' }).length, 1);
+});
+
+test('bumpPins never moves a pin backwards', () => {
+  const text = `"${R}/toolstack:1.0.12"`;
+  const r = bumpPins(text, F({ toolstack: '1.0.9' }));
+  assert.equal(r.text, text);
+  assert.deepEqual(r.changes, []);
+  assert.equal(bumpPins(`"${R}/toolstack:1.0.6"`, F({ toolstack: '1.0.9' })).text, `"${R}/toolstack:1.0.9"`);
+});
+
+test('bumpPins moves the base digest only in pinned mode', () => {
+  const text = `"image": "${B1}"`;
+  assert.equal(bumpPins(text, F({}), { mode: 'latest' }).text, text);
+  assert.equal(bumpPins(text, F({})).text, text);
+  assert.equal(bumpPins(text, F({}), { mode: 'pinned' }).text, `"image": "${B2}"`);
+});
+
+test('bumpPins raises an older explicit harness version, never lowers one', () => {
+  const features = { ...F({ 'claude-code': '1.0.1' }), harnesses: { 'claude-code': { package: 'p', version: '2.1.336' } } };
+  const k = `"${R}/claude-code:1.0.1"`;
+  const r = bumpPins(`${k}: { "version": "2.1.300" }`, features);
+  assert.equal(r.text, `${k}: { "version": "2.1.336" }`);
+  assert.deepEqual(r.changes, [{ from: 'claude-code version 2.1.300', to: 'claude-code version 2.1.336' }]);
+  for (const same of [`${k}: { "version": "2.1.400" }`, `${k}: { "version": "pinned" }`, `${k}: {}`]) {
+    const x = bumpPins(same, features);
+    assert.equal(x.text, same);
+    assert.deepEqual(x.changes, []);
+  }
+});
+
+test('setFeatureOption keeps comments and other options', () => {
+  const key = `${R}/codex:1.0.1`;
+  const text = `"${key}": { // harness\n  "foo": "bar",\n},\n`;
+  const out = setFeatureOption(text, key, 'version', '0.175.0');
+  assert.equal(out, text.replace('{', '{"version": "0.175.0", '));
+  assert.equal(findFeatureOption(out, key, 'version'), '0.175.0');
+  assert.equal(findFeatureOption(out, key, 'foo'), 'bar');
+  assert.throws(() => setFeatureOption(text, `${R}/nope:1`, 'version', 'x'));
+});
+
+test('setFeatureOption replaces an existing version', () => {
+  const key = `${R}/codex:1.0.1`;
+  const out = setFeatureOption(`"${key}": { "version": "pinned" }`, key, 'version', '0.175.0');
+  assert.equal(out, `"${key}": { "version": "0.175.0" }`);
+  assert.equal(out.match(/"version"/g).length, 1);
+  assert.equal(findFeatureOption(out, key, 'version'), '0.175.0');
+});
+
+test('setFeatureOption on an empty object', () => {
+  const key = `${R}/codex:1.0.1`;
+  for (const o of ['{}', '{ }', '{\n}']) {
+    assert.equal(setFeatureOption(`"${key}": ${o}`, key, 'version', 'x'), `"${key}": { "version": "x" }`);
+  }
 });

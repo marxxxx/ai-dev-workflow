@@ -573,7 +573,8 @@ test('upgrade bumps the pins textually; --dry-run only reports', () => {
     assert.doesNotMatch(dry.stdout, /recreates the container/);
     const after = fs.readFileSync(file, 'utf8');
     assert.ok(after.includes('// mine') && after.includes('{}, },\n}\n'), 'comments and trailing commas survive');
-    assert.ok(!after.includes(OLD_BASE) && !after.includes('toolstack:0.0.1'));
+    assert.ok(!after.includes('toolstack:0.0.1'));
+    assert.ok(after.includes(OLD_BASE), 'the base digest moves only in pinned mode');
     const idle = runWithNpxLog(root, ['upgrade', '--root', root]).stdout;
     assert.doesNotMatch(idle, /Bumped/);
     assert.doesNotMatch(idle, /recreates the container/);
