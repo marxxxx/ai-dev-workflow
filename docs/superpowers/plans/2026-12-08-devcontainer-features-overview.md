@@ -88,8 +88,8 @@ Manual release checks (spec "Test coverage → Manual, before release"):
 
 ## Release PR (`feat/143-devcontainer-features → main`)
 
-- [ ] Remove the integration branch from `ci.yml` and `features.yml` triggers.
-- [ ] `node docker/tools/ghcr.mjs check-published` passes (every Feature version and the base digest
+- [x] Remove the integration branch from `ci.yml` and `features.yml` triggers.
+- [x] `node docker/tools/ghcr.mjs check-published` passes (every Feature version and the base digest
   in `agent-src/config/features.json` exist on GHCR). `release.yml` runs the same gate.
 - [ ] Bump `package.json` to the next **minor** version (`0.45.0`), update `@0.44.1` → `@0.45.0` in
   `README.md`, merge, tag `v0.45.0`, push the tag (AGENTS.md "Releasing").

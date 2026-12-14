@@ -114,11 +114,9 @@ Open, in issues: the committed `.adw/e2e` store in the clone's history (#158), `
 
 ## Release PR
 
-- Once `features.yml` has published the PR 5 Feature versions (toolstack 1.0.8, serena 1.0.2, dotnet-stack,
-  claude-code, codex, opencode, superpowers; `agent-src/config/features.json`), move this repo's own
-  `.devcontainer/devcontainer.json` pins to them (`upgrade`'s `pins.mjs` does it).
-- Remove the integration branch from `ci.yml` (`on.*.branches`) and `features.yml` (`on.*.branches` and the
-  publish job's `github.ref` condition, `features.yml:122`), and from the user docs (`docker/README.md:131`).
+Done in the release PR (#165) on 2026-12-14: this repo's `.devcontainer/devcontainer.json` pins the Feature versions
+published from #164; `ci.yml`, `features.yml` and `docker/README.md` name only `main`; the version is 0.45.0.
+
 - Code scanning: `main`'s open alerts in `container-image/node` (99) and `container-image/dotnet` (1) come from the
   old Docker Hub image scans. After the release the same categories are uploaded by `ci.yml`'s scan of the
   Feature-built images (the nightly scan uploads `base` and `published`), so the first `main` CI run should close
