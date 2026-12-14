@@ -142,8 +142,11 @@ export function planMcp({ harness, desired, current = {}, managed = {} }) {
     if (!Object.hasOwn(current, name)) {
       actions.push({ kind: 'add', name, def });
     } else if (!Object.hasOwn(managed, name)) {
-      warnings.push(`${harness}: MCP server ${name} exists and is not managed by adw; left as is`);
-      continue;
+      // Equal to adw's own: registered by a run whose record was lost (interrupted, unwritable state); adopted.
+      if (!entryMatches(current[name], def)) {
+        warnings.push(`${harness}: MCP server ${name} exists and is not managed by adw; left as is`);
+        continue;
+      }
     } else if (managed[name] !== hash || !entryMatches(current[name], def)) {
       actions.push({ kind: 'replace', name, def });
     }

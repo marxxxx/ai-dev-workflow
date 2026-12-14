@@ -308,6 +308,13 @@ test('planMcp: a same-named entry adw does not manage is left alone with a warni
   assert.match(r.warnings[0], /^claude: /);
 });
 
+test('planMcp: an unmanaged entry equal to the desired one is adopted, without an action or a warning', () => {
+  const r = planMcp({ harness: 'claude', desired: { playwright: def }, current: { playwright: { ...def, extra: 1 } }, managed: {} });
+  assert.deepEqual(r.actions, []);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.managed, { playwright: defHash(def) });
+});
+
 test('planMcp: a managed entry edited by hand is replaced', () => {
   const edited = { ...def, command: '/somewhere/else' };
   const r = planMcp({ harness: 'claude', desired: { playwright: def }, current: { playwright: edited }, managed: { playwright: defHash(def) } });
@@ -403,6 +410,21 @@ test('configure: a dropped Feature disappears from all three harnesses, nothing 
   assert.deepEqual(Object.keys(readOpenCodeConfig(home).value.mcp.servers).sort(), ['context7', 'serena']);
   const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
   for (const harness of ['claude', 'codex', 'opencode']) assert.deepEqual(Object.keys(managed.mcp[harness]).sort(), ['context7', 'serena']);
+});
+
+test('configure: a server registered before managed.json was written is adopted, not warned about', t => {
+  const { state, fake, options } = setup(t);
+  configure(options);
+  rmSync(path.join(state, 'managed.json'));
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(fake.calls.filter(argv => argv[1] === 'mcp'), []);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  for (const harness of ['claude', 'codex', 'opencode']) {
+    assert.deepEqual(Object.keys(managed.mcp[harness]).sort(), ['context7', 'playwright', 'serena']);
+  }
 });
 
 test('configure: a user server with a managed name is never touched', t => {
