@@ -212,6 +212,32 @@ test('updateMode: missing file or key is latest; pinned is read', () => {
 test('refreshArgs runs the generator refresh on the root', () => {
   assert.deepEqual(refreshArgs('/r').slice(2), ['refresh', '--root', '/r']);
   assert.equal(refreshArgs('/r')[0], '--yes');
+  assert.deepEqual(refreshArgs('/r', { dryRun: true }).slice(2), ['refresh', '--root', '/r', '--dry-run']);
+});
+
+test('refresh runs the generator refresh on the host and neither starts the container nor execs', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    for (const [argv, expected] of [[['refresh'], refreshArgs(root)], [['refresh', '--dry-run'], refreshArgs(root, { dryRun: true })]]) {
+      const { calls, logs, status } = runMain(argv, root, {}, [3]);
+      assert.equal(status, 3);
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0].a, expected);
+      assert.equal(calls[0].o.stdio, 'inherit');
+      assert.deepEqual(logs, []);
+      assert.equal(fs.existsSync(path.join(root, HASH_FILE)), false);
+    }
+  } finally { cleanup(); }
+});
+
+test('refresh with other arguments is a command for the container', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const { calls } = runMain(['refresh', '--foo'], root);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].a.slice(-2), ['refresh', '--foo']);
+  } finally { cleanup(); }
 });
 
 test('rebuild in latest mode runs refresh, then recreates when the config changed', () => {

@@ -178,6 +178,7 @@ Run the project's host-side generation first, then from the project root:
 ./adw.sh claude --dangerously-skip-permissions   # ... then work
 ./adw.sh rebuild                                 # move to the newest versions, recreate if something moved
 ./adw.sh rebuild --force                         # recreate anyway
+./adw.sh refresh [--dry-run]                     # only move the pins, no recreate
 ```
 
 `rebuild` moves the adw Features, the base image and the harness CLIs (releases at least `container.harnessMinAgeDays`

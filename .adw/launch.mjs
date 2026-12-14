@@ -2,7 +2,8 @@
 // Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
 // ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild [--force] looks up newer
 // versions (container.updates "latest") and recreates the container when the config then differs from
-// the one it runs; --force, or "pinned", recreates it unconditionally.
+// the one it runs; --force, or "pinned", recreates it unconditionally. ./adw.sh refresh [--dry-run] only
+// moves the pins to the newest versions, on the host, without starting the container.
 // A changed .devcontainer/ recreates the container on the next start.
 
 import crypto from 'node:crypto';
@@ -145,7 +146,8 @@ export const upArgs = (root, { rebuild = false } = {}) =>
 export const execArgs = (root, argv) =>
   ['--yes', CLI, 'exec', '--workspace-folder', root, ...(argv.length ? argv : ['bash'])];
 
-export const refreshArgs = (root) => ['--yes', ADW, 'refresh', '--root', root];
+export const refreshArgs = (root, { dryRun = false } = {}) =>
+  ['--yes', ADW, 'refresh', '--root', root, ...(dryRun ? ['--dry-run'] : [])];
 
 /** The project's `container.updates` ('latest' | 'pinned'); a missing file or key means 'latest'. */
 export function updateMode(root) {
@@ -176,6 +178,9 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     if (result.error) log(`Could not run npx: ${result.error.message}`);
     return result.status ?? 1;
   };
+  if (argv[0] === 'refresh' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--dry-run'))) {
+    return run(refreshArgs(root, { dryRun: argv.length === 2 }), 'inherit');
+  }
   const rebuild = argv[0] === 'rebuild' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--force'));
   const force = rebuild && argv.length === 2;
   const hashFile = path.join(root, HASH_FILE);

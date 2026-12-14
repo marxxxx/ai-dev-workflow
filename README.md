@@ -540,7 +540,7 @@ Commit `devcontainer.json` and `devcontainer-lock.json` so your team follows; ot
 after pulling. `./adw.sh rebuild --force` recreates it anyway. To keep fixed versions, set
 `"container": { "updates": "pinned" }` in `.adw/project.json`: versions then move only with `upgrade`, your own
 Dependabot (`devcontainers` ecosystem, GitHub) or Renovate. `container.harnessMinAgeDays` (default 2, `0` takes the
-newest at once) sets the wait. `npx @strobl_dev/adw@<version> refresh [--dry-run]` does the version move without the recreate.
+newest at once) sets the wait. `./adw.sh refresh [--dry-run]` does the version move without the recreate.
 
 ```bash
 ./adw.sh claude --dangerously-skip-permissions   # PowerShell: .\adw.ps1 …

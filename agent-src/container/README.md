@@ -13,6 +13,7 @@ Windows/macOS) and Node.js 24 or later on the host.
 ./adw.sh <command> ...   # run one command, e.g. ./adw.sh git status
 ./adw.sh rebuild         # update to the newest versions, recreate if something moved
 ./adw.sh rebuild --force # recreate anyway
+./adw.sh refresh         # only move the pins to the newest versions (--dry-run shows them)
 ```
 
 Each call starts the container when it is not running (`devcontainer up`) and then runs the command in it.

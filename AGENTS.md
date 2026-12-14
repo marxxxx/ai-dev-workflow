@@ -92,7 +92,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
   pinned `@devcontainers/cli` (`up` with its output on stderr, then `exec`; `rebuild`). A changed `.devcontainer/` (hash in
   the git-ignored `.adw/.devcontainer.sha256`) recreates the container. `rebuild` in latest mode runs `refresh` first and
   recreates only when the config then differs from that hash; `rebuild --force`, or pinned mode, always recreates; `AGENT_CA_DIR` is synced only while
-  `.devcontainer/Dockerfile` copies `certs/`. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
+  `.devcontainer/Dockerfile` copies `certs/`. `refresh [--dry-run]` only runs `refresh` on the host, without starting the container. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
   kept as `<file>.orig`, never overwritten.
 - **`pins.mjs`** — what `upgrade` edits in the project-owned pin files (`devcontainer.json`, its `compose.yml` and
   Dockerfile): it moves the `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and explicit harness `version` options
