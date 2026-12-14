@@ -17,7 +17,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findHostArtifacts } from './check-host-artifacts.mjs';
 import {
-  HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, readClaudeServers,
+  HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, isObject, readClaudeServers,
   readCodexConfig, readOpenCodeConfig, writeCodexConfig,
 } from './harness-config.mjs';
 import {
@@ -42,7 +42,6 @@ export const NETWORK_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isStrings = value => Array.isArray(value) && value.every(item => typeof item === 'string');
 const isEmpty = value => value === undefined
   || (Array.isArray(value) ? value.length === 0 : isObject(value) && Object.keys(value).length === 0);

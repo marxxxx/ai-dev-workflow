@@ -88,6 +88,7 @@ keep_image_config() {
   chown -R "$REMOTE_USER:$REMOTE_GROUP" "$2"
 }
 owned_dir "$REMOTE_HOME"
+# With .claude.json below: HOME_ENTRIES in lib/runtime.mjs (runtime.test.mjs keeps the two in step).
 paths=(.claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea)
 for rel in "${paths[@]}"; do
   owned_dirs "$STATE/home" "$rel"
