@@ -492,6 +492,17 @@ test('configure: an unreadable managed.json says it cannot be read, not that it 
   assert.deepEqual(fake.calls.filter(argv => argv[1] === 'mcp'), []);
 });
 
+test('configure: a managed.json the user may not read names the likely cause and the fix', t => {
+  const { state, options } = setup(t);
+  const file = path.join(state, 'managed.json');
+  writeFileSync(file, '{}');
+  chmodSync(file, 0);
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /managed\.json could not be read \(EACCES/);
+  assert.match(r.failed[0], /run as root.*chown/);
+});
+
 test('configure: an invalid managed.json changes nothing and names the file, the startup hooks still run', t => {
   const { state, startupDir, fake, options } = setup(t);
   writeFileSync(path.join(state, 'managed.json'), '{ broken');

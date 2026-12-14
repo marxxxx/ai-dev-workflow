@@ -256,7 +256,12 @@ function loadManaged(file) {
   if (!existsSync(file)) return { version: 1, mcp: {}, plugins: {} };
   let text;
   try { text = readFileSync(file, 'utf8'); }
-  catch (error) { throw new Error(`${file} could not be read (${error.message}); nothing was registered`); }
+  catch (error) {
+    // The known cause: an earlier run as root (see rootRefusal) left it root-owned and private.
+    const hint = ['EACCES', 'EPERM'].includes(error.code)
+      ? ': an earlier adw-configure run as root may have left it to root; chown it to the remote user (or delete it)' : '';
+    throw new Error(`${file} could not be read (${error.message}); nothing was registered${hint}`);
+  }
   let value;
   try { value = JSON.parse(text); }
   catch (error) { throw new Error(`${file} is not valid JSON (${error.message}); nothing was registered: ${MANAGED_RECOVERY}`); }
