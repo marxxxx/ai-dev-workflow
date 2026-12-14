@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readUpdateMode, pickHarnessVersion, newerFeatureVersions, refresh } from './refresh.mjs';
+import { readUpdateMode, pickHarnessVersion, newerFeatureVersions, refresh, majorHint } from './refresh.mjs';
 
 const R = 'ghcr.io/marxxxx/ai-dev-workflow';
 const A = 'a'.repeat(64);
@@ -20,6 +20,8 @@ const TIME = {
   created: '2020-01-01', modified: '2026-12-13',
   '2.1.330': '2026-12-01', '2.1.340': '2026-12-11', '2.1.346': '2026-12-13', '2.2.0-beta.1': '2026-12-01', '3.0.0': '2026-12-02',
 };
+
+const VERSIONS = Object.keys(TIME).filter((k) => /^\d/.test(k));
 
 const devcontainer = (claude = '{}') => [
   '{',
@@ -65,7 +67,7 @@ function fakeRun({ fail = false, latest = '3.0.0' } = {}) {
       };
     }
     if (cmd === 'docker') return { status: 0, stderr: '', stdout: JSON.stringify({ mediaType: 'x', digest: `sha256:${B}`, size: 1 }) };
-    if (cmd === 'npm') return { status: 0, stderr: '', stdout: JSON.stringify({ time: TIME, 'dist-tags': { latest } }) };
+    if (cmd === 'npm') return { status: 0, stderr: '', stdout: JSON.stringify({ time: TIME, 'dist-tags': { latest }, versions: VERSIONS }) };
     return { status: 1, stdout: '', stderr: `unexpected ${cmd}` };
   };
   return { run, calls };
@@ -88,16 +90,32 @@ test('readUpdateMode rejects unknown values', () => {
   assert.throws(() => readUpdateMode({ container: { harnessMinAgeDays: '2' } }), /harnessMinAgeDays must be a number/);
 });
 
+test('readUpdateMode rejects a container that is not an object', () => {
+  for (const container of ['pinned', ['latest'], null, 2]) {
+    assert.throws(() => readUpdateMode({ container }), { message: '.adw/project.json: container must be an object' });
+  }
+});
+
 test('pickHarnessVersion takes the newest old-enough release in the major', () => {
-  const args = { time: TIME, distTags: { latest: '3.0.0' }, major: 2, now: NOW };
+  const args = { time: TIME, versions: VERSIONS, distTags: { latest: '3.0.0' }, major: 2, now: NOW };
   assert.deepEqual(pickHarnessVersion({ ...args, minAgeDays: 2 }), { version: '2.1.340', newerMajor: '3.0.0' });
   assert.deepEqual(pickHarnessVersion({ ...args, minAgeDays: 0 }), { version: '2.1.346', newerMajor: '3.0.0' });
 });
 
 test('pickHarnessVersion never goes above the latest dist-tag', () => {
-  assert.deepEqual(pickHarnessVersion({ time: TIME, distTags: { latest: '2.1.330' }, major: 2, minAgeDays: 0, now: NOW }),
+  assert.deepEqual(pickHarnessVersion({ time: TIME, versions: VERSIONS, distTags: { latest: '2.1.330' }, major: 2, minAgeDays: 0, now: NOW }),
     { version: '2.1.330', newerMajor: null });
-  assert.equal(pickHarnessVersion({ time: TIME, distTags: {}, major: 2, minAgeDays: 0, now: NOW }).version, null);
+  assert.equal(pickHarnessVersion({ time: TIME, versions: VERSIONS, distTags: {}, major: 2, minAgeDays: 0, now: NOW }).version, null);
+});
+
+test('pickHarnessVersion never picks an unpublished version (in time, not in versions)', () => {
+  const versions = VERSIONS.filter((v) => v !== '2.1.346');
+  assert.equal(pickHarnessVersion({ time: TIME, versions, distTags: { latest: '3.0.0' }, major: 2, minAgeDays: 0, now: NOW }).version, '2.1.340');
+  assert.equal(pickHarnessVersion({ time: TIME, distTags: { latest: '3.0.0' }, major: 2, minAgeDays: 0, now: NOW }).version, null);
+});
+
+test('majorHint points at a later adw release, never at a version', () => {
+  assert.equal(majorHint('toolstack 2.0.0 is out'), 'toolstack 2.0.0 is out; a later adw release adopts it (npx @strobl_dev/adw@latest upgrade)');
 });
 
 test('newerFeatureVersions holds back a new major', () => {
@@ -131,7 +149,7 @@ test('refresh moves Features, base and harnesses and writes once', () => {
   assert.deepEqual(calls, [
     ['npx', '--yes', '@devcontainers/cli@0.92.0', 'outdated', '--workspace-folder', root, '--output-format', 'json'],
     ['docker', 'buildx', 'imagetools', 'inspect', `${R}/base:latest`, '--format', '{{json .Manifest}}'],
-    ['npm', 'view', '@anthropic-ai/claude-code', 'time', 'dist-tags', '--json'],
+    ['npm', 'view', '@anthropic-ai/claude-code', 'time', 'dist-tags', 'versions', '--json'],
   ]);
 });
 
@@ -190,6 +208,14 @@ test('refresh moves the base digest in every pin file and reports it once', () =
   assert.deepEqual(result.changes, base);
   assert.equal(fs.readFileSync(composeFile, 'utf8'), compose.replaceAll(A, B));
   assert.equal(fs.readFileSync(file, 'utf8'), dc);
+});
+
+test('refresh skips the base lookup when no pin file carries an adw base image', () => {
+  const { root } = project(devcontainer().replace(`${R}/base@sha256:${A}`, 'mcr.microsoft.com/devcontainers/base:ubuntu'));
+  const { run, calls } = fakeRun({ fail: true });
+  const result = refresh(root, opts(run));
+  assert.ok(!calls.some(([cmd]) => cmd === 'docker'));
+  assert.ok(!result.problems.some((p) => p.startsWith('base image')));
 });
 
 test('refresh fails when devcontainer.json is missing or unreadable', () => {

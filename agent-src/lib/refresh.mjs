@@ -1,11 +1,11 @@
 // `refresh`: move a project's Dev Container to the newest state its update mode allows. In `latest` mode
 // (.adw/project.json `container.updates`, the default) it looks up the newest adw Feature versions within
-// their major (`devcontainer outdated`), the digest of the base image's `latest` tag and, for each harness
-// Feature present, the newest release within the harness major the adw release pins that is at least
-// `container.harnessMinAgeDays` old (`npm view`). Then it edits .devcontainer/devcontainer.json textually
-// (the base digest also in every other pin file, e.g. a migrated compose.yml), each file once, after all
-// lookups: a failed lookup names itself and leaves its pin. Nothing ever moves backwards,
-// a new major is only reported. In `pinned` mode it looks nothing up.
+// their major (`devcontainer outdated`), the digest of the base image's `latest` tag (when a pin file carries
+// the adw base image) and, for each harness Feature present, the newest release within the harness major the
+// adw release pins that is at least `container.harnessMinAgeDays` old (`npm view`). Then it edits
+// .devcontainer/devcontainer.json textually (the base digest also in every other pin file, e.g. a migrated
+// compose.yml), each file once, after all lookups: a failed lookup names itself and leaves its pin. Nothing
+// ever moves backwards, a new major is only reported. In `pinned` mode it looks nothing up.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +24,11 @@ const major = (version) => Number(version.split('.')[0]);
 
 /** The project's update mode; a missing `container` key means `latest`, 2 days. */
 export function readUpdateMode(project) {
-  const { updates = 'latest', harnessMinAgeDays = 2 } = project?.container ?? {};
+  const container = project?.container;
+  if (container !== undefined && (container === null || typeof container !== 'object' || Array.isArray(container))) {
+    throw new Error(`${PROJECT_FILE}: container must be an object`);
+  }
+  const { updates = 'latest', harnessMinAgeDays = 2 } = container ?? {};
   if (updates !== 'latest' && updates !== 'pinned') {
     throw new Error(`${PROJECT_FILE}: container.updates must be "latest" or "pinned" (got "${updates}")`);
   }
@@ -35,17 +39,19 @@ export function readUpdateMode(project) {
 }
 
 /**
- * The highest `X.Y.Z` release of `major` (`time` of `npm view`) that is not above the `latest` dist-tag and
- * was published at least `minAgeDays` before `now`; `newerMajor` is the `latest` dist-tag when its major is higher.
+ * The highest `X.Y.Z` release of `major` (`versions` of `npm view`; `time` also keeps unpublished ones) that is
+ * not above the `latest` dist-tag and was published at least `minAgeDays` before `now`; `newerMajor` is the
+ * `latest` dist-tag when its major is higher.
  */
-export function pickHarnessVersion({ time, distTags, major: wanted, minAgeDays, now }) {
+export function pickHarnessVersion({ time, versions, distTags, major: wanted, minAgeDays, now }) {
   const latest = distTags?.latest;
   if (!SEMVER.test(latest ?? '')) return { version: null, newerMajor: null };
   const cutoff = now - minAgeDays * DAY_MS;
+  const published = new Set([].concat(versions ?? []));
   let version = null;
-  for (const [v, published] of Object.entries(time ?? {})) {
-    if (!SEMVER.test(v) || major(v) !== wanted || compareVersions(v, latest) > 0) continue;
-    if (!(Date.parse(published) <= cutoff)) continue;
+  for (const [v, at] of Object.entries(time ?? {})) {
+    if (!published.has(v) || !SEMVER.test(v) || major(v) !== wanted || compareVersions(v, latest) > 0) continue;
+    if (!(Date.parse(at) <= cutoff)) continue;
     if (!version || compareVersions(v, version) > 0) version = v;
   }
   return { version, newerMajor: major(latest) > wanted ? latest : null };
@@ -92,6 +98,9 @@ function reason({ status, stdout, stderr }) {
   return lines.at(-1) ?? `exit ${status}`;
 }
 
+/** A held-back major, with where it comes from: a later adw release adopts it. */
+export const majorHint = (line) => `${line}; a later adw release adopts it (npx @strobl_dev/adw@latest upgrade)`;
+
 /** Run a lookup and parse its JSON output; a failure throws its reason. */
 function lookupJson(run, cmd, args) {
   const result = run(cmd, args);
@@ -137,13 +146,22 @@ export function refresh(projectRoot, { dryRun = false, run = defaultRun, now = D
   }
 
   const repo = features.base.slice(0, features.base.indexOf('@'));
+  const baseRef = `${reg}/base@sha256:[0-9a-f]{64}`;
+  // The base pin may live outside devcontainer.json (a migrated compose service, a Dockerfile): every pin file counts.
+  const pinTexts = new Map([[DEVCONTAINER_FILE, before]]);
+  for (const rel of pinFiles(projectRoot).files) {
+    const abs = path.join(projectRoot, rel);
+    if (!pinTexts.has(rel) && fs.existsSync(abs) && fs.statSync(abs).isFile()) pinTexts.set(rel, fs.readFileSync(abs, 'utf8'));
+  }
   let digest = null;
-  try {
-    digest = lookupJson(run, 'docker', ['buildx', 'imagetools', 'inspect', `${repo}:latest`, '--format', '{{json .Manifest}}'])?.digest;
-    if (!DIGEST.test(digest ?? '')) throw new Error(`no digest in the manifest of ${repo}:latest`);
-  } catch (err) {
-    digest = null;
-    result.problems.push(`base image: ${err.message}`);
+  if ([...pinTexts.values()].some((text) => new RegExp(baseRef).test(text))) {
+    try {
+      digest = lookupJson(run, 'docker', ['buildx', 'imagetools', 'inspect', `${repo}:latest`, '--format', '{{json .Manifest}}'])?.digest;
+      if (!DIGEST.test(digest ?? '')) throw new Error(`no digest in the manifest of ${repo}:latest`);
+    } catch (err) {
+      digest = null;
+      result.problems.push(`base image: ${err.message}`);
+    }
   }
 
   const harnessPicks = [];
@@ -151,8 +169,8 @@ export function refresh(projectRoot, { dryRun = false, run = defaultRun, now = D
     const pin = features.harnesses?.[id];
     if (!pin || !SEMVER.test(pin.version ?? '') || !harnessKeys(before, id).length) continue;
     try {
-      const view = lookupJson(run, 'npm', ['view', pin.package, 'time', 'dist-tags', '--json']);
-      const picked = pickHarnessVersion({ time: view?.time, distTags: view?.['dist-tags'], major: major(pin.version), minAgeDays, now });
+      const view = lookupJson(run, 'npm', ['view', pin.package, 'time', 'dist-tags', 'versions', '--json']);
+      const picked = pickHarnessVersion({ time: view?.time, versions: view?.versions, distTags: view?.['dist-tags'], major: major(pin.version), minAgeDays, now });
       if (picked.newerMajor) result.majors.push(`${id} ${picked.newerMajor} is out`);
       if (picked.version) harnessPicks.push({ id, release: pin.version, version: picked.version });
     } catch (err) {
@@ -168,19 +186,13 @@ export function refresh(projectRoot, { dryRun = false, run = defaultRun, now = D
     dc.text = dc.text.replace(ref, `${features.registry}/${id}:${to}`);
     result.changes.push(`${id} ${from} → ${to}`);
   }
-  // The base pin may live outside devcontainer.json (a migrated compose service, a Dockerfile): every pin file moves.
   const files = new Map([[DEVCONTAINER_FILE, dc]]);
   if (digest) {
     const moved = new Set();
-    for (const rel of pinFiles(projectRoot).files) {
-      const abs = path.join(projectRoot, rel);
-      if (!files.has(rel)) {
-        if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
-        const content = fs.readFileSync(abs, 'utf8');
-        files.set(rel, { before: content, text: content });
-      }
+    for (const [rel, content] of pinTexts) {
+      if (!files.has(rel)) files.set(rel, { before: content, text: content });
       const entry = files.get(rel);
-      for (const ref of new Set(entry.text.match(new RegExp(`${reg}/base@sha256:[0-9a-f]{64}`, 'g')) ?? [])) {
+      for (const ref of new Set(entry.text.match(new RegExp(baseRef, 'g')) ?? [])) {
         const from = ref.slice(ref.indexOf('@') + 1);
         if (from === digest) continue;
         entry.text = entry.text.replaceAll(ref, `${repo}@${digest}`);

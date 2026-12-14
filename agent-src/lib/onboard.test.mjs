@@ -438,7 +438,7 @@ test('readline prompter: a Ctrl-C between questions rejects the next one', async
 /** A `run` for refresh: only the claude-code harness lookup answers, with 2.1.340 as newest. */
 function harnessRun(cmd, args) {
   if (cmd === 'npm') {
-    return { status: 0, stderr: '', stdout: JSON.stringify({ time: { '2.1.340': '2026-01-01' }, 'dist-tags': { latest: '2.1.340' } }) };
+    return { status: 0, stderr: '', stdout: JSON.stringify({ time: { '2.1.340': '2026-01-01' }, 'dist-tags': { latest: '2.1.340' }, versions: ['2.1.340'] }) };
   }
   return { status: 1, stdout: '', stderr: `${cmd} unavailable` };
 }

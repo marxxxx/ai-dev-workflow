@@ -50,7 +50,7 @@ agent-src/
 <project-root>/
   .adw/project.json            # PROJECT-owned config: project/repository/git identity + ticketing backend choice
   .adw/custom/<agents|skills>/<name>/   # PROJECT-owned, optional: body.md (override) / append.md (extend)
-  .devcontainer/devcontainer.json       # PROJECT-owned, written once by `init`; `upgrade` only moves the adw version pins in it
+  .devcontainer/devcontainer.json       # PROJECT-owned, written once by `init`; adw only ever moves its own version pins in it (`upgrade`, `./adw.sh rebuild`)
   adw.sh, adw.ps1, .adw/launch.mjs      # GENERATED launchers over the pinned devcontainer CLI (DO NOT EDIT banner, checked by `check`)
   .agents/skills/show-me/, .claude/skills/show-me/, skills-lock.json   # PROJECT-owned, written by `npx skills`
 ```

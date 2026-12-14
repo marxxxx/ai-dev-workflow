@@ -11,7 +11,7 @@ import { STACKS, HARNESSES, DIND_WARNING, detectStack, writeContainerFiles, next
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
-import { refresh } from './refresh.mjs';
+import { majorHint, refresh } from './refresh.mjs';
 
 /**
  * The next-step guidance printed after onboarding: create AGENTS.md with the coding agent's native
@@ -244,7 +244,7 @@ function refreshNewContainer(projectRoot, runRefresh) {
   try {
     const { changes, problems, majors } = runRefresh(projectRoot);
     for (const line of changes) console.log(`Moved ${line}`);
-    for (const line of majors) console.log(`${line}; run npx @strobl_dev/adw@<new> upgrade`);
+    for (const line of majors) console.log(majorHint(line));
     for (const line of problems) warn(line);
   } catch (err) {
     warn(`could not look up the newest versions (${err.message})`);

@@ -18,7 +18,7 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `.adw/project.json` | **you** — project identity + ticketing backend choice | yes |
 | `AGENTS.md` | **you** — create with your coding agent's native `/init`; `agent-dev` reads it first (add an [End-to-end testing](#end-to-end-testing) section for agent-run e2e checks) | yes |
 | `.adw/custom/` | **you** (optional) — per-project tweaks to the skill body (see [Customizing the skill](#customizing-the-skill)) | yes |
-| `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards, `upgrade` only moves the version pins in them (see [Run in a container](#run-in-a-container)) | yes |
+| `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards; adw only ever moves its own version pins in them (`upgrade`, and `./adw.sh rebuild` in latest mode; see [Run in a container](#run-in-a-container)) | yes |
 | `.devcontainer/devcontainer-lock.json` | written by the Dev Container CLI on the first start: the digest of each Feature; `./adw.sh rebuild` updates it together with `devcontainer.json` | yes |
 | `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | the launchers: generated, with a `DO NOT EDIT` banner; `generate` writes them and `check` flags drift | yes |
 | `.adw/.env` | per-machine container settings | no (git-ignored) |
@@ -299,7 +299,7 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
-**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept. `./adw.sh rebuild` now also updates the container to the newest versions; set `"container": { "updates": "pinned" }` in `.adw/project.json` to keep fixed ones.
+**Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept. `./adw.sh rebuild` now also updates the container to the newest versions and recreates it only when something moved (`./adw.sh rebuild --force` recreates it anyway); set `"container": { "updates": "pinned" }` in `.adw/project.json` to keep fixed ones.
 
 **Upgrading to v0.44.1.** `architecture` gives a boundary and a node different ids, so diagrams whose
 cluster is named after one of its modules render again. `upgrade` does it.
@@ -529,7 +529,7 @@ Answer **yes** to *Set up the dev container?* during `init`: it writes `.devcont
 ticketing backend, then prints the exact next steps. It also asks whether to add the Docker daemon
 (the `docker-in-docker` Feature, root-equivalent) and company root certificates (`AGENT_CA_DIR`, in the
 git-ignored `.adw/.env`; a `.devcontainer/Dockerfile` then trusts them). `devcontainer.json` and the README are
-project-owned; `upgrade` only moves the Feature and base image pins in `devcontainer.json`. Run the generator on
+project-owned; adw only ever moves its own version pins in them (`upgrade`, and `./adw.sh rebuild` in latest mode). Run the generator on
 the host; the container does not install or run it. The launchers start the container with the pinned Dev
 Container CLI (they need Node.js 24 or later on the host), and VS Code opens the same container with
 *Dev Containers: Reopen in Container*.

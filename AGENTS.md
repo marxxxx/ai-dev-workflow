@@ -27,6 +27,7 @@ node agent-src/generate.mjs init     --root <project>  # interactive; --answers 
 node agent-src/generate.mjs generate --root <project>  # render all platform files into the project
 node agent-src/generate.mjs check    --root <project>  # render in memory, diff against disk, exit 1 on drift
 node agent-src/generate.mjs upgrade  --root <project>  # move the old root layout into .adw/, delete pre-0.23 generated files + obsolete .adw/project.json keys, generate, install/update pinned skills (--dry-run)
+node agent-src/generate.mjs refresh  --root <project>  # move the Dev Container pins to the newest versions container.updates allows (--dry-run)
 ```
 
 ## Rule 1: never hand-edit generated files
@@ -89,12 +90,19 @@ pipeline: **config → tokens → units → renderers → outputs**.
 - **`launchers.mjs`** + `container/{adw.sh,adw.ps1,launch.mjs}` — the launchers are **generated** (banner, written by
   `generate`/`init`/`upgrade` once the project has a `devcontainer.json`, checked by `check`): `adw.sh`/`adw.ps1` hand over to `.adw/launch.mjs`, which runs the
   pinned `@devcontainers/cli` (`up` with its output on stderr, then `exec`; `rebuild`). A changed `.devcontainer/` (hash in
-  the git-ignored `.adw/.devcontainer.sha256`) recreates the container; `AGENT_CA_DIR` is synced only while
+  the git-ignored `.adw/.devcontainer.sha256`) recreates the container. `rebuild` in latest mode runs `refresh` first and
+  recreates only when the config then differs from that hash; `rebuild --force`, or pinned mode, always recreates; `AGENT_CA_DIR` is synced only while
   `.devcontainer/Dockerfile` copies `certs/`. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
   kept as `<file>.orig`, never overwritten.
-- **`pins.mjs`** — the one edit `upgrade` makes to the project-owned `devcontainer.json`: it moves the
-  `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and the base image digest to this version's
-  `config/features.json`, textually (JSONC, comments and every other byte kept).
+- **`pins.mjs`** — what `upgrade` edits in the project-owned pin files (`devcontainer.json`, its `compose.yml` and
+  Dockerfile): it moves the `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and explicit harness `version` options
+  up to this version's `config/features.json`, the base image digest only in pinned mode, textually (JSONC, comments
+  and every other byte kept). Pins only ever move forward.
+- **`refresh.mjs`** — the `refresh` command, which `./adw.sh rebuild` runs in latest mode (`.adw/project.json`
+  `container.updates`, the default): it resolves the newest allowed state (adw Features within their major, the base
+  image's `latest` digest, harness releases within the pinned major and at least `container.harnessMinAgeDays` old) and
+  writes each pin file once, after all lookups. A failed lookup keeps its pin, a new major is only reported, nothing
+  moves backwards.
 - **`devcontainer-migrate.mjs`** — `upgrade` turns an old `.adw/compose.yml` setup into `.devcontainer/devcontainer.json`
   (ports, mounts, environment, the dind and certs overlays, the logins in the old home volume; a project that runs
   services of its own also gets a `.devcontainer/compose.yml`). It reports every element it cannot translate and then keeps

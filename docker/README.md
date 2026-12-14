@@ -162,8 +162,9 @@ It also git-ignores `.adw/.env` and the certificates in `.devcontainer/certs/`, 
 Docker daemon adds the `docker-in-docker` Feature after printing its isolation warning, and company
 certificates set `AGENT_CA_DIR` in `.adw/.env` to the directory you name (or leave it empty, with a
 hint, when you answer blank). `devcontainer.json`, the Dockerfile and `.adw/README.md` belong to the project
-from then on; `generate` never touches them, and `upgrade` only moves the version pins of the
-`ghcr.io/marxxxx/ai-dev-workflow/*` Features and the base image digest in them. A project that already has
+from then on; `generate` never touches them, and adw only ever moves its own version pins in them (`upgrade`, and
+`./adw.sh rebuild` in latest mode): the `ghcr.io/marxxxx/ai-dev-workflow/*` Features, the base image digest and the
+harness versions. A project that already has
 `.adw/project.json` gets the files by running `init` again and declining the overwrite. Non-interactively:
 `init --answers <file>` with
 `"container": { "enabled": "y", "stack": "node", "dind": "y", "certs": "y", "caDir": "/abs/certs" }`

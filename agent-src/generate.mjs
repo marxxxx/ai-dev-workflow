@@ -48,7 +48,7 @@ import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from '
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
-import { readUpdateMode, refresh } from './lib/refresh.mjs';
+import { majorHint, readUpdateMode, refresh } from './lib/refresh.mjs';
 import { migrateCompose } from './lib/devcontainer-migrate.mjs';
 import { keepOwnLaunchers, keptLauncherNote } from './lib/launchers.mjs';
 
@@ -166,7 +166,7 @@ function runRefresh(projectRoot, dryRun) {
     }
     for (const line of changes) console.log(dryRun ? `Would move ${line}` : line);
     for (const line of problems) console.warn(line);
-    for (const line of majors) console.log(`${line}; run npx @strobl_dev/adw@<new> upgrade`);
+    for (const line of majors) console.log(majorHint(line));
     if (!changes.length && !problems.length && !majors.length) console.log('Up to date.');
     return 0;
   } catch (err) {

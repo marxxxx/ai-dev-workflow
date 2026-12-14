@@ -1,8 +1,8 @@
 // @@BANNER@@
 // Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
 // ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild [--force] looks up newer
-// versions (container.updates "latest") and recreates the container when they changed the config;
-// --force, or "pinned", recreates it unconditionally.
+// versions (container.updates "latest") and recreates the container when the config then differs from
+// the one it runs; --force, or "pinned", recreates it unconditionally.
 // A changed .devcontainer/ recreates the container on the next start.
 
 import crypto from 'node:crypto';
@@ -178,6 +178,8 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   };
   const rebuild = argv[0] === 'rebuild' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--force'));
   const force = rebuild && argv.length === 2;
+  const hashFile = path.join(root, HASH_FILE);
+  const storedHash = () => (fs.existsSync(hashFile) ? fs.readFileSync(hashFile, 'utf8').trim() : null);
   let updated = false;
   if (rebuild && !force && updateMode(root) === 'latest') {
     const before = configHash(root);
@@ -186,14 +188,15 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
       log('Could not look up newer versions; nothing was rebuilt. ./adw.sh rebuild --force recreates the container with the current pins.');
       return refreshed;
     }
-    if (configHash(root) === before) {
-      log('Up to date; the container was not recreated (./adw.sh rebuild --force recreates it anyway).');
+    const after = configHash(root);
+    // Skip only when the config is still the one the container runs (a missing stored hash is unknown: recreate).
+    if (after === before && storedHash() === after) {
+      log('No newer versions were applied; the container was not recreated (./adw.sh rebuild --force recreates it anyway).');
       return 0;
     }
-    updated = true;
+    updated = after !== before;
   }
-  const hashFile = path.join(root, HASH_FILE);
-  const stored = fs.existsSync(hashFile) ? fs.readFileSync(hashFile, 'utf8').trim() : null;
+  const stored = storedHash();
   const changed = stored !== null && stored !== configHash(root);
   if (changed && !rebuild) log(CHANGED);
   // up prints its result as JSON: on stderr, so the command's stdout stays its own.
@@ -203,7 +206,7 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     fs.mkdirSync(path.dirname(hashFile), { recursive: true });
     fs.writeFileSync(hashFile, `${configHash(root)}\n`);
   }
-  if (up === 0 && updated) log('Updated .devcontainer/devcontainer.json; commit it with devcontainer-lock.json so the others follow.');
+  if (up === 0 && updated) log('Updated the Dev Container pins; commit .devcontainer/ (devcontainer.json, devcontainer-lock.json and any other changed file) so the others follow.');
   if (up !== 0 || rebuild) return up;
   return run(execArgs(root, argv), 'inherit');
 }

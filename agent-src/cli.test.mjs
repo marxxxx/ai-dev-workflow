@@ -552,7 +552,7 @@ test('generate and check warn about older pins in devcontainer.json without fail
     runCli(['generate', '--root', root]);
     const { status, stderr } = runCli(['check', '--root', root]);
     assert.equal(status, 0);
-    assert.match(stderr, /\.devcontainer\/devcontainer\.json pins older adw Features or base image; run npx @strobl_dev\/adw@\S+ upgrade/);
+    assert.match(stderr, /\.devcontainer\/devcontainer\.json pins older adw Features, base image or harness versions; run npx @strobl_dev\/adw@\S+ upgrade/);
   } finally {
     cleanup();
   }

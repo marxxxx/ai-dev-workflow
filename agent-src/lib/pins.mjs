@@ -194,7 +194,7 @@ export function pinWarnings(projectRoot, { features = loadFeaturesConfig(), mode
   const { problem } = pinFiles(projectRoot);
   if (problem) warnings.push(`${DEVCONTAINER_FILE} could not be read (${problem}); fix it, then adw can check its pins.`);
   for (const { file } of bumpProjectPins(projectRoot, { dryRun: true, features, mode })) {
-    warnings.push(`${file} pins older adw Features or base image; run npx ${PACKAGE_SPEC} upgrade`);
+    warnings.push(`${file} pins older adw Features, base image or harness versions; run npx ${PACKAGE_SPEC} upgrade`);
   }
   return warnings;
 }

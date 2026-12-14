@@ -47,7 +47,7 @@ test('pinWarnings is empty for a current project and names the upgrade otherwise
   const old = project({ '.devcontainer/devcontainer.json': `{ "image": "${B1}" }` });
   const w = pinWarnings(old, { features: F({}), mode: 'pinned' });
   assert.equal(w.length, 1);
-  assert.match(w[0], /\.devcontainer\/devcontainer\.json pins older adw Features or base image/);
+  assert.match(w[0], /\.devcontainer\/devcontainer\.json pins older adw Features, base image or harness versions; run npx/);
   assert.ok(w[0].includes(`npx ${PACKAGE_SPEC} upgrade`));
   assert.deepEqual(pinWarnings(project({}), { features: F({}) }), []);
 });

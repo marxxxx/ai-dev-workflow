@@ -187,6 +187,11 @@ const withUpdates = (root, updates) => {
   fs.writeFileSync(path.join(root, '.adw', 'project.json'), JSON.stringify({ container: { updates } }));
 };
 const isRefresh = (a) => a.includes('refresh');
+const withStoredHash = (root) => {
+  fs.mkdirSync(path.join(root, '.adw'), { recursive: true });
+  fs.writeFileSync(path.join(root, HASH_FILE), `${configHash(root)}\n`);
+};
+const COMMIT = 'Updated the Dev Container pins; commit .devcontainer/ (devcontainer.json, devcontainer-lock.json and any other changed file) so the others follow.';
 const isRecreate = (a) => a.includes('up') && a.includes('--remove-existing-container');
 
 test('updateMode: missing file or key is latest; pinned is read', () => {
@@ -198,6 +203,9 @@ test('updateMode: missing file or key is latest; pinned is read', () => {
     assert.equal(updateMode(root), 'latest');
     withUpdates(root, 'pinned');
     assert.equal(updateMode(root), 'pinned');
+    // Not an object: latest here; refresh then fails loudly and the launcher reports it.
+    fs.writeFileSync(path.join(root, '.adw', 'project.json'), JSON.stringify({ container: 'pinned' }));
+    assert.equal(updateMode(root), 'latest');
   } finally { cleanup(); }
 });
 
@@ -218,7 +226,7 @@ test('rebuild in latest mode runs refresh, then recreates when the config change
     assert.ok(isRefresh(calls[0].a));
     assert.equal(calls[0].o.stdio, 'inherit');
     assert.ok(isRecreate(calls[1].a));
-    assert.deepEqual(logs, ['Updated .devcontainer/devcontainer.json; commit it with devcontainer-lock.json so the others follow.']);
+    assert.deepEqual(logs, [COMMIT]);
   } finally { cleanup(); }
 });
 
@@ -226,11 +234,30 @@ test('rebuild: nothing to update does not recreate', () => {
   const { root, cleanup } = makeTmpRoot();
   try {
     withDevcontainer(root);
+    withStoredHash(root);
     const { calls, logs, status } = runMain(['rebuild'], root);
     assert.equal(status, 0);
     assert.equal(calls.length, 1);
     assert.ok(isRefresh(calls[0].a));
-    assert.deepEqual(logs, ['Up to date; the container was not recreated (./adw.sh rebuild --force recreates it anyway).']);
+    assert.deepEqual(logs, ['No newer versions were applied; the container was not recreated (./adw.sh rebuild --force recreates it anyway).']);
+  } finally { cleanup(); }
+});
+
+test('rebuild: a config that differs from the running container recreates even when refresh moved nothing', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    for (const stored of [null, 'stale']) {
+      if (stored) fs.writeFileSync(path.join(root, HASH_FILE), `${stored}\n`);
+      else fs.rmSync(path.join(root, HASH_FILE), { force: true });
+      const { calls, logs, status } = runMain(['rebuild'], root);
+      assert.equal(status, 0);
+      assert.equal(calls.length, 2);
+      assert.ok(isRefresh(calls[0].a));
+      assert.ok(isRecreate(calls[1].a));
+      assert.deepEqual(logs, []);
+      assert.equal(fs.readFileSync(path.join(root, HASH_FILE), 'utf8').trim(), configHash(root));
+    }
   } finally { cleanup(); }
 });
 

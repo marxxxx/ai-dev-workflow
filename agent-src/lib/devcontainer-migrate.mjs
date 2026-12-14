@@ -760,8 +760,9 @@ function composeShape(c, { root, features, harnesses, backend, newMasks, unknown
   };
   const header = [
     '# Services of the Dev Container (devcontainer.json names this file in "dockerComposeFile"), migrated',
-    '# from .adw/compose*.yml by `adw upgrade`. This file is yours to edit; `adw upgrade` only moves the',
-    '# base image digest in it. Per-machine values come from ../.adw/.env (env_file) or your shell (${VAR}).',
+    '# from .adw/compose*.yml by `adw upgrade`. This file is yours to edit; adw only ever moves the base',
+    '# image digest in it (`adw upgrade`, `./adw.sh rebuild`). Per-machine values come from ../.adw/.env',
+    '# (env_file) or your shell (${VAR}).',
   ].join('\n');
   return [
     { path: DEVCONTAINER_FILE, content: devcontainerText(config) },
