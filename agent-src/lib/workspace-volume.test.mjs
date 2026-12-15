@@ -341,3 +341,10 @@ test('the toolstack seed uses the mount targets and skips the host remote named 
   assert.ok(seed.includes(`const HOST_REMOTE = '${HOST_REMOTE}';`));
   assert.match(seed, /match\[1\] === CONTAINER_REMOTE \|\| match\[1\] === HOST_REMOTE\) continue;/);
 });
+
+test('the toolstack trusts both mount targets in the system git config, which an IDE does not replace', () => {
+  const install = fs.readFileSync(path.join(FIXTURES, '..', '..', '..', '..', 'features', 'src', 'toolstack', 'install.sh'), 'utf8');
+  // VS Code replaces ~/.gitconfig with the host's when it connects, which drops the seed's --global entries.
+  assert.ok(install.includes(`for trusted in ${HOST_GIT_TARGET} ${OUTBOX_TARGET}; do`), 'install.sh trusts both mount targets');
+  assert.ok(install.includes("printf '[safe]\\n\\tdirectory = %s\\n' \"$trusted\" >> /etc/gitconfig"), 'in the system git config');
+});

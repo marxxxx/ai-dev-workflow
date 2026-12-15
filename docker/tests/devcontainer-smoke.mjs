@@ -158,6 +158,8 @@ try {
   assert.notEqual(exec(workspace, 'touch /var/lib/adw/host.git/x').status, 0, 'the host .git is writable in the container');
   sh(workspace, 'echo container > /workspace/container-marker', 'write into /workspace');
   assert.ok(!existsSync(path.join(workspace, 'container-marker')), 'a file of the workspace volume reached the host folder');
+  // An IDE replaces ~/.gitconfig with the host's when it connects (VS Code): the mounts must stay trusted without it.
+  sh(workspace, 'printf "[user]\\n\\tname = ide\\n" > ~/.gitconfig && git -C /workspace fetch host', 'fetch from the host after an IDE replaced ~/.gitconfig');
   sh(workspace, 'cd /workspace && git checkout -b smoke && echo smoke > smoke.txt && git add smoke.txt && '
     + 'git -c user.name=smoke -c user.email=smoke@example.invalid -c commit.gpgsign=false commit -m smoke && git push host smoke', 'commit and push to the outbox');
   const smokeHead = sh(workspace, 'git -C /workspace rev-parse HEAD', 'smoke HEAD').trim();

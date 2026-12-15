@@ -32,6 +32,16 @@ printf '%s\n' "$REMOTE_USER" > "$ADW/remote-user"
 touch "$ADW/owned-mounts" "$ADW/state-dirs"
 chmod 0644 "$ADW/remote-user" "$ADW/owned-mounts" "$ADW/state-dirs"
 
+# The host .git and the outbox are bind mounts owned by the host user, which git refuses without safe.directory.
+# System config, not ~/.gitconfig: an IDE replaces that with the host's when it connects (VS Code), dropping the
+# seed's --global entries. Written directly, so git need not be installed yet.
+for trusted in /var/lib/adw/host.git /var/lib/adw/outbox.git; do
+  if ! grep -qxF "	directory = $trusted" /etc/gitconfig 2>/dev/null; then
+    printf '[safe]\n\tdirectory = %s\n' "$trusted" >> /etc/gitconfig
+  fi
+done
+chmod 0644 /etc/gitconfig
+
 install -m 0755 "$FEATURE_DIR/entrypoint.sh" "$ADW/entrypoint.sh"
 install -m 0755 "$FEATURE_DIR/bin/adw-configure" "$ADW/bin/adw-configure"
 # Also reachable without the Feature's PATH (plain docker exec, IDE processes).

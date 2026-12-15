@@ -17,7 +17,7 @@
     "serena": "1.0.2",
     "superpowers": "1.0.1",
     "tea": "1.0.0",
-    "toolstack": "1.0.13"
+    "toolstack": "1.0.14"
   },
   "harnesses": {
     "claude-code": {

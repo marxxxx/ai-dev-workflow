@@ -64,7 +64,9 @@ host's own remotes, their tracking refs and the branch upstreams, except the hos
 paths the container cannot reach. It initialises the outbox when it holds no repository and runs
 `git submodule update --init --recursive` when there is a `.gitmodules`. Folders of mounts below `/workspace` do not
 stop it. A workspace that already holds a repository is left alone, one with other content but no `.git` is skipped,
-and a failure only warns. On the host, `git fetch adw` brings the pushed branches in. `ADW_HOST_GIT` and `ADW_OUTBOX`
+and a failure only warns. On the host, `git fetch adw` brings the pushed branches in. Both mounts belong to the host user, so the
+Feature trusts them (`safe.directory`) in the system git config: an IDE may replace `~/.gitconfig` with the host's when it
+connects (VS Code does). `ADW_HOST_GIT` and `ADW_OUTBOX`
 override the two paths.
 
 To keep the project folder itself instead, mount it at `/workspace` as a bind (`"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind"`,
