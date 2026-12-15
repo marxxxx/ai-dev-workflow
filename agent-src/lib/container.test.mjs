@@ -6,13 +6,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  STACKS, HARNESSES, detectStack, featureIds, nodeModulesTargets, devcontainerConfig, loadFeaturesConfig,
+  STACKS, HARNESSES, detectStack, featureIds, devcontainerConfig, loadFeaturesConfig,
   renderDevcontainerFiles, ensureLine, setEnvVar, replaceLine, writeContainerFiles, nextSteps, DIND_WARNING,
 } from './container.mjs';
 import { parseJsonc } from './jsonc.mjs';
 import { makeTmpRoot } from '../test-helpers.mjs';
-import { DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE } from './constants.mjs';
-import { findHostArtifacts } from '../../features/src/toolstack/lib/check-host-artifacts.mjs';
+import {
+  DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE, WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT,
+} from './constants.mjs';
 
 const features = {
   registry: 'ghcr.io/marxxxx/ai-dev-workflow',
@@ -23,12 +24,6 @@ const features = {
 };
 const args = { name: 'Demo', stack: 'node', harnesses: HARNESSES, backend: 'gitea', giteaLogin: 'srv', features };
 const fileOf = (files, p) => files.find((f) => f.path === p);
-const tree = (root, entries) => {
-  for (const e of entries) {
-    fs.mkdirSync(path.join(root, path.dirname(e)), { recursive: true });
-    fs.writeFileSync(path.join(root, e), '{}');
-  }
-};
 
 test('detectStack: package.json → node, *.csproj/*.sln/*.slnx → dotnet, both → dotnet, neither → generic', () => {
   const cases = [
@@ -120,18 +115,16 @@ test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, sta
 });
 
 test('devcontainerConfig: image mode pins the base digest and exact Feature versions', () => {
-  const c = devcontainerConfig({ name: 'x', stack: 'generic', harnesses: HARNESSES, backend: 'file', features, masks: [] });
+  const c = devcontainerConfig({ name: 'x', stack: 'generic', harnesses: HARNESSES, backend: 'file', features });
   assert.equal(c.image, features.base);
   assert.equal(c.build, undefined);
   assert.ok(c.features['ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.0']);
   assert.equal(c.workspaceFolder, '/workspace');
-  assert.equal(c.workspaceMount, 'source=${localWorkspaceFolder},target=/workspace,type=bind');
   assert.equal(c.remoteUser, 'dev');
   assert.equal(c.init, true);
   assert.ok(c.runArgs.includes('--cap-drop=ALL'));
   assert.ok(c.runArgs.includes('--security-opt=no-new-privileges'));
   assert.ok(c.runArgs.includes('--shm-size=1g'));
-  assert.deepEqual(c.mounts, []);
 });
 
 test('devcontainerConfig: certificates switch to build mode with BASE_IMAGE and proxy args', () => {
@@ -167,44 +160,18 @@ test('devcontainerConfig: no secret value, only ${localEnv:…} references', () 
   }
 });
 
-test('nodeModulesTargets: root and workspace packages, never inside node_modules', () => {
-  const { root, cleanup } = makeTmpRoot();
-  try {
-    tree(root, ['package.json', 'apps/web/package.json', 'apps/api/package.json', 'docs/readme.md',
-      'node_modules/dep/package.json', '.git/x/package.json', 'a/b/c/d/e/package.json', 'a/b/c/d/e/f/package.json']);
-    assert.deepEqual(nodeModulesTargets(root), [
-      '/workspace/a/b/c/d/e/node_modules',
-      '/workspace/apps/api/node_modules',
-      '/workspace/apps/web/node_modules',
-      '/workspace/node_modules',
-    ]);
-  } finally { cleanup(); }
-});
-
-test('devcontainerConfig: masks are mount objects named like the check-host-artifacts advice', () => {
-  const cases = ['', 'apps/web', 'Apps/My Pkg_2', 'a/b/c'];
-  const config = devcontainerConfig({
-    ...args, masks: cases.map((d) => `/workspace/${d ? `${d}/` : ''}node_modules`),
-  });
-  for (const [i, d] of cases.entries()) {
-    // The advice the toolstack prints for a host-built tree is the twin of the generated mount.
-    const { root, cleanup } = makeTmpRoot();
-    try {
-      fs.mkdirSync(path.join(root, d, 'node_modules/.bin'), { recursive: true });
-      fs.writeFileSync(path.join(root, d, 'node_modules/.bin/tool.cmd'), '');
-      const [warning] = findHostArtifacts({ root });
-      const m = /\{ "source": "([^"]+)", "target": "([^"]+)", "type": "volume" \}/.exec(warning);
-      assert.deepEqual(config.mounts[i], { source: m[1], target: m[2], type: 'volume' }, d || 'root');
-    } finally { cleanup(); }
+test('devcontainerConfig: the workspace is a volume, the host .git read-only, the outbox writable', () => {
+  for (const stack of ['generic', 'node']) {
+    const c = devcontainerConfig({ ...args, stack });
+    assert.equal(c.workspaceMount, WORKSPACE_VOLUME_MOUNT, stack);
+    assert.deepEqual(c.mounts, [HOST_GIT_MOUNT, OUTBOX_MOUNT], stack);
   }
-  assert.equal(config.mounts[0].source, 'adw-nm-${devcontainerId}-root');
-  assert.equal(config.mounts[1].source, 'adw-nm-${devcontainerId}-apps-web');
 });
 
 test('renderDevcontainerFiles: the rendered devcontainer.json parses as JSONC', () => {
   const content = fileOf(renderDevcontainerFiles(args), DEVCONTAINER_FILE).content;
   assert.match(content, /^\/\/ Dev Container/);
-  assert.deepEqual(parseJsonc(content, 'x'), devcontainerConfig({ ...args, masks: ['/workspace/node_modules'] }));
+  assert.deepEqual(parseJsonc(content, 'x'), devcontainerConfig(args));
 });
 
 test('renderDevcontainerFiles: the Dockerfile only with certificates; no placeholder left', () => {
@@ -235,17 +202,6 @@ test('the README carries the certificates Dockerfile and the build block for swi
   for (const key of Object.keys(build.args)) assert.ok(readme.includes(`"${key}": `), key);
 });
 
-test('renderDevcontainerFiles: only a node stack gets node_modules masks, one per package directory', () => {
-  const { root, cleanup } = makeTmpRoot();
-  try {
-    tree(root, ['package.json', 'web/package.json']);
-    const mounts = (stack) => parseJsonc(fileOf(renderDevcontainerFiles({ ...args, stack, projectDir: root }), DEVCONTAINER_FILE).content, 'x').mounts;
-    assert.deepEqual(mounts('node').map((m) => m.target), ['/workspace/node_modules', '/workspace/web/node_modules']);
-    assert.deepEqual(mounts('dotnet'), []);
-    assert.deepEqual(mounts('generic'), []);
-  } finally { cleanup(); }
-});
-
 for (const backend of ['file', 'github', 'gitea', 'azure-devops']) {
   test(`.adw/README.md for ${backend} carries only that backend's login`, () => {
     const doc = fileOf(renderDevcontainerFiles({ ...args, backend, giteaLogin: 'myserver' }), README_FILE).content;
@@ -263,11 +219,23 @@ test('writeContainerFiles writes the Dev Container files into an empty root and 
   const { root, cleanup } = makeTmpRoot();
   try {
     const { written, skipped } = writeContainerFiles(root, { ...args, certs: true });
-    assert.deepEqual(written, [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE, '.gitignore', '.gitattributes']);
+    assert.deepEqual(written, [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE, '.adw/outbox/.gitkeep', '.gitignore', '.gitattributes']);
     assert.deepEqual(skipped, []);
-    assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n');
+    assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n.adw/outbox/*\n!.adw/outbox/.gitkeep\n');
     assert.equal(fs.readFileSync(path.join(root, '.gitattributes'), 'utf8'), 'adw.sh text eol=lf\n');
     assert.ok(!fs.existsSync(path.join(root, 'adw.sh')), 'the launchers are not written here');
+  } finally { cleanup(); }
+});
+
+test('writeContainerFiles: writes .adw/outbox/.gitkeep and git-ignores the outbox', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const { written } = writeContainerFiles(root, args);
+    assert.ok(written.includes('.adw/outbox/.gitkeep'));
+    assert.ok(fs.existsSync(path.join(root, '.adw/outbox/.gitkeep')));
+    const ignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8').split('\n');
+    assert.ok(ignore.includes('.adw/outbox/*') && ignore.includes('!.adw/outbox/.gitkeep'));
+    assert.deepEqual(writeContainerFiles(root, args).written, [], 'a second run writes nothing');
   } finally { cleanup(); }
 });
 
@@ -276,7 +244,7 @@ test('writeContainerFiles never overwrites an existing devcontainer.json', () =>
   try {
     fs.mkdirSync(path.join(root, '.devcontainer'));
     fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '// mine\n{}\n');
-    fs.writeFileSync(path.join(root, '.gitignore'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n');
+    fs.writeFileSync(path.join(root, '.gitignore'), '.adw/.env\n.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n.adw/outbox/*\n!.adw/outbox/.gitkeep\n');
     const { written, skipped } = writeContainerFiles(root, args);
     assert.equal(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), '// mine\n{}\n');
     assert.deepEqual(skipped, [DEVCONTAINER_FILE]);

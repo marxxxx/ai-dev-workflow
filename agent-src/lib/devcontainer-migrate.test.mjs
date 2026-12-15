@@ -10,7 +10,9 @@ import {
 } from './devcontainer-migrate.mjs';
 import { parseJsonc } from './jsonc.mjs';
 import { makeTmpRoot } from '../test-helpers.mjs';
-import { DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE, DEVCONTAINER_DOCKERFILE } from './constants.mjs';
+import {
+  DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE, DEVCONTAINER_DOCKERFILE, HOST_GIT_MOUNT, OUTBOX_MOUNT,
+} from './constants.mjs';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const SIDECARS_ROOT = path.join(FIXTURES, 'compose-sidecars');
@@ -392,7 +394,7 @@ test('translate image shape: TZ, certificates Dockerfile, dind Feature, legacy h
   assert.ok(Object.keys(dc.features).some((k) => k.includes('/dotnet-stack:')));
   assert.ok(dc.mounts.includes('source=fixture-ai_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly'));
   assert.deepEqual(dc.runArgs, ['--shm-size=1g']); // dind: no hardening
-  assert.equal(dc.mounts.length, 1); // a dotnet project without package.json gets no node_modules mask
+  assert.equal(dc.mounts.filter((m) => m.target?.endsWith('/node_modules')).length, 0); // a dotnet project without package.json gets no node_modules mask
   assert.match(fileOf(files, DEVCONTAINER_DOCKERFILE).content, /^ARG BASE_IMAGE$/m);
   assert.match(fileOf(files, DEVCONTAINER_FILE).content, /^\/\/ Written by `adw upgrade` from the old compose setup; this file is yours to edit\./m);
 }));
@@ -585,6 +587,8 @@ test('translate: masks and the legacy home use the full volume names from the co
   const { mounts } = dcOf(files);
   assert.deepEqual(mounts, [
     { source: 'shared-deps', target: '/workspace/node_modules', type: 'volume' },
+    HOST_GIT_MOUNT,
+    OUTBOX_MOUNT,
     { source: 'fixture-ai_cache', target: '/home/dev/.cache', type: 'volume' },
     'source=seed-data,target=/seed,type=volume,readonly',
     'source=shared-home,target=/var/lib/adw/legacy-home,type=volume,readonly',
@@ -840,7 +844,7 @@ test('migrateCompose: a dry run classifies, plans and writes nothing', () => wit
   const r = migrateCompose(root, { dryRun: true, run, env: {}, features });
   assert.equal(r.status, 'migrated');
   assert.deepEqual(r.written, [DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, '.devcontainer/certs/.gitkeep', '.adw/README.md']);
-  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep', '.adw/.devcontainer.sha256']);
+  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep', '.adw/.devcontainer.sha256', '.adw/outbox/*', '!.adw/outbox/.gitkeep']);
   assert.deepEqual(r.deleted, ['.adw/compose.yml', 'adw.sh']);
   assert.deepEqual(r.envKeys, ['AGENT_DIND']);
   assert.deepEqual(r.unknown, []);
@@ -942,8 +946,8 @@ test('migrateCompose: an overlay that exists but was not active gets a note', ()
   const notes = r.notes.join('\n');
   assert.match(notes, /\.adw\/compose\.dind\.yml was not active for you \(AGENT_DIND is not 1\), so the Dev Container has no docker-in-docker Feature; .*docker-in-docker:1\.0\.0/);
   assert.match(notes, /docker-in-docker:1\.0\.0": \{\} to "features" in \.devcontainer\/devcontainer\.json and remove the hardening from "runArgs" \(--cap-drop=ALL, the --cap-add=… entries and --security-opt=no-new-privileges\)/);
-  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep', '.adw/.devcontainer.sha256'], 'certificates are ignored even without them');
-  assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n');
+  assert.deepEqual(r.ignored, ['.devcontainer/certs/*', '!.devcontainer/certs/.gitkeep', '.adw/.devcontainer.sha256', '.adw/outbox/*', '!.adw/outbox/.gitkeep'], 'certificates are ignored even without them');
+  assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), '.devcontainer/certs/*\n!.devcontainer/certs/.gitkeep\n.adw/.devcontainer.sha256\n.adw/outbox/*\n!.adw/outbox/.gitkeep\n');
   assert.match(notes, /\.adw\/compose\.certs\.yml was not active for you \(AGENT_CA_DIR unset\), .*set AGENT_CA_DIR and see \.adw\/README\.md section 4/);
   const active = migrateCompose(root, { dryRun: true, run: templateRun(root), env: { AGENT_DIND: '1', AGENT_CA_DIR: '/nonexistent' }, features });
   assert.doesNotMatch(active.notes.join('\n'), /was not active/);

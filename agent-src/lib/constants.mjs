@@ -42,7 +42,18 @@ export const DEVCONTAINER_FILE = '.devcontainer/devcontainer.json';
 export const DEVCONTAINER_DOCKERFILE = '.devcontainer/Dockerfile';
 export const DEVCONTAINER_COMPOSE = '.devcontainer/compose.yml';
 export const CERTS_DIR = '.devcontainer/certs';
-export const LAUNCHERS = { sh: 'adw.sh', ps1: 'adw.ps1', mjs: '.adw/launch.mjs' };
+// /workspace lives in a named volume; the host's .git is mounted read-only and the outbox (a bare repo the
+// container pushes to, the host remote `adw` points at it) is the only writable path back to the host.
+// agent-src/container/launch.mjs is copied into projects and repeats OUTBOX_DIR and HOST_REMOTE (a test pins them).
+export const WORKSPACE_VOLUME_MOUNT = 'source=adw-workspace-${devcontainerId},target=/workspace,type=volume';
+export const OLD_WORKSPACE_MOUNT = 'source=${localWorkspaceFolder},target=/workspace,type=bind';
+export const HOST_GIT_TARGET = '/var/lib/adw/host.git';
+export const OUTBOX_TARGET = '/var/lib/adw/outbox.git';
+export const OUTBOX_DIR = '.adw/outbox';
+export const HOST_REMOTE = 'adw';
+export const HOST_GIT_MOUNT = `source=\${localWorkspaceFolder}/.git,target=${HOST_GIT_TARGET},type=bind,readonly`;
+export const OUTBOX_MOUNT = `source=\${localWorkspaceFolder}/${OUTBOX_DIR},target=${OUTBOX_TARGET},type=bind`;
+export const LAUNCHERS ={ sh: 'adw.sh', ps1: 'adw.ps1', mjs: '.adw/launch.mjs' };
 // Where the launcher keeps the hash of .devcontainer/ it last started (git-ignored, per machine).
 export const CONFIG_HASH_FILE = '.adw/.devcontainer.sha256';
 // Where a migrated project mounts its old home volume read-only; adw-configure imports logins and sessions from it.

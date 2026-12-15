@@ -9,9 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
-  CERTS_DIR, CONFIG_HASH_FILE,
+  CERTS_DIR, CONFIG_HASH_FILE, OUTBOX_DIR, WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT,
 } from './constants.mjs';
-import { syncCerts, isUsableCaDir } from '../container/launch.mjs';
+import { syncCerts, isUsableCaDir, ensureOutbox, ensureHostRemote } from '../container/launch.mjs';
 
 const TEMPLATE_DIR = path.join(SRC_DIR, 'container');
 const FEATURES_CONFIG = path.join(SRC_DIR, 'config', 'features.json');
@@ -28,10 +28,11 @@ const HARDENING = [
   ...['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SETUID', 'SETGID'].map((c) => `--cap-add=${c}`),
   '--security-opt=no-new-privileges',
 ];
-const MAX_DEPTH = 5;
 
-/** The .gitignore lines of a Dev Container project besides .adw/.env: the certificates and the launcher's config hash. */
-export const DEVCONTAINER_IGNORES = [`${CERTS_DIR}/*`, `!${CERTS_DIR}/.gitkeep`, CONFIG_HASH_FILE];
+/** The .gitignore lines of a Dev Container project besides .adw/.env: the certificates, the launcher's config hash and the outbox repo. */
+export const DEVCONTAINER_IGNORES = [
+  `${CERTS_DIR}/*`, `!${CERTS_DIR}/.gitkeep`, CONFIG_HASH_FILE, `${OUTBOX_DIR}/*`, `!${OUTBOX_DIR}/.gitkeep`,
+];
 
 /**
  * Default stack for the project root. .NET wins when both are present: its image is what makes
@@ -65,41 +66,17 @@ export function featureIds({ stack, harnesses = HARNESSES, backend, dind }) {
   ].filter(Boolean);
 }
 
-/**
- * `/workspace/<dir>/node_modules` for the project root and every directory up to depth 5 that
- * holds a package.json, sorted. Never looks inside node_modules or .git.
- */
-export function nodeModulesTargets(projectRoot) {
-  const targets = ['/workspace/node_modules'];
-  const queue = [{ rel: '', depth: 0 }];
-  while (queue.length) {
-    const { rel, depth } = queue.shift();
-    const entries = fs.readdirSync(path.join(projectRoot, rel), { withFileTypes: true });
-    if (rel && entries.some((e) => e.name === 'package.json' && e.isFile())) targets.push(`/workspace/${rel}/node_modules`);
-    if (depth + 1 > MAX_DEPTH) continue;
-    for (const e of entries) {
-      if (e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git') {
-        queue.push({ rel: rel ? `${rel}/${e.name}` : e.name, depth: depth + 1 });
-      }
-    }
-  }
-  return targets.sort();
-}
-
-// /workspace/apps/web/node_modules -> apps-web, the root one -> root. The same rule as volumeName in
-// features/src/toolstack/lib/check-host-artifacts.mjs (container.test.mjs pins them together), so a
-// generated mask (adw-nm-${devcontainerId}-<slug>, or deps-<slug> in a compose file) and the mask that
-// advice prints look alike.
+// /workspace/apps/web/node_modules -> apps-web, the root one -> root: the volume name part of a node_modules mask
+// (still used by the compose migration in devcontainer-migrate.mjs).
 export function maskSlug(target) {
   const parent = path.posix.dirname(path.posix.relative('/workspace', target));
   const slug = parent === '.' ? 'root' : parent.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return slug || 'root';
 }
-const maskSource = (target) => `adw-nm-\${devcontainerId}-${maskSlug(target)}`;
 
-/** The devcontainer.json content of a setup as an object. `masks` are container paths to hold a named volume. */
+/** The devcontainer.json content of a setup as an object. */
 export function devcontainerConfig({
-  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, masks = [], features = loadFeaturesConfig(),
+  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, features = loadFeaturesConfig(),
 }) {
   const proxy = Object.fromEntries(PROXY_VARS.map((v) => [v, `\${localEnv:${v}}`]));
   const config = { name };
@@ -112,7 +89,7 @@ export function devcontainerConfig({
   Object.assign(config, {
     remoteUser: 'dev',
     init: true,
-    workspaceMount: 'source=\${localWorkspaceFolder},target=/workspace,type=bind',
+    workspaceMount: WORKSPACE_VOLUME_MOUNT,
     workspaceFolder: '/workspace',
     containerEnv: {
       CONTEXT7_API_KEY: '\${localEnv:CONTEXT7_API_KEY}',
@@ -120,7 +97,7 @@ export function devcontainerConfig({
       ...proxy,
     },
     runArgs: [...(dind ? [] : HARDENING), '--shm-size=1g'],
-    mounts: masks.map((target) => ({ source: maskSource(target), target, type: 'volume' })),
+    mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT],
   });
   return config;
 }
@@ -155,11 +132,10 @@ export function renderContainerTemplate(rel, values = {}) {
  * placeholder after rendering.
  */
 export function renderDevcontainerFiles({
-  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, giteaLogin = '', projectDir = '',
+  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, giteaLogin = '',
   features = loadFeaturesConfig(),
 }) {
-  const masks = stack === 'node' ? (projectDir ? nodeModulesTargets(projectDir) : ['/workspace/node_modules']) : [];
-  const config = devcontainerConfig({ name, stack, harnesses, backend, dind, certs, masks, features });
+  const config = devcontainerConfig({ name, stack, harnesses, backend, dind, certs, features });
   const values = {
     CONFIG: JSON.stringify(config, null, 2), GITEA_LOGIN: giteaLogin, ORIGIN: INIT_ORIGIN,
     CERTS_DOCKERFILE: readTemplate('Dockerfile').trimEnd().replace(/^(?=.)/gm, '   '), // for the README
@@ -226,12 +202,12 @@ export const DIND_WARNING = [
 
 /**
  * Write the Dev Container files into `projectRoot`, each only when missing, then make sure
- * `.adw/.env`, the certificates in `.devcontainer/certs/` and the launcher's config hash are git-ignored and `adw.sh` keeps LF
- * endings. `opts.env` settings are added to `.adw/.env` unless it already assigns them. With `certs`
+ * `.adw/.env`, the certificates in `.devcontainer/certs/`, the launcher's config hash and the outbox are git-ignored and `adw.sh` keeps LF
+ * endings, create `.adw/outbox/` and the host remote `adw` pointing at it. `opts.env` settings are added to `.adw/.env` unless it already assigns them. With `certs`
  * the folder always holds a `.gitkeep` (the Dockerfile's `COPY certs/` needs the folder), and a set
  * `env.AGENT_CA_DIR` is copied into it; an unusable directory is skipped (init warns about it).
  * Returns the relative paths written, those left untouched, the setting keys kept as they were and
- * the certificate sync result (null when none ran).
+ * the certificate sync result (null when none ran) and the state of the git remote `adw` ('added', 'present' or 'skipped').
  */
 export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
   const written = [];
@@ -240,7 +216,7 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
   let synced = null;
   fs.mkdirSync(path.join(projectRoot, ADW_DIR), { recursive: true });
   fs.mkdirSync(path.join(projectRoot, DEVCONTAINER_DIR), { recursive: true });
-  for (const f of renderDevcontainerFiles({ ...opts, projectDir: projectRoot })) {
+  for (const f of renderDevcontainerFiles(opts)) {
     const dest = path.join(projectRoot, f.path);
     if (fs.existsSync(dest)) { skipped.push(f.path); continue; }
     fs.writeFileSync(dest, f.content);
@@ -255,6 +231,8 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
     const keep = path.join(dest, '.gitkeep');
     if (!fs.existsSync(keep)) fs.writeFileSync(keep, '');
   }
+  if (ensureOutbox(projectRoot)) written.push(`${OUTBOX_DIR}/.gitkeep`);
+  const remote = ensureHostRemote(projectRoot);
   const ignored = [ENV_FILE, ...DEVCONTAINER_IGNORES].map((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
   if (ignored.some(Boolean)) written.push('.gitignore');
   if (ensureLine(path.join(projectRoot, '.gitattributes'), `${LAUNCHERS.sh} text eol=lf`)) written.push('.gitattributes');
@@ -264,7 +242,7 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
     else kept.push(key);
   }
   if (envChanged) written.push(ENV_FILE);
-  return { written, skipped, kept, synced };
+  return { written, skipped, kept, synced, remote };
 }
 
 // One-line ticketing login per backend for the next-steps printout; `file` has none.

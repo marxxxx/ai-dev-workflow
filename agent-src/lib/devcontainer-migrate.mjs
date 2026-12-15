@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  DEVCONTAINER_IGNORES, HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig, maskSlug, nodeModulesTargets,
+  DEVCONTAINER_IGNORES, HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig, maskSlug,
   renderContainerTemplate, renderDevcontainerFiles,
 } from './container.mjs';
 import {
@@ -465,6 +465,29 @@ function mountTarget(m) {
   return parts.length === 1 ? parts[0] : parts[1];
 }
 
+const MAX_DEPTH = 5;
+
+/**
+ * `/workspace/<dir>/node_modules` for the project root and every directory up to depth 5 that
+ * holds a package.json, sorted. Never looks inside node_modules or .git.
+ */
+function nodeModulesTargets(projectRoot) {
+  const targets = ['/workspace/node_modules'];
+  const queue = [{ rel: '', depth: 0 }];
+  while (queue.length) {
+    const { rel, depth } = queue.shift();
+    const entries = fs.readdirSync(path.join(projectRoot, rel), { withFileTypes: true });
+    if (rel && entries.some((e) => e.name === 'package.json' && e.isFile())) targets.push(`/workspace/${rel}/node_modules`);
+    if (depth + 1 > MAX_DEPTH) continue;
+    for (const e of entries) {
+      if (e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git') {
+        queue.push({ rel: rel ? `${rel}/${e.name}` : e.name, depth: depth + 1 });
+      }
+    }
+  }
+  return targets.sort();
+}
+
 const byTarget = (a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0);
 
 /**
@@ -530,7 +553,7 @@ const devcontainerText = (config) => renderContainerTemplate('devcontainer.json'
 function imageShape(c, { root, features, harnesses, backend, newMasks, unknown, notes }) {
   const devAt = `services.${DEV_SERVICE}`;
   const devDir = path.join(root, DEVCONTAINER_DIR);
-  const base = devcontainerConfig({ name: c.name, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, masks: newMasks, features });
+  const base = devcontainerConfig({ name: c.name, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, features });
   const ref = (value, label, at) => {
     const r = toLocalEnv(value, label);
     if (r.unknown) { unknown.push(`${at}: ${r.unknown}`); return null; }
@@ -574,9 +597,9 @@ function imageShape(c, { root, features, harnesses, backend, newMasks, unknown, 
   }
   const masks = [
     ...c.masks.map((m) => ({ source: m.name, target: m.target, type: 'volume' })),
-    ...base.mounts,
+    ...newMasks.map((target) => ({ source: `adw-nm-\${devcontainerId}-${maskSlug(target)}`, target, type: 'volume' })),
   ].sort(byTarget);
-  const mounts = [...masks];
+  const mounts = [...masks, ...base.mounts];
   for (const v of c.volumes) {
     if (v.type === 'volume') {
       mounts.push(dcMount(volumeFullName(c, v.source), v.target, 'volume', v.readOnly));

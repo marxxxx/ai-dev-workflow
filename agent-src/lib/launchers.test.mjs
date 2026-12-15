@@ -73,9 +73,12 @@ test('syncCerts throws for a relative or missing caDir', () => {
 // --- launcher template (main, env, args) and renderLaunchers ---
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { parseEnvFile, loadEnv, npxInvocation, upArgs, execArgs, refreshArgs, refreshCwd, updateMode, main, configHash, HASH_FILE, ADW_NAME } from '../container/launch.mjs';
+import { parseEnvFile, loadEnv, npxInvocation, upArgs, execArgs, refreshArgs, refreshCwd, updateMode, main, configHash, HASH_FILE, ADW_NAME,
+  ensureOutbox, ensureHostRemote, mountsHostGit, OUTBOX_DIR as LAUNCH_OUTBOX_DIR, HOST_REMOTE as LAUNCH_HOST_REMOTE, HOST_GIT_TARGET as LAUNCH_HOST_GIT_TARGET } from '../container/launch.mjs';
 import { renderLaunchers } from './launchers.mjs';
-import { DEVCONTAINER_FILE, COMPOSE_FILES, LAUNCHERS, BANNER_PREFIX, CONFIG_HASH_FILE } from './constants.mjs';
+import {
+  DEVCONTAINER_FILE, COMPOSE_FILES, LAUNCHERS, BANNER_PREFIX, CONFIG_HASH_FILE, OUTBOX_DIR, HOST_REMOTE, HOST_GIT_TARGET, HOST_GIT_MOUNT,
+} from './constants.mjs';
 
 const FEATURES = { devcontainerCli: '9.9.9' };
 const withDevcontainer = (root) => {
@@ -370,6 +373,100 @@ test('main: refreshes .devcontainer/certs from AGENT_CA_DIR before up', () => {
     assert.match(bad.logs[0], /AGENT_CA_DIR/);
     assert.equal(bad.calls.length, 2);
   } finally { cleanup(); }
+});
+
+const gitInit = (root) => execFileSync('git', ['init', '-q', root]);
+const remoteUrl = (root) => execFileSync('git', ['-C', root, 'remote', 'get-url', 'adw'], { encoding: 'utf8' }).trim();
+
+test('ensureHostRemote: adds adw pointing at the outbox, once', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    gitInit(root);
+    assert.equal(ensureHostRemote(root), 'added');
+    assert.equal(ensureHostRemote(root), 'present');
+    assert.ok(remoteUrl(root).endsWith('/.adw/outbox'), remoteUrl(root));
+  } finally { cleanup(); }
+});
+
+test('ensureHostRemote: skipped without .git, and never throws when git fails', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.equal(ensureHostRemote(root), 'skipped');
+    fs.mkdirSync(path.join(root, '.git'));
+    assert.equal(ensureHostRemote(root, { spawn: () => { throw new Error('no git'); } }), 'skipped');
+    assert.equal(ensureHostRemote(root, { spawn: () => ({ status: 1 }) }), 'skipped');
+  } finally { cleanup(); }
+});
+
+test('ensureOutbox creates .adw/outbox/.gitkeep once', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.equal(ensureOutbox(root), true);
+    assert.ok(fs.existsSync(path.join(root, '.adw/outbox/.gitkeep')));
+    assert.equal(ensureOutbox(root), false);
+  } finally { cleanup(); }
+});
+
+test('mountsHostGit: devcontainer.json or compose.yml names the host .git mount target', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    assert.equal(mountsHostGit(root), false);
+    withDevcontainer(root);
+    assert.equal(mountsHostGit(root), false);
+    fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), `{"mounts":["${HOST_GIT_MOUNT}"]}`);
+    assert.equal(mountsHostGit(root), true);
+    fs.rmSync(path.join(root, DEVCONTAINER_FILE));
+    fs.writeFileSync(path.join(root, '.devcontainer/compose.yml'), `volumes:\n  - ../.git:${HOST_GIT_TARGET}:ro\n`);
+    assert.equal(mountsHostGit(root), true);
+  } finally { cleanup(); }
+});
+
+test('main: refuses without .git when the config mounts the host .git', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), `{"mounts":["${HOST_GIT_MOUNT}"]}`);
+    const { calls, logs, status } = runMain(['claude'], root);
+    assert.equal(status, 1);
+    assert.equal(calls.length, 0);
+    assert.match(logs.join('\n'), /git repository/);
+  } finally { cleanup(); }
+});
+
+test('main: creates the outbox and the remote before up', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), `{"mounts":["${HOST_GIT_MOUNT}"]}`);
+    fs.mkdirSync(path.join(root, '.git'));
+    const order = [];
+    const status = main(['x'], {
+      root, env: {}, platform: 'linux', log() {},
+      spawn: (c, a) => {
+        if (c === 'git') { order.push(a.slice(2).join(' ')); return { status: a.includes('get-url') ? 1 : 0 }; }
+        order.push(a[2]);
+        if (a[2] === 'up') assert.ok(fs.existsSync(path.join(root, '.adw/outbox/.gitkeep')), 'the outbox exists before up');
+        return { status: 0 };
+      },
+    });
+    assert.equal(status, 0);
+    assert.deepEqual(order.slice(0, 3).map((o) => o.split(' ').slice(0, 2).join(' ')), ['remote get-url', 'remote add', 'up']);
+    assert.match(order[1], /^remote add adw .*\/\.adw\/outbox$/);
+  } finally { cleanup(); }
+});
+
+test('main: refresh does not touch the outbox or the remote', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    runMain(['refresh'], root);
+    assert.ok(!fs.existsSync(path.join(root, '.adw/outbox')));
+  } finally { cleanup(); }
+});
+
+test('launch literals equal the constants', () => {
+  assert.equal(LAUNCH_OUTBOX_DIR, OUTBOX_DIR);
+  assert.equal(LAUNCH_HOST_REMOTE, HOST_REMOTE);
+  assert.equal(LAUNCH_HOST_GIT_TARGET, HOST_GIT_TARGET);
 });
 
 test('renderLaunchers: nothing without devcontainer.json; banner and 0755 adw.sh with it', () => {
