@@ -46,12 +46,49 @@ test('devcontainer: switches adw\'s bind to the volume, drops adw-nm masks, adds
 });
 
 test('devcontainer: a custom workspaceMount stays and is reported', () => {
+  // A workspace that is still a bind mount needs its masks: the whole file stays as it is.
   const custom = 'source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached';
   const input = dc(`\n    ${MASK},\n    "source=mine,target=/data,type=volume"\n  `, custom);
-  const { text, manual } = migrateDevcontainerText(input);
-  assert.equal(text, dc('\n    "source=mine,target=/data,type=volume"\n  ', custom));
+  const { text, changes, manual } = migrateDevcontainerText(input);
+  assert.equal(text, input);
+  assert.deepEqual(changes, []);
+  assert.equal(manual.length, 1);
   assert.match(manual[0], /workspaceMount/);
-  assert.ok(manual[0].includes(WORKSPACE_VOLUME_MOUNT), 'names the value to switch to');
+  assert.match(manual[0], /left as is/);
+  for (const part of [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT, 'adw-nm-']) assert.ok(manual[0].includes(part), part);
+});
+
+test('devcontainer: a file without workspaceMount stays and is reported', () => {
+  const input = `{\n  "name": "x",\n  "mounts": [ ${MASK} ]\n}\n`;
+  const { text, changes, manual } = migrateDevcontainerText(input);
+  assert.deepEqual([text, changes, manual.length], [input, [], 1]);
+  assert.match(manual[0], /no workspaceMount/);
+});
+
+test('devcontainer: a kept mount keeps its comments; a mask takes its same-line comment along', () => {
+  const mine = '"source=mine,target=/data,type=volume"';
+  const host = JSON.stringify(HOST_GIT_MOUNT);
+  const outbox = JSON.stringify(OUTBOX_MOUNT);
+  const cases = [
+    [`\n    ${MASK},\n    ${mine} // KEEP ME\n  `, `\n    ${mine}, // KEEP ME\n    ${host},\n    ${outbox}\n  `],
+    [`\n    ${mine}, // KEEP ME\n    ${MASK}, // the mask\n  `, `\n    ${mine}, // KEEP ME\n    ${host},\n    ${outbox}\n  `],
+    [`\n    ${mine} /* KEEP */,\n    ${MASK}\n  `, `\n    ${mine}, /* KEEP */\n    ${host},\n    ${outbox}\n  `],
+    [`\n    // mine\n    ${mine},\n    ${MASK}\n    // tail\n  `, `\n    // mine\n    ${mine},\n    ${host},\n    ${outbox}\n    // tail\n  `],
+  ];
+  for (const [mounts, expected] of cases) {
+    const { text } = migrateDevcontainerText(dc(mounts));
+    assert.equal(text, dc(expected, WORKSPACE_VOLUME_MOUNT));
+    assert.equal(migrateDevcontainerText(text).text, text, 'idempotent');
+  }
+});
+
+test('devcontainer: CRLF files stay CRLF; a new mounts array goes after a same-line comment', () => {
+  const crlf = dc(`\n    ${MASK}\n  `).replace(/\n/g, '\r\n');
+  const { text } = migrateDevcontainerText(crlf);
+  assert.ok(!/[^\r]\n/.test(text), JSON.stringify(text));
+  const input = `{\n  "workspaceMount": ${JSON.stringify(OLD_WORKSPACE_MOUNT)} // note\n}\n`;
+  assert.equal(migrateDevcontainerText(input).text, `{\n  "workspaceMount": ${JSON.stringify(WORKSPACE_VOLUME_MOUNT)}, // note\n  "mounts": [\n`
+    + `    ${JSON.stringify(HOST_GIT_MOUNT)},\n    ${JSON.stringify(OUTBOX_MOUNT)}\n  ]\n}\n`);
 });
 
 test('devcontainer: string-form masks are removed too', () => {
@@ -113,6 +150,21 @@ test('compose: unquoted lines and an empty top-level volumes map', () => {
   assert.equal(migrateComposeText('services:\n  dev:\n    volumes:\n      - ..:/workspace:cached\nvolumes: {}\n').text,
     'services:\n  dev:\n    volumes:\n      - workspace:/workspace\n      - ../.git:/var/lib/adw/host.git:ro\n'
     + '      - ../.adw/outbox:/var/lib/adw/outbox.git\nvolumes:\n  workspace: {}\n');
+});
+
+test('compose: a commented top-level volumes key is handled; a comment after a dropped declaration stays', () => {
+  const input = 'services:\n  dev:\n    volumes:\n      - ..:/workspace:cached\n      - deps-root:/workspace/node_modules\n'
+    + 'volumes: # mine\n  deps-root:\n    name: x\n  # my data\n  data: {}\n';
+  assert.equal(migrateComposeText(input).text, 'services:\n  dev:\n    volumes:\n      - workspace:/workspace\n'
+    + '      - ../.git:/var/lib/adw/host.git:ro\n      - ../.adw/outbox:/var/lib/adw/outbox.git\n'
+    + 'volumes: # mine\n  # my data\n  data: {}\n  workspace: {}\n');
+});
+
+test('compose: a flow-style top-level volumes map is reported, not touched', () => {
+  const input = 'services:\n  dev:\n    volumes:\n      - ..:/workspace:cached\nvolumes: { data: {} }\n';
+  const { text, changes, manual } = migrateComposeText(input);
+  assert.deepEqual([text, changes, manual.length], [input, [], 1]);
+  assert.match(manual[0], /top-level volumes/);
 });
 
 test('compose: unknown shape is reported, not touched', () => {

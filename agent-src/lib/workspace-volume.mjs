@@ -10,7 +10,7 @@ import {
   OUTBOX_MOUNT, OUTBOX_TARGET, WORKSPACE_VOLUME_MOUNT,
 } from './constants.mjs';
 import { DEVCONTAINER_IGNORES, ensureLine } from './container.mjs';
-import { arrayElements, parseJsonc, skipTrivia, stringEnd, topLevelValue, valueEnd } from './jsonc.mjs';
+import { arrayElements, parseJsonc, sameLineComments, skipTrivia, stringEnd, topLevelValue, valueEnd } from './jsonc.mjs';
 import { ensureHostRemote, ensureOutbox } from '../container/launch.mjs';
 
 const MASK_PREFIX = 'adw-nm-${devcontainerId}-';
@@ -65,21 +65,26 @@ function lastMember(text) {
   return { open, end: last, indent: indent ?? '  ' };
 }
 
-/** `"key": [ items ]` laid out one item per line; `tail` is a trailing comment kept before the `]`. */
-function arrayText(items, indent, closeIndent, tail = '') {
-  const lines = items.map((t) => `${indent}${t}`).join(',\n');
-  const all = [lines, tail && `${indent}${tail}`].filter(Boolean).join('\n');
-  return all ? `[\n${all}\n${closeIndent}]` : '[]';
+/**
+ * An array of `items` (`{ text, trailing }`) laid out one per line, each followed by its comma and then its
+ * trailing comments; `tail` is a comment kept before the `]`.
+ */
+function arrayText(items, { indent, closeIndent, tail = '', eol }) {
+  const lines = items.map(({ text, trailing }, i) => `${indent}${text}${i < items.length - 1 ? ',' : ''}${trailing.length ? ` ${trailing.join(' ')}` : ''}`);
+  if (tail) lines.push(`${indent}${tail}`);
+  return lines.length ? `[${eol}${lines.join(eol)}${eol}${closeIndent}]` : '[]';
 }
 
 /**
  * Move devcontainer.json `text` to the workspace volume: adw's old bind `workspaceMount` becomes the volume, the
- * `adw-nm-${devcontainerId}-*` node_modules masks go, and the host .git and outbox mounts are added. A
- * customized `workspaceMount` stays (reported in `manual`); compose mode only loses its masks.
+ * `adw-nm-${devcontainerId}-*` node_modules masks go, and the host .git and outbox mounts are added. A file with
+ * a customized or missing `workspaceMount` stays as it is (its workspace is still a bind mount that needs the
+ * masks) and is reported in `manual`; compose mode only loses its masks.
  */
 export function migrateDevcontainerText(text) {
   const changes = [];
   const manual = [];
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
   let out = text;
   let wantsGit = false;
   if (!topLevelValue(out, 'dockerComposeFile')) {
@@ -93,9 +98,12 @@ export function migrateDevcontainerText(text) {
     } else if (value === WORKSPACE_VOLUME_MOUNT) {
       wantsGit = true;
     } else {
-      const what = value === undefined ? 'sets no workspaceMount' : `has a customized workspaceMount (${typeof value === 'string' ? value : JSON.stringify(value)})`;
-      manual.push(`${DEVCONTAINER_FILE} ${what}, so it was left alone. To keep /workspace in a volume, switch by hand: `
-        + `"workspaceMount": ${JSON.stringify(WORKSPACE_VOLUME_MOUNT)} and add the mounts ${JSON.stringify(HOST_GIT_MOUNT)} and ${JSON.stringify(OUTBOX_MOUNT)}.`);
+      const what = value === undefined ? 'has no workspaceMount' : `has a customized workspaceMount (${typeof value === 'string' ? value : JSON.stringify(value)})`;
+      return {
+        text, changes: [], manual: [`${DEVCONTAINER_FILE} ${what}, so the file was left as is. To keep /workspace in a volume, change it by hand: `
+          + `set "workspaceMount": ${JSON.stringify(WORKSPACE_VOLUME_MOUNT)} and add the mounts ${JSON.stringify(HOST_GIT_MOUNT)} and ${JSON.stringify(OUTBOX_MOUNT)}; `
+          + `then the ${MASK_PREFIX}* node_modules volumes in "mounts" can go.`],
+      };
     }
   }
 
@@ -109,21 +117,25 @@ export function migrateDevcontainerText(text) {
   if (!removed && !missing.length) return { text: out, changes, manual };
   if (removed) changes.push(`removed ${plural(removed, 'node_modules volume')} (${MASK_PREFIX}*)`);
   if (missing.length) changes.push(`added the mount${missing.length === 1 ? '' : 's'} ${missing.map(([t]) => t).join(' and ')}`);
-  const items = [...kept.map((e) => e.text), ...missing.map(([, m]) => JSON.stringify(m))];
+  const items = [...kept, ...missing.map(([, m]) => ({ text: JSON.stringify(m), trailing: [] }))];
 
   if (!span) {
     const { end, indent } = lastMember(out);
     if (end === null) return { text, changes: [], manual: [...manual, `${DEVCONTAINER_FILE}: no top-level object found; add the mounts by hand.`] };
-    return { text: `${out.slice(0, end)},\n${indent}"mounts": ${arrayText(items, `${indent}  `, indent)}${out.slice(end)}`, changes, manual };
+    // After the last member's comma and the comments on its line, so they stay with it.
+    const sep = skipTrivia(out, end);
+    const comma = out[sep] === ',' && !out.slice(end, sep).includes('\n');
+    const at = sameLineComments(out, comma ? sep + 1 : end);
+    const member = `${eol}${indent}"mounts": ${arrayText(items, { indent: `${indent}  `, closeIndent: indent, eol })}`;
+    const next = comma ? `${out.slice(0, at)}${member},` : `${out.slice(0, end)},${out.slice(end, at)}${member}`;
+    return { text: next + out.slice(at), changes, manual };
   }
   const close = valueEnd(out, span.start) - 1;
   const keyIndent = lineIndent(out, span.start).indent;
   const first = elements.length ? lineIndent(out, elements[0].start) : { alone: false };
   const indent = first.alone ? first.indent : `${keyIndent}  `;
-  let after = elements.length ? skipTrivia(out, elements.at(-1).end) : span.start + 1;
-  if (elements.length && out[after] === ',') after += 1;
-  const tail = out.slice(after, close).trim();
-  return { text: out.slice(0, span.start) + arrayText(items, indent, keyIndent, tail) + out.slice(close + 1), changes, manual };
+  const tail = out.slice(elements.length ? elements.at(-1).trailEnd : span.start + 1, close).trim();
+  return { text: out.slice(0, span.start) + arrayText(items, { indent, closeIndent: keyIndent, tail, eol }) + out.slice(close + 1), changes, manual };
 }
 
 // ---- compose.yml (the shapes composeShape in devcontainer-migrate.mjs writes) ----
@@ -132,6 +144,8 @@ const OLD_WORKSPACE_VOLUME = /^\.\.:\/workspace(?::cached)?$/;
 const NEW_WORKSPACE_VOLUME = 'workspace:/workspace';
 const COMPOSE_GIT = [[HOST_GIT_TARGET, `../.git:${HOST_GIT_TARGET}:ro`], [OUTBOX_TARGET, `../${OUTBOX_DIR}:${OUTBOX_TARGET}`]];
 const DEPS_MASK = /^(deps-[^:\s]+):\/workspace\//;
+// The top-level volumes key composeShape writes: a block (maybe empty, `{}`), a comment allowed after it.
+const TOP_VOLUMES = /^volumes:\s*(\{\s*\})?\s*(#.*)?$/;
 
 /** A YAML list item line → `{ indent, value, quoted }`, or null. */
 function listItem(line) {
@@ -164,6 +178,14 @@ export function migrateComposeText(text) {
         + `mount "${NEW_WORKSPACE_VOLUME}" in the dev service, add "${COMPOSE_GIT[0][1]}" and "${COMPOSE_GIT[1][1]}" to its volumes and declare "workspace: {}" under the top-level volumes.`],
     };
   }
+  const tops = lines.filter((l) => /^volumes:/.test(l));
+  if (tops.length > 1 || (tops.length && !TOP_VOLUMES.test(tops[0]))) {
+    return {
+      text, changes, manual: [`${DEVCONTAINER_COMPOSE}: the top-level volumes are not a plain block (${tops[0]}), so the file was left alone. To keep /workspace in a volume, `
+        + `replace "..:/workspace:cached" with "${NEW_WORKSPACE_VOLUME}", add "${COMPOSE_GIT[0][1]}" and "${COMPOSE_GIT[1][1]}" to the dev service volumes, `
+        + 'declare "workspace: {}" under the top-level volumes, then drop the deps-* node_modules volumes and their declarations.'],
+    };
+  }
   const { indent, quoted } = listItem(lines[anchor]);
   const item = (value) => `${indent}- ${quoted ? JSON.stringify(value) : value}`;
   const inList = (l) => isBlank(l) || l.startsWith(`${indent}- `) || indentOf(l) > indent.length;
@@ -189,13 +211,13 @@ export function migrateComposeText(text) {
   const result = [...lines.slice(0, first), ...list, ...lines.slice(last + 1)];
 
   // Top-level volumes: drop the removed declarations (with their nested lines), declare workspace.
-  let top = result.findIndex((l) => /^volumes:\s*(\{\s*\})?\s*$/.test(l));
+  let top = result.findIndex((l) => TOP_VOLUMES.test(l));
   if (top < 0) {
     while (result.length && result.at(-1) === '') result.pop();
     result.push('volumes:', '');
     top = result.length - 2;
   }
-  if (/\{\s*\}/.test(result[top])) result[top] = 'volumes:';
+  result[top] = result[top].replace(/\s*\{\s*\}/, '');
   let end = top + 1;
   while (end < result.length && (result[end] === '' || indentOf(result[end]) > 0)) end += 1;
   const block = result.slice(top + 1, end);
@@ -205,7 +227,7 @@ export function migrateComposeText(text) {
   for (const l of block) {
     const key = l.startsWith(childIndent) && indentOf(l) === childIndent.length ? /^\s*([^\s:#]+):/.exec(l)?.[1] : null;
     if (key !== null && key !== undefined) dropping = removedNames.has(key);
-    else if (!isBlank(l) && indentOf(l) <= childIndent.length) dropping = false;
+    else if (l.trim() !== '' && indentOf(l) <= childIndent.length) dropping = false; // also a comment heading the next one
     if (!dropping || l === '') keptBlock.push(l);
   }
   const declared = keptBlock.some((l) => l.startsWith(`${childIndent}workspace:`) && indentOf(l) === childIndent.length);

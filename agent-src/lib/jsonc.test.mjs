@@ -35,3 +35,11 @@ test('arrayElements: element spans without separators; leading comments belong t
   assert.deepEqual(spans, ['// first\n  { "x": "a,b" }', '"s"', '/* c */ 3']);
   assert.deepEqual(arrayElements('[ ]', 0), []);
 });
+
+test('arrayElements: comments before the comma and after it on the same line trail the element', () => {
+  const text = '[\n  "a" /* b */, // a note\n  "c", /* lead */ "d" // last\n  // tail\n]';
+  const els = arrayElements(text, 0);
+  assert.deepEqual(els.map(({ start, end }) => text.slice(start, end)), ['"a"', '"c"', '/* lead */ "d"']);
+  assert.deepEqual(els.map((e) => e.trailing), [['/* b */', '// a note'], [], ['// last']]);
+  assert.equal(text.slice(els.at(-1).trailEnd).trim(), '// tail\n]');
+});

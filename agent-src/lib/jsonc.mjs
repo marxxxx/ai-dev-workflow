@@ -93,9 +93,38 @@ export function topLevelValue(text, key) {
   return null;
 }
 
+/** The comments in `text` from `i` to `to` (only whitespace and comments lie between), each without its line break. */
+function commentsIn(text, i, to) {
+  const comments = [];
+  while (i < to) {
+    if (/\s/.test(text[i])) { i++; continue; }
+    const end = text.startsWith('//', i) ? (text.indexOf('\n', i) < 0 ? text.length : text.indexOf('\n', i))
+      : (text.indexOf('*/', i + 2) < 0 ? text.length : text.indexOf('*/', i + 2) + 2);
+    comments.push(text.slice(i, end).trimEnd());
+    i = end;
+  }
+  return comments;
+}
+
+/** Index after the comments that follow `i` on its line when nothing but its line break comes after them; else `i`. */
+export function sameLineComments(text, i) {
+  let j = i;
+  for (;;) {
+    while (text[j] === ' ' || text[j] === '\t') j++;
+    if (text.startsWith('//', j)) { while (j < text.length && text[j] !== '\n') j++; return text[j - 1] === '\r' ? j - 1 : j; }
+    if (!text.startsWith('/*', j)) break;
+    const e = text.indexOf('*/', j + 2);
+    if (e < 0 || text.slice(j, e).includes('\n')) return i;
+    j = e + 2;
+  }
+  return j >= text.length || text[j] === '\n' || text[j] === '\r' ? j : i;
+}
+
 /**
- * `[{ start, end }]` of the elements of the array whose `[` is at `open`, without the separators.
- * A comment before an element (after the previous comma) belongs to that element.
+ * `[{ start, end, trailing }]` of the elements of the array whose `[` is at `open`, without the separators.
+ * A comment on the lines before an element belongs to that element (`start` includes it). The comments
+ * between an element and its comma, and those after the comma (or after the last element) up to the end of
+ * its line, are the element's `trailing` comments (their texts); `trailEnd` is where they end.
  */
 export function arrayElements(text, open) {
   const elements = [];
@@ -106,10 +135,13 @@ export function arrayElements(text, open) {
     const value = skipTrivia(text, start);
     if (value >= text.length || text[value] === ']') break;
     const end = valueEnd(text, value);
-    elements.push({ start, end });
-    i = skipTrivia(text, end);
-    if (text[i] !== ',') break;
-    i++;
+    const sep = skipTrivia(text, end);
+    const comma = text[sep] === ',';
+    const trailEnd = sameLineComments(text, comma ? sep + 1 : end);
+    const trailing = [...(comma ? commentsIn(text, end, sep) : []), ...commentsIn(text, comma ? sep + 1 : end, trailEnd)];
+    elements.push({ start, end, trailing, trailEnd });
+    if (!comma) break;
+    i = trailEnd;
   }
   return elements;
 }
