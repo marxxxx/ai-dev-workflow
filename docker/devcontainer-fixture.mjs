@@ -1,8 +1,10 @@
 // The throwaway workspace `devcontainer build` turns into a test image: a devcontainer.json on the base image
 // that lists the Features of one stack, next to local copies of the Features (the GHCR ids of installsAfter
 // resolve only after publication, so copyFeatures points them at ./<id>).
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { HOST_GIT_MOUNT, OUTBOX_DIR, OUTBOX_MOUNT, WORKSPACE_VOLUME_MOUNT } from '../agent-src/lib/constants.mjs';
 import { copyFeatures } from '../features/run-tests.mjs';
 
 const COMMON = ['toolstack', 'claude-code', 'codex', 'opencode', 'superpowers', 'serena', 'playwright', 'context7', 'github-cli', 'tea', 'azure-cli'];
@@ -25,8 +27,9 @@ export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, 
     image: baseImage,
     features: Object.fromEntries(ids.map(id => [featureRef(id), {}])),
     remoteUser: 'dev',
-    workspaceMount: 'source=${localWorkspaceFolder},target=/workspace,type=bind',
+    workspaceMount: WORKSPACE_VOLUME_MOUNT,
     workspaceFolder: '/workspace',
+    mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT],
   };
 }
 
@@ -48,7 +51,24 @@ export function localizeFeatures(config, { baseImage }) {
   return local;
 }
 
-// A fresh workspace under tmp with .devcontainer/devcontainer.json and .devcontainer/<id>/ for every Feature.
+// The host repository the workspace volume is seeded from: a commit on main (git config of the developer's machine
+// is not used) and the outbox directory the container pushes to.
+function initRepository(workspace) {
+  mkdirSync(path.join(workspace, OUTBOX_DIR), { recursive: true });
+  writeFileSync(path.join(workspace, OUTBOX_DIR, '.gitkeep'), '');
+  writeFileSync(path.join(workspace, '.gitignore'), '.devcontainer/\n.adw/outbox/*\n!.adw/outbox/.gitkeep\n');
+  writeFileSync(path.join(workspace, 'README.md'), 'adw fixture\n');
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', workspace, '-c', 'user.name=adw fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+    if (result.error || result.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${workspace}: ${result.error?.message ?? result.stderr}`);
+  };
+  git('init', '-b', 'main');
+  git('add', '.gitignore', 'README.md', `${OUTBOX_DIR}/.gitkeep`);
+  git('commit', '-m', 'fixture');
+}
+
+// A fresh workspace under tmp with .devcontainer/devcontainer.json and .devcontainer/<id>/ for every Feature, a git
+// repository with one commit on main and .adw/outbox/.gitkeep (the workspace volume is seeded from that repository).
 // With config (a devcontainer.json object as adw generates it), that config is written, localized.
 export function prepareFixture({ stack, baseImage, featuresDir, tmp, config }) {
   const workspace = mkdtempSync(path.join(tmp, `adw-${stack}-`));
@@ -57,6 +77,7 @@ export function prepareFixture({ stack, baseImage, featuresDir, tmp, config }) {
   copyFeatures(path.join(featuresDir, 'src'), dir);
   const written = config ? localizeFeatures(config, { baseImage }) : fixtureConfig({ stack, baseImage });
   writeFileSync(path.join(dir, 'devcontainer.json'), `${JSON.stringify(written, null, 2)}\n`);
+  initRepository(workspace);
   return workspace;
 }
 

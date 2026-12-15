@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The devcontainer.json the generator writes for a generic project on the azure-devops backend, started the way a
 // project starts it: `devcontainer up` on a fixture project whose path holds spaces, then checks through
-// `devcontainer exec`. The config is the generator's own (hardening runArgs, init, masks), only localized: the adw
+// `devcontainer exec`. The config is the generator's own (hardening runArgs, init, workspace volume), only localized: the adw
 // Features come from this checkout and the base from ADW_BASE_IMAGE (default ai-dev-workflow-base:latest); after
 // `node docker/build.mjs` the layers come from the build cache. Needs network (Feature build, MCP health checks).
 // Removes only what it started: the container, the named volumes it mounted and the images devcontainer built.
@@ -9,20 +9,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderDevcontainerFiles } from '../../agent-src/lib/container.mjs';
 import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
+import { ensureHostRemote } from '../../agent-src/container/launch.mjs';
 import { DEVCONTAINER_CLI } from '../build.mjs';
 import { prepareFixture } from '../devcontainer-fixture.mjs';
 
 const FEATURES_DIR = fileURLToPath(new URL('../../features', import.meta.url));
 const baseImage = process.env.ADW_BASE_IMAGE || 'ai-dev-workflow-base:latest';
 const SERVERS = ['serena', 'playwright', 'context7'];
-const MASK = '/workspace/apps/web/node_modules';
 // The files adw-configure writes; a start that registers nothing new must leave them as they are.
 const CONFIG_FILES = '/var/lib/adw/state/managed.json "$HOME/.claude.json" "$HOME/.codex/config.toml" "$HOME"/.config/opencode/opencode.json*';
 
@@ -83,18 +83,14 @@ const OPENCODE_SKILLS = readFileSync(new URL('../../features/test/_global/openco
 const CLAUDE_TRUST = readFileSync(new URL('../../features/test/_global/claude-trust-cwd.cjs', import.meta.url), 'utf8');
 
 function writeFixture(workspace) {
-  const configFile = path.join(workspace, '.devcontainer', 'devcontainer.json');
-  const config = JSON.parse(readFileSync(configFile, 'utf8'));
-  // A project-declared volume masks a host node_modules below the workspace; the generated mounts stay.
-  config.mounts = [...(config.mounts ?? []), { source: 'adw-smoke-deps-${devcontainerId}', target: MASK, type: 'volume' }];
-  writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   writeFileSync(path.join(workspace, '.mcp.json'), `${JSON.stringify({ mcpServers: { dxdocs: { type: 'http', url: 'https://example.invalid/mcp' } } }, null, 2)}\n`);
   mkdirSync(path.join(workspace, '.codex'));
   writeFileSync(path.join(workspace, '.codex', 'config.toml'), '[mcp_servers.dxdocs]\nurl = "https://example.invalid/mcp"\n');
-  const nested = path.join(workspace, 'apps', 'web', 'node_modules');
-  mkdirSync(nested, { recursive: true });
-  writeFileSync(path.join(nested, 'host-marker'), 'host\n');
-  return nested;
+}
+
+// Git on the fixture folder, independent of the developer's global git config.
+function gitHost(workspace, ...args) {
+  return ok(spawn('git', ['-C', workspace, '-c', 'user.name=adw smoke', '-c', 'user.email=smoke@example.invalid', ...args]), `git ${args.join(' ')}`);
 }
 
 function teardown() {
@@ -113,7 +109,7 @@ try {
   const config = parseJsonc(rendered.content, DEVCONTAINER_FILE);
   assert.ok(config.init && config.runArgs.includes('--cap-drop=ALL'), `the generated config lacks init or the hardening runArgs: ${rendered.content}`);
   const workspace = prepareFixture({ stack: 'generic', baseImage, featuresDir: FEATURES_DIR, tmp: temporary, config });
-  const nested = writeFixture(workspace);
+  writeFixture(workspace);
   const preserved = ['.mcp.json', '.codex/config.toml'];
   const before = preserved.map(file => readFileSync(path.join(workspace, file), 'utf8'));
   let id = up(workspace);
@@ -148,16 +144,24 @@ try {
   sh(workspace, 'az version --output none && az devops --help > /dev/null', 'az with the azure-devops extension');
   console.log('ok: hardening runArgs and init apply; az with the azure-devops extension works');
 
-  // 5. The volume over apps/web/node_modules masks the host directory, belongs to dev and never reaches the host.
-  sh(workspace, [
-    `grep -q " ${MASK} " /proc/self/mountinfo`,
-    `test "$(stat -c %U ${MASK})" = dev`,
-    `test ! -e ${MASK}/host-marker`,
-    `echo container > ${MASK}/container-marker`,
-  ].join(' && '), 'node_modules mask');
-  assert.deepEqual(readdirSync(nested), ['host-marker'], 'the container volume reached the host node_modules');
-  assert.equal(readFileSync(path.join(nested, 'host-marker'), 'utf8'), 'host\n');
-  console.log('ok: the node_modules volume masks the host directory and belongs to dev');
+  // 5. /workspace is a volume seeded from the host repository (mounted read-only), owned by dev, and never reaches the
+  // host; work leaves through the outbox push and survives a recreated container.
+  const hostHead = gitHost(workspace, 'rev-parse', 'HEAD').trim();
+  assert.equal(sh(workspace, 'git -C /workspace rev-parse HEAD', 'workspace HEAD').trim(), hostHead, 'the workspace is not seeded from the host HEAD');
+  assert.equal(sh(workspace, 'stat -c %U /workspace', 'workspace owner').trim(), 'dev');
+  assert.equal(sh(workspace, 'git -C /workspace remote get-url --push host', 'host push url').trim(), '/var/lib/adw/outbox.git');
+  assert.notEqual(exec(workspace, 'touch /var/lib/adw/host.git/x').status, 0, 'the host .git is writable in the container');
+  sh(workspace, 'echo container > /workspace/container-marker', 'write into /workspace');
+  assert.ok(!existsSync(path.join(workspace, 'container-marker')), 'a file of the workspace volume reached the host folder');
+  sh(workspace, 'cd /workspace && git checkout -b smoke && echo smoke > smoke.txt && git add smoke.txt && '
+    + 'git -c user.name=smoke -c user.email=smoke@example.invalid -c commit.gpgsign=false commit -m smoke && git push host smoke', 'commit and push to the outbox');
+  const smokeHead = sh(workspace, 'git -C /workspace rev-parse HEAD', 'smoke HEAD').trim();
+  assert.notEqual(ensureHostRemote(workspace), 'skipped', 'ensureHostRemote did not set up the adw remote');
+  gitHost(workspace, 'fetch', 'adw', 'smoke');
+  assert.equal(gitHost(workspace, 'rev-parse', 'FETCH_HEAD').trim(), smokeHead, 'the host did not receive the smoke commit from the outbox');
+  id = up(workspace, ['--remove-existing-container']);
+  assert.equal(sh(workspace, 'git -C /workspace rev-parse smoke', 'smoke after recreate').trim(), smokeHead, 'the smoke commit did not survive the recreated container');
+  console.log('ok: the workspace volume is seeded from the host, owned by dev, pushes through the outbox and survives a recreated container');
 
   // 3. Logins live in the state volume: a recreated container still has them.
   const login = randomUUID();
@@ -178,7 +182,7 @@ try {
   console.log('ok: a second start writes no config file');
 
   preserved.forEach((file, index) => assert.equal(readFileSync(path.join(workspace, file), 'utf8'), before[index], `the start modified ${file}`));
-  console.log('devcontainer smoke passed: generated config, MCP servers, Superpowers, hardening, logins in the state volume, idempotent start, node_modules mask.');
+  console.log('devcontainer smoke passed: generated config, MCP servers, Superpowers, hardening, logins in the state volume, idempotent start, workspace volume with host seed and outbox push.');
 } finally {
   teardown();
   try {

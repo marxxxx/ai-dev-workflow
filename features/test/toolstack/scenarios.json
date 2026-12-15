@@ -34,6 +34,12 @@
       }
     ]
   },
+  "seed-without-host": {
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {}
+    }
+  },
   "foreign-home": {
     "remoteUser": "dev",
     "features": {
