@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, HOST_REMOTE, OLD_WORKSPACE_MOUNT, OUTBOX_DIR,
-  OUTBOX_MOUNT, OUTBOX_TARGET, WORKSPACE_VOLUME_MOUNT,
+  OUTBOX_MOUNT, OUTBOX_TARGET, README_FILE, SRC_DIR, WORKSPACE_VOLUME_MOUNT,
 } from './constants.mjs';
 import { DEVCONTAINER_IGNORES, ensureLine } from './container.mjs';
 import { arrayElements, parseJsonc, sameLineComments, skipTrivia, stringEnd, topLevelValue, valueEnd } from './jsonc.mjs';
@@ -18,6 +18,9 @@ const GIT_MOUNTS = [[HOST_GIT_TARGET, HOST_GIT_MOUNT], [OUTBOX_TARGET, OUTBOX_MO
 const OUTBOX_IGNORES = DEVCONTAINER_IGNORES.filter((line) => line.replace(/^!/, '').startsWith(`${OUTBOX_DIR}/`));
 
 export const COMMIT_NOTE = 'Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.';
+/** The note for a mount the upgrade keeps below /workspace: Docker creates its folder in the workspace clone. */
+export const nestedMountNote = (target) => `${target} stays mounted below /workspace, so it shows up as a folder in the workspace clone; git-ignore it if it is not already.`;
+
 export const VOLUMES_NOTE = 'The old node_modules volumes are no longer used: docker volume rm $(docker volume ls -q --filter name=adw-nm-)';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -147,6 +150,14 @@ const DEPS_MASK = /^(deps-[^:\s]+):\/workspace\//;
 // The top-level volumes key composeShape writes: a block (maybe empty, `{}`), a comment allowed after it.
 const TOP_VOLUMES = /^volumes:\s*(\{\s*\})?\s*(#.*)?$/;
 
+/** The mount targets below /workspace/ in a devcontainer.json or compose.yml `text` (`rel` tells which). */
+function nestedTargets(rel, text) {
+  const targets = rel === DEVCONTAINER_FILE
+    ? [parseJsonc(text, rel).mounts].flat().filter(Boolean).map((m) => (typeof m === 'string' ? mountFields(m) : m)?.target)
+    : text.split(/\r?\n/).map((l) => listItem(l)?.value.split(':')[1]);
+  return targets.filter((t) => typeof t === 'string' && t.startsWith('/workspace/'));
+}
+
 /** A YAML list item line → `{ indent, value, quoted }`, or null. */
 function listItem(line) {
   const m = /^(\s*)- (.*?)\s*$/.exec(line);
@@ -241,10 +252,65 @@ export function migrateComposeText(text) {
   return out === text ? { text, changes: [], manual: [] } : { text: out, changes, manual: [] };
 }
 
+// ---- .adw/README.md (written once by init, project-owned) ----
+
+const TEMPLATE_README = path.join(SRC_DIR, 'container', 'README.md');
+const README_URL = 'https://github.com/marxxxx/ai-dev-workflow/blob/main/agent-src/container/README.md';
+const README_SECTION = 'Your code in the container';
+// What section 6 ("Customize") said up to v0.45, line breaks free: keep the /workspace mount, one node_modules volume each.
+const words = (s) => s.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+const OLD_KEEP = new RegExp(`${words('Keep the `/workspace` mount, the `dev` user and the')}(\\s+)${words(
+  '`ghcr.io/marxxxx/ai-dev-workflow/*` Features: the runtime depends on them.')}\\s+${words(
+  'Each `node_modules` directory has its own named volume in `mounts`, so host and container installs never overwrite each other; add one for every new package directory.')}(\\s+)`);
+const NEW_KEEP = 'Keep the `/workspace` volume, the two git mounts, the `dev` user and the$1`ghcr.io/marxxxx/ai-dev-workflow/*` Features: the runtime depends on them.$2';
+
+/**
+ * The template's text that belongs before its next heading: the paragraph before "## Your code in the
+ * container", the section itself, and the title of the heading that follows it (without its number).
+ */
+function readmeSection() {
+  const template = fs.readFileSync(TEMPLATE_README, 'utf8').replace(/\r\n/g, '\n');
+  const heading = template.indexOf(`\n## ${README_SECTION}\n`);
+  const start = template.lastIndexOf('\n\n', heading - 2) + 2;
+  const next = template.indexOf('\n## ', heading + 1) + 1;
+  const section = template.slice(start, next);
+  if (heading < 0 || next < 1 || section.includes('@@')) throw new Error(`container README template: no plain "## ${README_SECTION}" section`);
+  return { section, before: /^## (?:\d+\.\s+)?(.*)$/m.exec(template.slice(next))[1] };
+}
+
+/**
+ * Bring an old `.adw/README.md` `text` to the workspace volume: add the "Your code in the container" section
+ * (and the paragraph before it) before the login section, and drop the sentence on node_modules volumes from
+ * "Customize". Text the user changed so that an anchor is gone is reported in `manual`. Idempotent.
+ */
+export function migrateReadmeText(text) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  let out = text.replace(/\r\n/g, '\n');
+  const changes = [];
+  const manual = [];
+  if (!out.includes(`## ${README_SECTION}`)) {
+    const { section, before } = readmeSection();
+    const anchor = new RegExp(`^##\\s+(?:\\d+\\.\\s+)?${words(before)}\\s*$`, 'm').exec(out);
+    if (anchor) {
+      out = out.slice(0, anchor.index) + section + out.slice(anchor.index);
+      changes.push(`added the section "${README_SECTION}"`);
+    } else {
+      manual.push(`${README_FILE}: no "${before}" heading found, so the section "${README_SECTION}" was not added; copy it from ${README_URL}.`);
+    }
+  }
+  if (OLD_KEEP.test(out)) {
+    out = out.replace(OLD_KEEP, NEW_KEEP);
+    changes.push('Customize: the /workspace volume and the git mounts instead of one volume per node_modules directory');
+  } else if (/named volume in\s+`mounts`|Keep the `\/workspace` mount,/.test(out)) {
+    manual.push(`${README_FILE}: remove the sentence on one named volume per node_modules directory under "Customize"; /workspace is a volume now.`);
+  }
+  return changes.length ? { text: out.replace(/\n/g, eol), changes, manual } : { text, changes, manual };
+}
+
 /**
  * Move the project's Dev Container files to the workspace volume and, unless `dryRun`, create the outbox
- * (`.adw/outbox/.gitkeep`), git-ignore it and add the host remote `adw`. A project without devcontainer.json
- * is left alone. Returns the files changed with what changed, the steps left to the user and the notes on
+ * (`.adw/outbox/.gitkeep`), git-ignore it and add the host remote `adw`; an existing `.adw/README.md` gets the
+ * new section on the workspace. A project without devcontainer.json is left alone. Returns the files changed with what changed, the steps left to the user and the notes on
  * what to do before the next start.
  */
 export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = {}) {
@@ -253,7 +319,9 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = 
   const notes = [];
   if (!fs.existsSync(path.join(projectRoot, DEVCONTAINER_FILE))) return { files, manual, notes };
   let masksRemoved = false;
-  for (const [rel, migrate] of [[DEVCONTAINER_FILE, migrateDevcontainerText], [DEVCONTAINER_COMPOSE, migrateComposeText]]) {
+  let containerChanged = false;
+  const nested = [];
+  for (const [rel, migrate] of [[DEVCONTAINER_FILE, migrateDevcontainerText], [DEVCONTAINER_COMPOSE, migrateComposeText], [README_FILE, migrateReadmeText]]) {
     const abs = path.join(projectRoot, rel);
     if (!fs.existsSync(abs)) continue;
     const text = fs.readFileSync(abs, 'utf8');
@@ -261,17 +329,22 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = 
     try {
       result = migrate(text);
     } catch (err) {
-      manual.push(`${rel} could not be moved to the workspace volume (${err.message}); fix it, then run upgrade again.`);
+      manual.push(`${rel} could not be updated for the workspace volume (${err.message}); fix it, then run upgrade again.`);
       continue;
     }
     manual.push(...result.manual);
     if (!result.changes.length) continue;
     if (!dryRun) fs.writeFileSync(abs, result.text);
     files.push({ file: rel, changes: result.changes });
+    if (rel !== README_FILE) {
+      containerChanged = true;
+      nested.push(...nestedTargets(rel, result.text));
+    }
     if (rel === DEVCONTAINER_FILE && result.changes.some((c) => c.includes('adw-nm-'))) masksRemoved = true;
   }
-  if (files.length) notes.push(COMMIT_NOTE);
+  if (containerChanged) notes.push(COMMIT_NOTE);
   if (masksRemoved) notes.push(VOLUMES_NOTE);
+  notes.push(...nested.map(nestedMountNote));
   if (!dryRun) {
     if (ensureOutbox(projectRoot)) files.push({ file: `${OUTBOX_DIR}/.gitkeep`, changes: ['created'] });
     const ignored = OUTBOX_IGNORES.filter((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));

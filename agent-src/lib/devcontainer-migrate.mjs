@@ -22,6 +22,7 @@ import {
 import { isOldLauncher } from './launchers.mjs';
 import { readJson } from './config.mjs';
 import { isUsableCaDir, loadEnv, syncCerts } from '../container/launch.mjs';
+import { nestedMountNote } from './workspace-volume.mjs';
 
 export const DEV_SERVICE = 'ai-dev-workflow';
 const DIND_SERVICE = 'docker';
@@ -754,6 +755,7 @@ export function translate(classified, { root, features = loadFeaturesConfig(), h
   if (c.masks.length) {
     notes.push(`node_modules volumes are no longer needed: the workspace is a volume of its own, so host and container installs no longer share files; the old volumes (${c.masks.map((m) => `${m.name} for ${path.posix.relative('/workspace', m.target)}`).join(', ')}) can be removed with docker volume rm`);
   }
+  for (const v of c.volumes) if (v.target.startsWith('/workspace/')) notes.push(nestedMountNote(v.target));
   const ctx = { root, features, harnesses, backend, unknown, notes };
   const files = c.shape === 'compose' ? composeShape(c, ctx) : imageShape(c, ctx);
   return { files, unknown, notes };

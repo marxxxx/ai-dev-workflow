@@ -32,6 +32,40 @@ or open a shell with `.\adw.ps1` and type the command there. If `./adw.sh` repor
 VS Code: install the Dev Containers extension, open this folder and run
 **Dev Containers: Reopen in Container**.
 
+The project lives in a Docker volume at `/workspace`, not in your host folder, so edit it through
+**Reopen in Container** (or the agents); the host folder is only where the code is cloned from. The
+project root needs a `.git` (run `git init` and commit first), and a host checkout that is itself a git
+worktree is not supported.
+
+## Your code in the container
+
+The first time the container is created, `/workspace` is cloned from your host's **committed** state
+(the branch checked out on the host). Uncommitted changes and git-ignored files (`.env`, local
+settings) are not carried in; copy those by hand. In the container, `host` is the remote for the
+host:
+
+```sh
+git pull host <branch>    # bring host commits into the container
+git push host <branch>    # send container work to the host
+```
+
+A push lands in `.adw/outbox`. On the host, pick it up with:
+
+```sh
+git fetch adw
+```
+
+`init`, `upgrade` and the launcher add the `adw` remote. If you only use the IDE, add it once with
+`git remote add adw <absolute path to .adw/outbox>`. Never run git inside `.adw/outbox` itself.
+
+After `generate` or `upgrade` on the host, commit the result and run `git pull host <branch>` in the
+container (or run them in the container). The files the agents write (specs, plans, `show-me` views,
+`file`-backend tickets) live in the container as well: open them through **Reopen in Container**, or
+push them.
+
+Removing the volume loses work you have not pushed. A moved project folder gets a fresh volume (and a
+fresh clone). `./adw.sh rebuild` keeps the volume.
+
 ## 2. Log in your coding agent
 
 Once per agent you use:
@@ -158,9 +192,7 @@ It also turns off the capability hardening in `runArgs`.
 
 `.devcontainer/devcontainer.json` is yours: add Features, `mounts`, `containerEnv` or `appPort`
 (the ports `./adw.sh` publishes on the host; `forwardPorts` only reaches VS Code); the next
-`./adw.sh` recreates the container. Keep the `/workspace` mount, the `dev` user and the
-`ghcr.io/marxxxx/ai-dev-workflow/*` Features: the runtime depends on them. Each `node_modules`
-directory has its own named volume in `mounts`, so host and container installs never overwrite
-each other; add one for every new package directory. Run `npx @strobl_dev/adw@<version> upgrade` to
+`./adw.sh` recreates the container. Keep the `/workspace` volume, the two git mounts, the `dev` user and the
+`ghcr.io/marxxxx/ai-dev-workflow/*` Features: the runtime depends on them. Run `npx @strobl_dev/adw@<version> upgrade` to
 move the Feature and base image pins; nothing else in the file is touched.
 Details: https://github.com/marxxxx/ai-dev-workflow/blob/main/docker/README.md

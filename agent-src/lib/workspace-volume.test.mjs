@@ -4,19 +4,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { migrateDevcontainerText, migrateComposeText, migrateWorkspaceVolume } from './workspace-volume.mjs';
+import { migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume } from './workspace-volume.mjs';
 import { parseJsonc } from './jsonc.mjs';
 import {
-  DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, OLD_WORKSPACE_MOUNT, OUTBOX_MOUNT, OUTBOX_TARGET,
+  DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, README_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, HOST_REMOTE, OLD_WORKSPACE_MOUNT, OUTBOX_MOUNT, OUTBOX_TARGET,
   WORKSPACE_VOLUME_MOUNT,
 } from './constants.mjs';
 import { makeTmpRoot } from '../test-helpers.mjs';
 
-// Static copies of the old shapes: this repo's devcontainer.json before the workspace volume, and the
-// compose.yml composeShape wrote for the compose-sidecars fixture (commit 5c57777).
+// Static copies of the old shapes: this repo's devcontainer.json and .adw/README.md before the workspace
+// volume, and the compose.yml composeShape wrote for the compose-sidecars fixture (commit 5c57777).
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'workspace-volume');
 const OLD_DC = fs.readFileSync(path.join(FIXTURES, 'devcontainer.json'), 'utf8');
 const OLD_COMPOSE = fs.readFileSync(path.join(FIXTURES, 'compose.yml'), 'utf8');
+const OLD_README = fs.readFileSync(path.join(FIXTURES, 'README.md'), 'utf8');
+const TEMPLATE_README = fs.readFileSync(path.join(FIXTURES, '..', '..', '..', 'container', 'README.md'), 'utf8');
 
 const sourceOf = (m) => (typeof m === 'string' ? /(?:^|,)source=([^,]*)/.exec(m)?.[1] : m.source);
 const targetOf = (m) => (typeof m === 'string' ? /(?:^|,)target=([^,]*)/.exec(m)?.[1] : m.target);
@@ -176,6 +178,47 @@ test('compose: unknown shape is reported, not touched', () => {
   assert.match(manual[0], /compose\.yml/);
 });
 
+// The template's text from the paragraph before "## Your code in the container" up to the next heading.
+const SECTION_START = TEMPLATE_README.indexOf('The project lives in a Docker volume');
+const SECTION = TEMPLATE_README.slice(SECTION_START, TEMPLATE_README.indexOf('\n## 2. Log in your coding agent', SECTION_START) + 1);
+
+test('readme: inserts "Your code in the container" before section 2 and drops the node_modules volume sentence', () => {
+  assert.ok(SECTION.includes('## Your code in the container') && SECTION.includes('git fetch adw'), SECTION);
+  const { text, changes, manual } = migrateReadmeText(OLD_README);
+  assert.deepEqual(manual, []);
+  assert.equal(changes.length, 2, changes.join('\n'));
+  assert.ok(text.includes(`**Dev Containers: Reopen in Container**.\n\n${SECTION}## 2. Log in your coding agent\n`), text);
+  assert.doesNotMatch(text, /node_modules/);
+  assert.match(text, /Keep the `\/workspace` volume, the two git mounts, the `dev` user and the\n`ghcr\.io\/marxxxx\/ai-dev-workflow\/\*` Features: the runtime depends on them\. Run `npx @strobl_dev\/adw@<version> upgrade` to\n/);
+});
+
+test('readme: idempotent', () => {
+  const once = migrateReadmeText(OLD_README).text;
+  assert.deepEqual(migrateReadmeText(once), { text: once, changes: [], manual: [] });
+  const current = TEMPLATE_README.replace(/@@[A-Z_]+@@/g, '');
+  assert.deepEqual(migrateReadmeText(current), { text: current, changes: [], manual: [] });
+});
+
+test('readme: CRLF stays CRLF; a reflowed node_modules sentence is still removed', () => {
+  const reflowed = OLD_README.replace('Each `node_modules`\ndirectory has', 'Each\n`node_modules` directory has').replace(/\n/g, '\r\n');
+  const { text, changes } = migrateReadmeText(reflowed);
+  assert.equal(changes.length, 2);
+  assert.ok(!/(^|[^\r])\n/.test(text), 'only CRLF line ends');
+  assert.ok(text.includes(SECTION.replace(/\n/g, '\r\n')));
+  assert.doesNotMatch(text, /node_modules/);
+});
+
+test('readme: without the section 2 heading or the known sentence, the user is told what to do by hand', () => {
+  const custom = OLD_README.replace('## 2. Log in your coding agent', '## Logins')
+    .replace('Each `node_modules`\ndirectory has its own named volume', 'Every `node_modules`\nfolder has its own named volume');
+  const { text, changes, manual } = migrateReadmeText(custom);
+  assert.ok(!text.includes('## Your code in the container'));
+  assert.equal(changes.length, 0);
+  assert.equal(manual.length, 2, manual.join('\n'));
+  assert.match(manual[0], /\.adw\/README\.md.*Your code in the container/);
+  assert.match(manual[1], /\.adw\/README\.md.*node_modules/);
+});
+
 /** A temp git repository holding the old devcontainer.json; `fn(root)`. */
 function withRepo(fn) {
   const { root, cleanup } = makeTmpRoot();
@@ -216,6 +259,35 @@ test('migrateWorkspaceVolume: writes the files, .gitkeep, .gitignore lines and t
   assert.deepEqual(again, { files: [], manual: [], notes: [] });
 }));
 
+test('migrateWorkspaceVolume: updates an existing .adw/README.md, also when devcontainer.json is done; dryRun writes nothing', () => withRepo((root) => {
+  fs.mkdirSync(path.join(root, '.adw'));
+  fs.writeFileSync(path.join(root, README_FILE), OLD_README);
+  const dry = migrateWorkspaceVolume(root, { dryRun: true });
+  assert.ok(dry.files.some((f) => f.file === README_FILE && f.changes.length === 2));
+  assert.equal(fs.readFileSync(path.join(root, README_FILE), 'utf8'), OLD_README);
+
+  migrateWorkspaceVolume(root);
+  assert.equal(fs.readFileSync(path.join(root, README_FILE), 'utf8'), migrateReadmeText(OLD_README).text);
+  fs.writeFileSync(path.join(root, README_FILE), OLD_README);
+  const second = migrateWorkspaceVolume(root);
+  assert.deepEqual(second.files.map((f) => f.file), [README_FILE]);
+  assert.deepEqual(second.notes, []);
+  assert.deepEqual(migrateWorkspaceVolume(root), { files: [], manual: [], notes: [] });
+}));
+
+test('migrateWorkspaceVolume: a mount kept below /workspace gets a note, in both files', () => withRepo((root) => {
+  const mine = '{ "source": "my-cache", "target": "/workspace/.cache", "type": "volume" }';
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), dc(`${mine}, ${MASK}`));
+  const { notes } = migrateWorkspaceVolume(root);
+  assert.equal(notes.filter((n) => /^\/workspace\/\.cache stays mounted below \/workspace/.test(n)).length, 1, notes.join('\n'));
+  assert.deepEqual(migrateWorkspaceVolume(root).notes, []);
+
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "dockerComposeFile": "compose.yml", "service": "ai-dev-workflow" }\n');
+  fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE.replace('- "..:/workspace:cached"', '- "..:/workspace:cached"\n      - "data:/workspace/data"'));
+  const compose = migrateWorkspaceVolume(root).notes;
+  assert.equal(compose.filter((n) => /^\/workspace\/data stays mounted below/.test(n)).length, 1, compose.join('\n'));
+}));
+
 test('migrateWorkspaceVolume: compose.yml is migrated too; no devcontainer.json means nothing to do', () => withRepo((root) => {
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "dockerComposeFile": "compose.yml", "service": "ai-dev-workflow" }\n');
   fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE);
@@ -229,3 +301,16 @@ test('migrateWorkspaceVolume: compose.yml is migrated too; no devcontainer.json 
     assert.ok(!fs.existsSync(path.join(empty, '.adw')));
   } finally { cleanup(); }
 }));
+
+test('the toolstack seed uses the mount targets and skips the host remote named in constants.mjs', () => {
+  const toolstack = path.join(FIXTURES, '..', '..', '..', '..', 'features', 'src', 'toolstack');
+  const seed = fs.readFileSync(path.join(toolstack, 'lib', 'seed-workspace.mjs'), 'utf8');
+  const bin = fs.readFileSync(path.join(toolstack, 'bin', 'adw-seed-workspace'), 'utf8');
+  for (const text of [seed, bin]) {
+    assert.ok(text.includes(`process.env.ADW_HOST_GIT || '${HOST_GIT_TARGET}'`));
+    assert.ok(text.includes(`process.env.ADW_OUTBOX || '${OUTBOX_TARGET}'`));
+    assert.deepEqual([...new Set(text.match(/\/var\/lib\/adw\/[\w.-]+/g))].sort(), [HOST_GIT_TARGET, OUTBOX_TARGET].sort());
+  }
+  assert.ok(seed.includes(`const HOST_REMOTE = '${HOST_REMOTE}';`));
+  assert.match(seed, /match\[1\] === CONTAINER_REMOTE \|\| match\[1\] === HOST_REMOTE\) continue;/);
+});

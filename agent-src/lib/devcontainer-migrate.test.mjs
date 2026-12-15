@@ -630,6 +630,8 @@ test('translate: a named volume under /workspace that is no node_modules mask is
   const note = image.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)).join('\n');
   assert.match(note, /node_modules/);
   assert.doesNotMatch(note, /data/);
+  assert.equal(image.notes.filter((n) => /\/workspace\/data stays mounted below \/workspace/.test(n)).length, 1, image.notes.join('\n'));
+  assert.deepEqual(migrate(withoutDind(), '/p').notes.filter((n) => /stays mounted below/.test(n)), []);
 
   config.services.cache = { image: 'redis:7', networks: { default: null } };
   const yml = ymlOf(migrate(config, '/p').files);
