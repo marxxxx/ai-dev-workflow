@@ -18,7 +18,7 @@ import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
 import { ensureHostRemote } from '../../agent-src/container/launch.mjs';
 import { DEVCONTAINER_CLI } from '../build.mjs';
-import { prepareFixture } from '../devcontainer-fixture.mjs';
+import { FIXTURE_ORIGIN, prepareFixture } from '../devcontainer-fixture.mjs';
 
 const FEATURES_DIR = fileURLToPath(new URL('../../features', import.meta.url));
 const baseImage = process.env.ADW_BASE_IMAGE || 'ai-dev-workflow-base:latest';
@@ -86,6 +86,9 @@ function writeFixture(workspace) {
   writeFileSync(path.join(workspace, '.mcp.json'), `${JSON.stringify({ mcpServers: { dxdocs: { type: 'http', url: 'https://example.invalid/mcp' } } }, null, 2)}\n`);
   mkdirSync(path.join(workspace, '.codex'));
   writeFileSync(path.join(workspace, '.codex', 'config.toml'), '[mcp_servers.dxdocs]\nurl = "https://example.invalid/mcp"\n');
+  // Committed, so the seeded workspace volume holds them as a project's own MCP config.
+  gitHost(workspace, 'add', '.mcp.json', '.codex/config.toml');
+  gitHost(workspace, '-c', 'commit.gpgsign=false', 'commit', '-m', 'project MCP config');
 }
 
 // Git on the fixture folder, independent of the developer's global git config.
@@ -148,6 +151,8 @@ try {
   // host; work leaves through the outbox push and survives a recreated container.
   const hostHead = gitHost(workspace, 'rev-parse', 'HEAD').trim();
   assert.equal(sh(workspace, 'git -C /workspace rev-parse HEAD', 'workspace HEAD').trim(), hostHead, 'the workspace is not seeded from the host HEAD');
+  assert.equal(sh(workspace, 'git -C /workspace symbolic-ref --short HEAD', 'workspace branch').trim(), 'main', 'the host branch is not checked out');
+  assert.equal(sh(workspace, 'git -C /workspace remote get-url origin', 'origin url').trim(), FIXTURE_ORIGIN, 'the host origin remote was not copied');
   assert.equal(sh(workspace, 'stat -c %U /workspace', 'workspace owner').trim(), 'dev');
   assert.equal(sh(workspace, 'git -C /workspace remote get-url --push host', 'host push url').trim(), '/var/lib/adw/outbox.git');
   assert.notEqual(exec(workspace, 'touch /var/lib/adw/host.git/x').status, 0, 'the host .git is writable in the container');
@@ -181,7 +186,7 @@ try {
   assert.equal(mtimes(), first, 'the second start rewrote a config file');
   console.log('ok: a second start writes no config file');
 
-  preserved.forEach((file, index) => assert.equal(readFileSync(path.join(workspace, file), 'utf8'), before[index], `the start modified ${file}`));
+  preserved.forEach((file, index) => assert.equal(sh(workspace, `cat /workspace/${file}`, `read ${file}`), before[index], `the start modified ${file} in the workspace`));
   console.log('devcontainer smoke passed: generated config, MCP servers, Superpowers, hardening, logins in the state volume, idempotent start, workspace volume with host seed and outbox push.');
 } finally {
   teardown();

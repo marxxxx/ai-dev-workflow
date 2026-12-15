@@ -53,6 +53,8 @@ export function localizeFeatures(config, { baseImage }) {
 
 // The host repository the workspace volume is seeded from: a commit on main (git config of the developer's machine
 // is not used) and the outbox directory the container pushes to.
+export const FIXTURE_ORIGIN = 'https://example.invalid/fixture.git';
+
 function initRepository(workspace) {
   mkdirSync(path.join(workspace, OUTBOX_DIR), { recursive: true });
   writeFileSync(path.join(workspace, OUTBOX_DIR, '.gitkeep'), '');
@@ -63,6 +65,7 @@ function initRepository(workspace) {
     if (result.error || result.status !== 0) throw new Error(`git ${args.join(' ')} failed in ${workspace}: ${result.error?.message ?? result.stderr}`);
   };
   git('init', '-b', 'main');
+  git('remote', 'add', 'origin', FIXTURE_ORIGIN);
   git('add', '.gitignore', 'README.md', `${OUTBOX_DIR}/.gitkeep`);
   git('commit', '-m', 'fixture');
 }
