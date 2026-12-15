@@ -66,14 +66,6 @@ export function featureIds({ stack, harnesses = HARNESSES, backend, dind }) {
   ].filter(Boolean);
 }
 
-// /workspace/apps/web/node_modules -> apps-web, the root one -> root: the volume name part of a node_modules mask
-// (still used by the compose migration in devcontainer-migrate.mjs).
-export function maskSlug(target) {
-  const parent = path.posix.dirname(path.posix.relative('/workspace', target));
-  const slug = parent === '.' ? 'root' : parent.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return slug || 'root';
-}
-
 /** The devcontainer.json content of a setup as an object. */
 export function devcontainerConfig({
   name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, features = loadFeaturesConfig(),

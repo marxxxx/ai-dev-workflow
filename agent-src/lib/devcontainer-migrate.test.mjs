@@ -5,13 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { migrateComposeText, migrateDevcontainerText } from './workspace-volume.mjs';
 import {
   classify, envMap, parseSize, DEV_SERVICE, translate, toLocalEnv, relativize, commentObsoleteEnv, composeDocs,
 } from './devcontainer-migrate.mjs';
 import { parseJsonc } from './jsonc.mjs';
 import { makeTmpRoot } from '../test-helpers.mjs';
 import {
-  DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE, DEVCONTAINER_DOCKERFILE, HOST_GIT_MOUNT, OUTBOX_MOUNT,
+  DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE, DEVCONTAINER_DOCKERFILE, HOST_GIT_MOUNT, OUTBOX_MOUNT, WORKSPACE_VOLUME_MOUNT,
 } from './constants.mjs';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -394,18 +395,17 @@ test('translate image shape: TZ, certificates Dockerfile, dind Feature, legacy h
   assert.ok(Object.keys(dc.features).some((k) => k.includes('/dotnet-stack:')));
   assert.ok(dc.mounts.includes('source=fixture-ai_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly'));
   assert.deepEqual(dc.runArgs, ['--shm-size=1g']); // dind: no hardening
-  assert.equal(dc.mounts.filter((m) => m.target?.endsWith('/node_modules')).length, 0); // a dotnet project without package.json gets no node_modules mask
   assert.match(fileOf(files, DEVCONTAINER_DOCKERFILE).content, /^ARG BASE_IMAGE$/m);
   assert.match(fileOf(files, DEVCONTAINER_FILE).content, /^\/\/ Written by `adw upgrade` from the old compose setup; this file is yours to edit\./m);
 }));
 
-test('translate compose shape keeps the compose name, sidecars, depends_on and the old mask volumes', () => {
+test('translate compose shape keeps the compose name, sidecars and depends_on', () => {
   const { files, unknown, notes } = sidecars();
   assert.deepEqual(unknown, []);
   assert.deepEqual(files.map((f) => f.path), [DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE]);
   const yml = ymlOf(files);
   assert.match(yml, /^name: fixture-ai$/m);
-  assert.match(yml, /deps-apps-web:\/workspace\/apps\/web\/node_modules/);
+  assert.doesNotMatch(yml, /deps-/);
   assert.match(yml, /path: \.\.\/\.adw\/\.env/);
   assert.match(yml, /^ {6}- path: \.\.\/\.adw\/\.env\n {8}required: false$/m);
   assert.match(yml, /^ {4}command: sleep infinity$/m);
@@ -415,7 +415,6 @@ test('translate compose shape keeps the compose name, sidecars, depends_on and t
   assert.match(yml, /^ {8}PLAYWRIGHT_VERSION: "1\.50\.0"$/m);
   assert.match(yml, /"agent-home:\/var\/lib\/adw\/legacy-home:ro"/);
   assert.match(yml, /^ {2}agent-home:\n {4}name: fixture-ai_agent-home$/m);
-  assert.match(yml, /^ {2}deps-apps-web:\n {4}name: fixture-ai_deps-apps-web$/m);
   assert.match(yml, /^ {2}db:\n/m);
   assert.match(yml, /^ {2}db-test:\n/m);
   assert.match(yml, /source: \.\.\/db-init$/m);
@@ -436,7 +435,7 @@ test('translate compose shape keeps the compose name, sidecars, depends_on and t
   assert.equal(dc.mounts, undefined);
   assert.equal(dc.image, undefined);
   assert.equal(dc.workspaceMount, undefined);
-  assert.deepEqual(notes, []);
+  assert.deepEqual(notes.filter((n) => !/node_modules volumes are no longer needed/.test(n)), []);
 });
 
 test('translate compose shape: the written compose.yml reads back the same in docker compose', (t) => {
@@ -469,10 +468,13 @@ test('translate compose shape: the written compose.yml reads back the same in do
     assert.equal(env.DATABASE_URL, 'postgres://app:app@db:5432/app');
     assert.deepEqual(d.env_file.map((e) => [path.resolve(e.path), e.required]), [[path.join(root, '.adw', '.env'), false]]);
     const ws = d.volumes.find((v) => v.target === '/workspace');
-    assert.equal(fs.realpathSync(ws.source), real);
+    assert.deepEqual([ws.type, ws.source], ['volume', 'workspace']);
+    const git = d.volumes.find((v) => v.target === '/var/lib/adw/host.git');
+    assert.deepEqual([path.basename(git.source), fs.realpathSync(path.dirname(git.source)), git.read_only], ['.git', real, true]);
     const vol = (target) => d.volumes.find((v) => v.target === target);
-    assert.deepEqual([vol('/workspace/apps/web/node_modules').source, vol('/var/lib/adw/legacy-home').read_only], ['deps-apps-web', true]);
-    assert.equal(out.volumes['deps-apps-web'].name, 'fixture-ai_deps-apps-web');
+    assert.equal(vol('/var/lib/adw/legacy-home').read_only, true);
+    assert.equal(vol('/workspace/apps/web/node_modules'), undefined);
+    assert.equal(out.volumes['deps-apps-web'], undefined);
     assert.equal(out.volumes['agent-home'].name, 'fixture-ai_agent-home');
     assert.equal(out.volumes['db-data'].name, 'fixture-ai_db-data');
     assert.deepEqual(out.services.db.healthcheck.test, ['CMD-SHELL', 'pg_isready -U app -d app']);
@@ -571,7 +573,7 @@ test('relativize: inside the root relative to a directory, outside null', () => 
   assert.equal(relativize('C:\\data', '/p', '/p'), null);
 });
 
-test('translate: masks and the legacy home use the full volume names from the config', () => withRoot({}, (root) => {
+test('translate: other volumes and the legacy home use the full volume names from the config', () => withRoot({}, (root) => {
   const config = withoutDind();
   dev(config).volumes.push(
     { type: 'volume', source: 'deps', target: '/workspace/node_modules', volume: {} },
@@ -586,7 +588,6 @@ test('translate: masks and the legacy home use the full volume names from the co
   assert.deepEqual(unknown, []);
   const { mounts } = dcOf(files);
   assert.deepEqual(mounts, [
-    { source: 'shared-deps', target: '/workspace/node_modules', type: 'volume' },
     HOST_GIT_MOUNT,
     OUTBOX_MOUNT,
     { source: 'fixture-ai_cache', target: '/home/dev/.cache', type: 'volume' },
@@ -597,6 +598,45 @@ test('translate: masks and the legacy home use the full volume names from the co
   config.volumes.cache = { name: 'fixture-ai_cache', driver: 'local', driver_opts: { type: 'tmpfs' } };
   assert.match(migrate(config, root).unknown.join('\n'), /^volumes\.cache: driver, driver_opts/);
 }));
+
+test('translate: image shape has the volume workspace and both git mounts, no node_modules masks', () => {
+  const plain = migrate(withoutDind(), '/p');
+  assert.deepEqual(plain.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)), []);
+  const config = withoutDind();
+  dev(config).volumes.push({ type: 'volume', source: 'deps', target: '/workspace/node_modules', volume: {} });
+  config.volumes.deps = {};
+  const out = migrate(config, '/p');
+  const dc = dcOf(out.files);
+  assert.equal(dc.workspaceMount, WORKSPACE_VOLUME_MOUNT);
+  assert.deepEqual(dc.mounts.slice(0, 2), [HOST_GIT_MOUNT, OUTBOX_MOUNT]);
+  assert.ok(!dc.mounts.some((m) => m.target?.endsWith('/node_modules')));
+  assert.equal(out.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)).length, 1);
+  // upgrade has nothing left to do on what the migration wrote
+  assert.deepEqual(migrateDevcontainerText(fileOf(out.files, DEVCONTAINER_FILE).content).changes, []);
+});
+
+test('translate: compose shape mounts workspace, ../.git read-only and the outbox', () => {
+  const { files } = sidecars();
+  const yml = ymlOf(files);
+  assert.match(yml, /^ {6}- "workspace:\/workspace"$/m);
+  assert.match(yml, /^ {6}- "\.\.\/\.git:\/var\/lib\/adw\/host\.git:ro"$/m);
+  assert.match(yml, /^ {6}- "\.\.\/\.adw\/outbox:\/var\/lib\/adw\/outbox\.git"$/m);
+  assert.match(yml, /^ {2}workspace: \{\}$/m);
+  assert.doesNotMatch(yml, /deps-/);
+  assert.doesNotMatch(yml, /\.\.:\/workspace/);
+  const moved = migrateComposeText(yml);
+  assert.deepEqual([moved.changes, moved.manual, moved.text === yml], [[], [], true]);
+  assert.deepEqual(migrateDevcontainerText(fileOf(files, DEVCONTAINER_FILE).content).changes, []);
+
+  // a volume of the project already called workspace: the new one gets the next free name
+  const config = load('compose-sidecars.json', SIDECARS_ROOT);
+  config.volumes.workspace = { name: 'fixture-ai_workspace' };
+  dev(config).volumes.push({ type: 'volume', source: 'workspace', target: '/data', volume: {} });
+  const clash = ymlOf(migrate(config, SIDECARS_ROOT).files);
+  assert.match(clash, /^ {6}- "workspace-2:\/workspace"$/m);
+  assert.match(clash, /^ {2}workspace-2: \{\}$/m);
+  assert.match(clash, /"workspace:\/data"/);
+});
 
 test('translate compose shape: no networks: default entries in compose.yml', () => {
   const { files } = sidecars();
@@ -617,47 +657,6 @@ test('translate compose shape: no networks: default entries in compose.yml', () 
   assert.match(yml, /^ {4}security_opt:\n {6}- "no-new-privileges:true"$/m);
   assert.match(yml, /^ {4}image: "ghcr/m);
 });
-
-test('translate adds masks for node_modules directories that had none', () => withRoot({
-  'package.json': '{}', 'apps/web/package.json': '{}', 'apps/api/package.json': '{}', 'Apps/Odd Name/package.json': '{}',
-}, (root) => {
-  const config = withoutDind();
-  dev(config).volumes.push({ type: 'volume', source: 'deps-root', target: '/workspace/node_modules', volume: {} });
-  config.volumes['deps-root'] = { name: 'fixture-ai_deps-root' };
-  const existingMasks = [
-    'source=x,target=/workspace/apps/api/node_modules,type=volume',
-  ];
-  const { files, notes } = migrate(config, root, {}, { existingMasks });
-  const { mounts } = dcOf(files);
-  assert.deepEqual(mounts.filter((m) => typeof m === 'object'), [
-    { source: 'adw-nm-${devcontainerId}-apps-odd-name', target: '/workspace/Apps/Odd Name/node_modules', type: 'volume' },
-    { source: 'adw-nm-${devcontainerId}-apps-web', target: '/workspace/apps/web/node_modules', type: 'volume' },
-    { source: 'fixture-ai_deps-root', target: '/workspace/node_modules', type: 'volume' },
-  ]);
-  assert.match(notes.join('\n'), /apps\/web\/node_modules/);
-  // object-form existing masks count too
-  const again = migrate(config, root, {}, { existingMasks: [{ source: 'y', target: '/workspace/apps/web/node_modules', type: 'volume' }, ...existingMasks] });
-  assert.equal(dcOf(again.files).mounts.filter((m) => typeof m === 'object').length, 2);
-
-  // a bind at an ancestor is host files again: it does not mask apps/web/node_modules
-  const bound = structuredClone(config);
-  dev(bound).volumes.push({ type: 'bind', source: path.join(root, 'apps'), target: '/workspace/apps' });
-  assert.ok(dcOf(migrate(bound, root).files).mounts.some((m) => m.target === '/workspace/apps/web/node_modules'));
-  // a named volume at an ancestor does
-  const vol = structuredClone(config);
-  dev(vol).volumes.push({ type: 'volume', source: 'apps', target: '/workspace/apps', volume: {} });
-  vol.volumes.apps = { name: 'fixture-ai_apps' };
-  assert.ok(!dcOf(migrate(vol, root).files).mounts.some((m) => m.target?.startsWith('/workspace/apps/')));
-
-  // compose shape: deps-<slug> volumes
-  config.services.cache = { image: 'redis:7', networks: { default: null } };
-  const yml = ymlOf(migrate(config, root).files);
-  assert.match(yml, /- "deps-apps-web:\/workspace\/apps\/web\/node_modules"/);
-  assert.match(yml, /- "deps-apps-api:\/workspace\/apps\/api\/node_modules"/);
-  assert.match(yml, /- "deps-root:\/workspace\/node_modules"/);
-  assert.match(yml, /^ {2}deps-apps-web: \{\}$/m);
-  assert.equal(yml.match(/deps-root:\/workspace/g).length, 1);
-}));
 
 test('translate image shape: ports, extra hosts, shm_size, env_file and the project Dockerfile', () => {
   const root = SIDECARS_ROOT;

@@ -12,12 +12,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  DEVCONTAINER_IGNORES, HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig, maskSlug,
+  DEVCONTAINER_IGNORES, HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig,
   renderContainerTemplate, renderDevcontainerFiles,
 } from './container.mjs';
 import {
   CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE,
-  ENV_FILE, LAUNCHERS, LEGACY_HOME, PACKAGE_SPEC, PROJECT_FILE, README_FILE,
+  ENV_FILE, HOST_GIT_TARGET, LAUNCHERS, LEGACY_HOME, OUTBOX_DIR, OUTBOX_TARGET, PACKAGE_SPEC, PROJECT_FILE, README_FILE,
 } from './constants.mjs';
 import { isOldLauncher } from './launchers.mjs';
 import { readJson } from './config.mjs';
@@ -454,56 +454,6 @@ export function relativize(p, root, fromDir = root) {
   return P.relative(fromDir, p).split(P.sep).join('/') || '.';
 }
 
-/** The container path of a mount in any form: object, `source=…,target=…` string or Compose `src:target[:mode]`. */
-function mountTarget(m) {
-  if (m && typeof m === 'object') return m.target ?? m.destination ?? m.dst ?? null;
-  if (typeof m !== 'string') return null;
-  if (/(?:^|,)(?:target|destination|dst)=/.test(m)) {
-    return m.split(',').map((kv) => kv.split('=')).find(([k]) => ['target', 'destination', 'dst'].includes(k))?.[1] ?? null;
-  }
-  const parts = m.split(':');
-  return parts.length === 1 ? parts[0] : parts[1];
-}
-
-const MAX_DEPTH = 5;
-
-/**
- * `/workspace/<dir>/node_modules` for the project root and every directory up to depth 5 that
- * holds a package.json, sorted. Never looks inside node_modules or .git.
- */
-function nodeModulesTargets(projectRoot) {
-  const targets = ['/workspace/node_modules'];
-  const queue = [{ rel: '', depth: 0 }];
-  while (queue.length) {
-    const { rel, depth } = queue.shift();
-    const entries = fs.readdirSync(path.join(projectRoot, rel), { withFileTypes: true });
-    if (rel && entries.some((e) => e.name === 'package.json' && e.isFile())) targets.push(`/workspace/${rel}/node_modules`);
-    if (depth + 1 > MAX_DEPTH) continue;
-    for (const e of entries) {
-      if (e.isDirectory() && e.name !== 'node_modules' && e.name !== '.git') {
-        queue.push({ rel: rel ? `${rel}/${e.name}` : e.name, depth: depth + 1 });
-      }
-    }
-  }
-  return targets.sort();
-}
-
-const byTarget = (a, b) => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0);
-
-/**
- * The `node_modules` directories of the project that nothing masks yet: every `package.json`
- * directory, and the root one only for a node project or a root `package.json`. `mounted` are
- * `{ target, volume }`: any mount at the target covers it, a named volume also everything below it
- * (a bind at an ancestor is host files again, so it masks nothing).
- */
-function missingMasks(root, stack, mounted) {
-  const covered = (t) => mounted.some((m) => t === m.target || (m.volume && t.startsWith(`${m.target.replace(/\/+$/, '')}/`)));
-  const rootPackage = fs.existsSync(path.join(root, 'package.json'));
-  return nodeModulesTargets(root)
-    .filter((t) => t !== '/workspace/node_modules' || stack === 'node' || rootPackage)
-    .filter((t) => !covered(t));
-}
-
 /** A devcontainer.json mount: the object form, or the string form when it is read-only (objects cannot say so). */
 const dcMount = (source, target, type, readOnly) => (readOnly
   ? `source=${source},target=${target},type=${type},readonly`
@@ -550,7 +500,7 @@ function certsNote(root, b) {
 const devcontainerText = (config) => renderContainerTemplate('devcontainer.json', { CONFIG: JSON.stringify(config, null, 2), ORIGIN: UPGRADE_ORIGIN });
 
 /** devcontainer.json in image or build mode, for a project without services of its own. */
-function imageShape(c, { root, features, harnesses, backend, newMasks, unknown, notes }) {
+function imageShape(c, { root, features, harnesses, backend, unknown, notes }) {
   const devAt = `services.${DEV_SERVICE}`;
   const devDir = path.join(root, DEVCONTAINER_DIR);
   const base = devcontainerConfig({ name: c.name, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, features });
@@ -590,16 +540,12 @@ function imageShape(c, { root, features, harnesses, backend, newMasks, unknown, 
     if (value !== null) config.containerEnv[k] = value;
   }
 
-  const used = new Set([...c.masks.map((m) => m.volume), ...c.volumes.filter((v) => v.type === 'volume').map((v) => v.source)]);
+  const used = new Set([...c.volumes.filter((v) => v.type === 'volume').map((v) => v.source)]);
   for (const key of used) {
     const extra = Object.keys(c.topVolumes[key] ?? {}).filter((k) => k !== 'name' && k !== 'external');
     if (extra.length) unknown.push(`volumes.${key}: ${extra.join(', ')} cannot be expressed in a devcontainer.json mount; carry it over by hand`);
   }
-  const masks = [
-    ...c.masks.map((m) => ({ source: m.name, target: m.target, type: 'volume' })),
-    ...newMasks.map((target) => ({ source: `adw-nm-\${devcontainerId}-${maskSlug(target)}`, target, type: 'volume' })),
-  ].sort(byTarget);
-  const mounts = [...masks, ...base.mounts];
+  const mounts = [...base.mounts];
   for (const v of c.volumes) {
     if (v.type === 'volume') {
       mounts.push(dcMount(volumeFullName(c, v.source), v.target, 'volume', v.readOnly));
@@ -700,7 +646,7 @@ function rehomeService(svcName, svc, root, devDir, unknown) {
 }
 
 /** .devcontainer/compose.yml with the project services and devcontainer.json in compose mode. */
-function composeShape(c, { root, features, harnesses, backend, newMasks, unknown, notes }) {
+function composeShape(c, { root, features, harnesses, backend, unknown, notes }) {
   const devDir = path.join(root, DEVCONTAINER_DIR);
   const base = devcontainerConfig({ name: c.name, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, features });
   const proxyArgs = Object.fromEntries(PROXY_ENV.map((v) => [v, `\${${v}:-}`]));
@@ -718,16 +664,17 @@ function composeShape(c, { root, features, harnesses, backend, newMasks, unknown
   }
 
   const topVolumes = structuredClone(c.topVolumes);
+  // The old node_modules volumes go, unless something else still mounts them.
+  const stillUsed = new Set([
+    ...c.volumes.filter((v) => v.type === 'volume').map((v) => v.source),
+    ...Object.values(c.services).flatMap((s) => (s.volumes ?? []).map((m) => m.source)),
+  ]);
+  for (const m of c.masks) if (!stillUsed.has(m.volume)) delete topVolumes[m.volume];
   const taken = new Set([...Object.keys(topVolumes), 'agent-home']);
-  const masks = c.masks.map((m) => ({ volume: m.volume, target: m.target }));
-  for (const target of newMasks) {
-    let volume = `deps-${maskSlug(target)}`;
-    for (let n = 2; taken.has(volume); n += 1) volume = `deps-${maskSlug(target)}-${n}`;
-    taken.add(volume);
-    topVolumes[volume] = {};
-    masks.push({ volume, target });
-  }
-  const volumes = [`..:/workspace:cached`, ...masks.sort(byTarget).map((m) => `${m.volume}:${m.target}`)];
+  let workspace = 'workspace';
+  for (let n = 2; taken.has(workspace); n += 1) workspace = `workspace-${n}`;
+  topVolumes[workspace] = {};
+  const volumes = [`${workspace}:/workspace`, `../.git:${HOST_GIT_TARGET}:ro`, `../${OUTBOX_DIR}:${OUTBOX_TARGET}`];
   for (const v of c.volumes) {
     const ro = v.readOnly ? ':ro' : '';
     if (v.type === 'volume') { volumes.push(`${v.source}:${v.target}${ro}`); continue; }
@@ -797,26 +744,17 @@ function composeShape(c, { root, features, harnesses, backend, newMasks, unknown
 /**
  * The Dev Container files for a classified compose setup (`classify`), relative to the project
  * root, in write order. `unknown` and `notes` hold only what the translation adds to the
- * classification's own. `existingMasks` (mounts in any form) count as masked already, so a second
- * run adds no mask twice. Deterministic: the same input gives the same files.
+ * classification's own. The workspace lives in a named volume, so the old node_modules volumes
+ * are dropped (and a note says so). Deterministic: the same input gives the same files.
  */
-export function translate(classified, {
-  root, features = loadFeaturesConfig(), harnesses = HARNESSES, backend, existingMasks = [],
-} = {}) {
+export function translate(classified, { root, features = loadFeaturesConfig(), harnesses = HARNESSES, backend } = {}) {
   const c = classified;
   const unknown = [];
   const notes = [];
-  const mounted = [
-    ...c.masks.map((m) => ({ target: m.target, volume: true })),
-    ...c.volumes.map((v) => ({ target: v.target, volume: v.type === 'volume' })),
-    ...existingMasks.map((m) => ({ target: mountTarget(m), volume: true })),
-  ].filter((m) => m.target);
-  const newMasks = missingMasks(root, c.stack, mounted);
-  if (newMasks.length) {
-    const dirs = newMasks.map((t) => path.posix.relative('/workspace', t));
-    notes.push(`node_modules: ${dirs.join(', ')} had no volume of their own; the Dev Container masks them now, so host and container installs no longer overwrite each other`);
+  if (c.masks.length) {
+    notes.push(`node_modules volumes are no longer needed: the workspace is a volume of its own, so host and container installs no longer share files; the old volumes (${c.masks.map((m) => m.name).join(', ')}) can be removed with docker volume rm`);
   }
-  const ctx = { root, features, harnesses, backend, newMasks, unknown, notes };
+  const ctx = { root, features, harnesses, backend, unknown, notes };
   const files = c.shape === 'compose' ? composeShape(c, ctx) : imageShape(c, ctx);
   return { files, unknown, notes };
 }
