@@ -79,6 +79,8 @@ function sh(workspace, script, label = script) {
 
 // Shared with the all-three Feature scenario: exits 0 once OpenCode lists brainstorming.
 const OPENCODE_SKILLS = readFileSync(new URL('../../features/test/_global/opencode-skills.cjs', import.meta.url), 'utf8');
+// Shared with the Feature scenarios: trusts the current folder, without which claude mcp list checks no server.
+const CLAUDE_TRUST = readFileSync(new URL('../../features/test/_global/claude-trust-cwd.cjs', import.meta.url), 'utf8');
 
 function writeFixture(workspace) {
   const configFile = path.join(workspace, '.devcontainer', 'devcontainer.json');
@@ -117,7 +119,7 @@ try {
   let id = up(workspace);
 
   // 1. Every harness has the MCP servers of the Features.
-  const claudeServers = sh(workspace, 'cd /workspace && claude mcp list', 'claude mcp list');
+  const claudeServers = sh(workspace, `cd /workspace && node -e ${shellQuote(CLAUDE_TRUST)} && claude mcp list`, 'claude mcp list');
   for (const name of SERVERS) {
     assert.match(claudeServers, new RegExp(`^${name}: .* - ✔ Connected$`, 'm'), `claude mcp list lacks a connected ${name}:\n${claudeServers}`);
   }
