@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, trialIdLabel, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
-import { LEGACY_HOME } from '../../agent-src/lib/constants.mjs';
+import { HOST_GIT_MOUNT, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_MOUNT, OUTBOX_TARGET, WORKSPACE_VOLUME_MOUNT } from '../../agent-src/lib/constants.mjs';
 
 function project(t, config) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-dc-'));
@@ -139,6 +139,22 @@ test('overrideConfig: image mode masks the old home with an empty tmpfs, and giv
   assert.equal(overrideConfig({ config: { image: 'b' }, composeMode: false }, { tag: 't', checkout: '/w' }).config.mounts, undefined);
 });
 
+test('overrideConfig: image mode binds the trial checkout at /workspace and drops the host git and outbox mounts', () => {
+  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: WORKSPACE_VOLUME_MOUNT, mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT, 'type=volume,target=/a'] }, composeMode: false },
+    { tag: 't', checkout: '/runs/1/work' });
+  assert.equal(config.workspaceMount, 'source=/runs/1/work,target=/workspace,type=bind');
+  assert.ok(!config.mounts.some((m) => [HOST_GIT_TARGET, OUTBOX_TARGET].some((t) => String(m).includes(`target=${t}`))));
+  assert.ok(config.mounts.some((m) => String(m).includes('target=/a')));
+});
+
+test('overrideConfig: compose mode masks the host git and outbox targets with tmpfs', () => {
+  const { config, compose } = overrideConfig({ ...composeDevcontainer, config: { ...composeDevcontainer.config, mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT] } },
+    { tag: 't', checkout: '/runs/1/work', composeFile: '/r/c.yml' });
+  assert.match(compose, new RegExp(`      - type: tmpfs\\n        target: ${HOST_GIT_TARGET}\\n`));
+  assert.match(compose, new RegExp(`      - type: tmpfs\\n        target: ${OUTBOX_TARGET}\\n`));
+  assert.deepEqual(config.mounts, []);
+});
+
 test('overrideConfig: compose mode masks the old home of the dev service with an empty tmpfs', () => {
   const { config, compose } = overrideConfig({ ...composeDevcontainer, config: { ...composeDevcontainer.config, mounts: migratedMounts } },
     { tag: 't', checkout: '/runs/1/work', composeFile: '/r/c.yml' });
@@ -205,7 +221,7 @@ test('upDevcontainer: image mode writes the override config and runs up on the c
     tag: 'adw-e2e:abc', idLabel: 'adw.e2e.trial=p1', composeProject: 'p1', mounts: ['source=/o,target=/o,type=bind'], env: { E: '1' }, exec: r.exec });
   assert.deepEqual(out, { containerId: 'c1', remoteUser: 'dev', remoteWorkspaceFolder: '/workspace' });
   const file = path.join(dir, 'devcontainer.json');
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { image: 'adw-e2e:abc', mounts: ['type=volume,target=/a', 'source=/o,target=/o,type=bind'] });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { image: 'adw-e2e:abc', mounts: ['type=volume,target=/a', 'source=/o,target=/o,type=bind'], workspaceMount: 'source=/runs/work,target=/workspace,type=bind' });
   assert.ok(!existsSync(path.join(dir, 'compose.adw-e2e.yml')));
   assert.equal(r.calls.length, 1);
   const { cmd, args, opts } = r.calls[0];
