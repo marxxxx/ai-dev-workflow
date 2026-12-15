@@ -39,7 +39,7 @@ updates with it. See [`agent-src/README.md`](agent-src/README.md) for how the so
 
 ```bash
 # 1. run the guided onboarding — writes .adw/project.json, prints the recommended tooling
-npx @strobl_dev/adw@0.45.1 init
+npx @strobl_dev/adw@0.46.0 init
 
 # 2. (the interview sets project identity, repository, and ticketing.backend.
 #    For azure-devops it also captures org/project + process template and pre-fills
@@ -49,7 +49,7 @@ npx @strobl_dev/adw@0.45.1 init
 #    with your coding agent's native /init.)
 
 # 3. generate the platform files
-npx @strobl_dev/adw@0.45.1 generate
+npx @strobl_dev/adw@0.46.0 generate
 
 # 4. commit .adw/project.json and the generated dirs
 ```
@@ -299,6 +299,8 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
+**Upgrading to v0.46.** The project now lives in a Docker volume inside the container instead of a bind mount of your folder, which is much faster on Windows and macOS. `upgrade` switches your project (and git-ignores `.adw/outbox`). Commit your host work first: the next `./adw.sh` recreates the container and clones `/workspace` from your committed state. Uncommitted changes and git-ignored files are not carried in. Your work reaches the host with `git push host <branch>` in the container and `git fetch adw` on the host (`.adw/README.md` explains it). `./adw.sh` now needs a `.git` in the project root. The per-`node_modules` volumes are no longer used; remove the old ones with `docker volume rm $(docker volume ls -q --filter name=adw-nm-)`.
+
 **Upgrading to v0.45.** The container moves from Docker Compose to a Dev Container; `upgrade` does it, including logins, and lists anything it could not move. Claude Code now loads the project's `.mcp.json` natively, with its usual approval prompt. `./adw.sh` / `.\adw.ps1` now need Node.js 24 or later on the host. When `upgrade` moves the pins, the next `./adw.sh` recreates the container; logins and caches are kept. `./adw.sh rebuild` now also updates the container to the newest versions and recreates it only when something moved (`./adw.sh rebuild --force` recreates it anyway); set `"container": { "updates": "pinned" }` in `.adw/project.json` to keep fixed ones.
 
 **Upgrading to v0.44.1.** `architecture` gives a boundary and a node different ids, so diagrams whose
@@ -384,8 +386,8 @@ the developer journal/handoff, and the e2e include are gone; ticket states shrin
 longer produces; run `upgrade` instead, which removes them and then generates:
 
 ```bash
-npx @strobl_dev/adw@0.45.1 upgrade --dry-run   # list what would change
-npx @strobl_dev/adw@0.45.1 upgrade
+npx @strobl_dev/adw@0.46.0 upgrade --dry-run   # list what would change
+npx @strobl_dev/adw@0.46.0 upgrade
 ```
 
 It deletes these files, but only where they still carry the generator's `DO NOT EDIT` banner (a
