@@ -600,8 +600,13 @@ export function createSources(fetchImpl = globalThis.fetch) {
     },
     nodeReleases: () => getJson('https://nodejs.org/dist/index.json'),
     // npm audit exits non-zero when it finds vulnerabilities, so the exit code says nothing; stdout does.
+    // npm is a .cmd shim on Windows, which needs a shell: there it gets the fixed command as one string.
     async npmAudit(dir) {
-      const result = spawnSync('npm', ['audit', '--package-lock-only', '--omit=dev', '--json'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      const command = 'npm audit --package-lock-only --omit=dev --json';
+      const options = { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 };
+      const result = process.platform === 'win32'
+        ? spawnSync(command, { ...options, shell: true })
+        : spawnSync('npm', command.split(' ').slice(1), options);
       return parseAuditOutput(result, dir);
     },
   };
