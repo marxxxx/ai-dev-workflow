@@ -8,7 +8,7 @@
   "name": "ai-dev-workflow",
   "image": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:deba12d89eaaa250904ac6756aa3365dee05cd5c566ead11a21f737296699bcd",
   "features": {
-    "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.12": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.13": {},
     "ghcr.io/marxxxx/ai-dev-workflow/claude-code:1.0.2": {},
     "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.2": {},
     "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.2": {},
@@ -20,7 +20,7 @@
   },
   "remoteUser": "dev",
   "init": true,
-  "workspaceMount": "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
+  "workspaceMount": "",
   "workspaceFolder": "/workspace",
   "containerEnv": {
     "CONTEXT7_API_KEY": "${localEnv:CONTEXT7_API_KEY}",
@@ -44,6 +44,7 @@
     "--shm-size=1g"
   ],
   "mounts": [
+    "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
     "source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly",
     "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
     "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind"

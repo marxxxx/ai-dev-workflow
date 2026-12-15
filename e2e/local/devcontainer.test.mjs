@@ -70,7 +70,7 @@ test('overrideConfig strips published ports in both modes', () => {
 
 test('overrideConfig: image mode adds the extra mounts to the project\'s', () => {
   const { config, compose } = overrideConfig({ config: { image: 'b', mounts: ['type=volume,target=/a'] }, composeMode: false }, { tag: 't', checkout: '/w', mounts: ['type=bind,source=/s,target=/b'] });
-  assert.deepEqual(config.mounts, ['type=volume,target=/a', 'type=bind,source=/s,target=/b']);
+  assert.deepEqual(config.mounts, ['source=/w,target=/workspace,type=bind', 'type=volume,target=/a', 'type=bind,source=/s,target=/b']);
   assert.equal(compose, undefined);
 });
 
@@ -119,6 +119,7 @@ test('overrideConfig: image mode masks the old home with an empty tmpfs, and giv
   const { config } = overrideConfig({ config: { image: 'b', mounts: migratedMounts }, composeMode: false },
     { tag: 't', checkout: '/w', mounts: ['source=/o,target=/o,type=bind'] });
   assert.deepEqual(config.mounts, [
+    'source=/w,target=/workspace,type=bind',
     // The user's dev container and the other trials keep theirs; teardown removes the volumes of this devcontainerId.
     { source: 'proj_deps-root-${devcontainerId}', target: '/workspace/node_modules', type: 'volume' },
     { source: 'adw-nm-${devcontainerId}-web', target: '/workspace/web/node_modules', type: 'volume' },
@@ -134,15 +135,18 @@ test('overrideConfig: image mode masks the old home with an empty tmpfs, and giv
   ]);
   // What the migration writes: the one entry on the old home's target is the mask.
   const migrated = overrideConfig({ config: { image: 'b', mounts: [migratedMounts[6]] }, composeMode: false }, { tag: 't', checkout: '/w' });
-  assert.deepEqual(migrated.config.mounts, [`type=tmpfs,target=${LEGACY_HOME}`]);
-  // A project without mounts gets none.
-  assert.equal(overrideConfig({ config: { image: 'b' }, composeMode: false }, { tag: 't', checkout: '/w' }).config.mounts, undefined);
+  assert.deepEqual(migrated.config.mounts, ['source=/w,target=/workspace,type=bind', `type=tmpfs,target=${LEGACY_HOME}`]);
+  // A project without mounts gets only the checkout.
+  assert.deepEqual(overrideConfig({ config: { image: 'b' }, composeMode: false }, { tag: 't', checkout: '/w' }).config.mounts, ['source=/w,target=/workspace,type=bind']);
 });
 
 test('overrideConfig: image mode binds the trial checkout at /workspace and drops the host git and outbox mounts', () => {
-  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: WORKSPACE_VOLUME_MOUNT, mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT, 'type=volume,target=/a'] }, composeMode: false },
+  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: '', mounts: [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT, 'type=volume,target=/a'] }, composeMode: false },
     { tag: 't', checkout: '/runs/1/work' });
-  assert.equal(config.workspaceMount, 'source=/runs/1/work,target=/workspace,type=bind');
+  // The image's label carries the workspace volume too: the bind on the same target in mounts replaces it.
+  assert.equal(config.workspaceMount, '');
+  assert.deepEqual(config.mounts.filter((m) => String(m).includes('target=/workspace,')), ['source=/runs/1/work,target=/workspace,type=bind']);
+  assert.ok(!config.mounts.some((m) => String(m).includes('adw-workspace-')));
   // The image's label still carries both mounts: an empty tmpfs on each target replaces them, nothing else mounts there.
   assert.deepEqual(config.mounts.filter((m) => [HOST_GIT_TARGET, OUTBOX_TARGET].some((t) => String(m).includes(t))),
     [`type=tmpfs,target=${HOST_GIT_TARGET}`, `type=tmpfs,target=${OUTBOX_TARGET}`]);
@@ -223,7 +227,7 @@ test('upDevcontainer: image mode writes the override config and runs up on the c
     tag: 'adw-e2e:abc', idLabel: 'adw.e2e.trial=p1', composeProject: 'p1', mounts: ['source=/o,target=/o,type=bind'], env: { E: '1' }, exec: r.exec });
   assert.deepEqual(out, { containerId: 'c1', remoteUser: 'dev', remoteWorkspaceFolder: '/workspace' });
   const file = path.join(dir, 'devcontainer.json');
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { image: 'adw-e2e:abc', mounts: ['type=volume,target=/a', `type=tmpfs,target=${HOST_GIT_TARGET}`, `type=tmpfs,target=${OUTBOX_TARGET}`, 'source=/o,target=/o,type=bind'], workspaceMount: 'source=/runs/work,target=/workspace,type=bind' });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { image: 'adw-e2e:abc', mounts: ['source=/runs/work,target=/workspace,type=bind', 'type=volume,target=/a', `type=tmpfs,target=${HOST_GIT_TARGET}`, `type=tmpfs,target=${OUTBOX_TARGET}`, 'source=/o,target=/o,type=bind'], workspaceMount: '' });
   assert.ok(!existsSync(path.join(dir, 'compose.adw-e2e.yml')));
   assert.equal(r.calls.length, 1);
   const { cmd, args, opts } = r.calls[0];

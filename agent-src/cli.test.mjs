@@ -596,7 +596,9 @@ test('upgrade moves a Dev Container project to the workspace volume', () => {
     const real = runWithNpxLog(root, ['upgrade', '--root', root]);
     assert.equal(real.status, 0, real.stderr);
     assert.match(real.stdout, /Updated \.devcontainer\/devcontainer\.json: workspaceMount: .*removed 12 node_modules volumes/);
-    assert.equal(parseJsonc(fs.readFileSync(file, 'utf8'), 'x').workspaceMount, WORKSPACE_VOLUME_MOUNT);
+    const upgraded = parseJsonc(fs.readFileSync(file, 'utf8'), 'x');
+    assert.equal(upgraded.workspaceMount, '');
+    assert.equal(upgraded.mounts[0], WORKSPACE_VOLUME_MOUNT);
     assert.ok(real.stdout.includes('Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.'));
     assert.ok(real.stdout.includes('docker volume rm $(docker volume ls -q --filter name=adw-nm-)'));
     assert.ok(fs.existsSync(path.join(root, '.adw', 'outbox', '.gitkeep')));

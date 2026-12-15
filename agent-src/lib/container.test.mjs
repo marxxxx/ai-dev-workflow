@@ -160,11 +160,12 @@ test('devcontainerConfig: no secret value, only ${localEnv:…} references', () 
   }
 });
 
-test('devcontainerConfig: the workspace is a volume, the host .git read-only, the outbox writable', () => {
+test('devcontainerConfig: the workspace is a volume in mounts (no workspaceMount), the host .git read-only, the outbox writable', () => {
   for (const stack of ['generic', 'node']) {
     const c = devcontainerConfig({ ...args, stack });
-    assert.equal(c.workspaceMount, WORKSPACE_VOLUME_MOUNT, stack);
-    assert.deepEqual(c.mounts, [HOST_GIT_MOUNT, OUTBOX_MOUNT], stack);
+    // The CLI substitutes ${devcontainerId} in mounts only; an empty workspaceMount mounts nothing of its own.
+    assert.equal(c.workspaceMount, '', stack);
+    assert.deepEqual(c.mounts, [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT], stack);
   }
 });
 

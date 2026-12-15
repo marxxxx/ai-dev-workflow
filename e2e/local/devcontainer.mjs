@@ -70,25 +70,30 @@ function ownVolume(m) {
  * sessions adw-configure would import into every fresh state volume) is masked by an empty tmpfs (image mode: in `mounts`,
  * as the image's label still mounts it; compose mode: in the compose file, as Compose merges a service's volumes by
  * target), and in image mode every named volume becomes the container's own.
- * The trial binds its throwaway checkout at the workspace (image mode: `workspaceMount`, compose mode: the first volume), as it
- * writes into it from the host; the project's host-git and outbox mounts (HOST_GIT_TARGET, OUTBOX_TARGET) are dropped (image mode)
+ * The trial binds its throwaway checkout at the workspace (image mode: in `mounts` with an empty `workspaceMount`, as the
+ * image's label carries the project's workspace volume on that target; compose mode: the first volume), as it writes into it
+ * from the host; the project's host-git and outbox mounts (HOST_GIT_TARGET, OUTBOX_TARGET) are dropped (image mode)
  * or masked by tmpfs (compose mode, where the project's compose file may carry them).
  * Compose mode keeps the e2e layer's ENTRYPOINT as the container's command; ADW_E2E_DEVCONTAINER_UP makes it step aside
  * (image/adw-e2e-entrypoint.sh).
  */
 export function overrideConfig({ config: base, dir, composeMode, services }, { tag, checkout, mounts = [], composeFile }) {
   const config = { ...base };
-  const own = (base.mounts ?? []).filter((m) => !isLegacyHome(m) && !isGitMount(m));
+  const workspace = base.workspaceFolder ?? '/workspace';
+  const isWorkspace = (m) => path.posix.normalize(parseMount(m).target ?? '') === workspace;
+  const own = (base.mounts ?? []).filter((m) => !isLegacyHome(m) && !isGitMount(m) && !(!composeMode && isWorkspace(m)));
   // Image mode: the image's devcontainer.metadata label still has the project's mounts, and `up` merges mounts by their
   // target as written, this config last. An empty tmpfs on each old-home and host-git/outbox target replaces the label's entry.
   const masks = composeMode ? [] : [...new Set((base.mounts ?? []).filter((m) => isLegacyHome(m) || isGitMount(m)).map((m) => parseMount(m).target))]
     .map((t) => `type=tmpfs,target=${t}`);
-  if (base.mounts || mounts.length) config.mounts = [...(composeMode ? own : own.map(ownVolume)), ...masks, ...mounts];
+  if (composeMode && (base.mounts || mounts.length)) config.mounts = [...own, ...mounts];
   if (!composeMode) {
     for (const k of ['build', 'dockerFile', 'features', 'appPort']) delete config[k];
     config.image = tag;
-    // The trial writes into the checkout from the host side (.acpxrc.json): a bind, not the project's workspace volume.
-    config.workspaceMount = `source=${checkout},target=${base.workspaceFolder ?? '/workspace'},type=bind`;
+    // The trial writes into the checkout from the host side (.acpxrc.json): a bind, not the project's workspace volume. It goes
+    // in mounts, where it replaces the label's volume on the same target; workspaceMount would mount /workspace twice.
+    config.mounts = [`source=${checkout},target=${workspace},type=bind`, ...own.map(ownVolume), ...masks, ...mounts];
+    config.workspaceMount = '';
     if (config.runArgs) config.runArgs = withoutPublished(config.runArgs);
     return { config };
   }

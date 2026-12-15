@@ -7,14 +7,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, HOST_REMOTE, OLD_WORKSPACE_MOUNT, OUTBOX_DIR,
-  OUTBOX_MOUNT, OUTBOX_TARGET, README_FILE, SRC_DIR, WORKSPACE_VOLUME_MOUNT,
+  OUTBOX_MOUNT, OUTBOX_TARGET, README_FILE, SRC_DIR, WORKSPACE_TARGET, WORKSPACE_VOLUME_MOUNT,
 } from './constants.mjs';
 import { DEVCONTAINER_IGNORES, ensureLine } from './container.mjs';
 import { arrayElements, parseJsonc, sameLineComments, skipTrivia, stringEnd, topLevelValue, valueEnd } from './jsonc.mjs';
 import { ensureHostRemote, ensureOutbox } from '../container/launch.mjs';
 
 const MASK_PREFIX = 'adw-nm-${devcontainerId}-';
-const GIT_MOUNTS = [[HOST_GIT_TARGET, HOST_GIT_MOUNT], [OUTBOX_TARGET, OUTBOX_MOUNT]];
+// The mounts adw needs, by target: the workspace volume first, then the host .git and the outbox.
+const ADW_MOUNTS = [[WORKSPACE_TARGET, WORKSPACE_VOLUME_MOUNT], [HOST_GIT_TARGET, HOST_GIT_MOUNT], [OUTBOX_TARGET, OUTBOX_MOUNT]];
+const listed = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const OUTBOX_IGNORES = DEVCONTAINER_IGNORES.filter((line) => line.replace(/^!/, '').startsWith(`${OUTBOX_DIR}/`));
 
 export const COMMIT_NOTE = 'Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.';
@@ -79,8 +81,9 @@ function arrayText(items, { indent, closeIndent, tail = '', eol }) {
 }
 
 /**
- * Move devcontainer.json `text` to the workspace volume: adw's old bind `workspaceMount` becomes the volume, the
- * `adw-nm-${devcontainerId}-*` node_modules masks go, and the host .git and outbox mounts are added. A file with
+ * Move devcontainer.json `text` to the workspace volume: adw's old bind `workspaceMount` (or the volume 0.46.0 put there
+ * before its release) becomes "", the `adw-nm-${devcontainerId}-*` node_modules masks go, and the volume, the host .git
+ * and the outbox mounts are added to "mounts", where the Dev Container CLI resolves ${devcontainerId}. A file with
  * a customized or missing `workspaceMount` stays as it is (its workspace is still a bind mount that needs the
  * masks) and is reported in `manual`; compose mode only loses its masks.
  */
@@ -89,22 +92,24 @@ export function migrateDevcontainerText(text) {
   const manual = [];
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   let out = text;
-  let wantsGit = false;
+  let wantsMounts = false;
   if (!topLevelValue(out, 'dockerComposeFile')) {
     const span = topLevelValue(out, 'workspaceMount');
     let value;
     try { value = span ? JSON.parse(out.slice(span.start, span.end)) : undefined; } catch { value = out.slice(span.start, span.end); }
-    if (value === OLD_WORKSPACE_MOUNT) {
-      out = out.slice(0, span.start) + JSON.stringify(WORKSPACE_VOLUME_MOUNT) + out.slice(span.end);
-      changes.push('workspaceMount: the bind mount of the project folder → the volume adw-workspace-${devcontainerId}');
-      wantsGit = true;
-    } else if (value === WORKSPACE_VOLUME_MOUNT) {
-      wantsGit = true;
+    if (value === OLD_WORKSPACE_MOUNT || value === WORKSPACE_VOLUME_MOUNT) {
+      out = `${out.slice(0, span.start)}""${out.slice(span.end)}`;
+      changes.push(value === OLD_WORKSPACE_MOUNT
+        ? 'workspaceMount: the bind mount of the project folder → the volume adw-workspace-${devcontainerId} (in "mounts")'
+        : 'workspaceMount: the volume adw-workspace-${devcontainerId} moves to "mounts", where the Dev Container CLI resolves ${devcontainerId}');
+      wantsMounts = true;
+    } else if (value === '') {
+      wantsMounts = true;
     } else {
       const what = value === undefined ? 'has no workspaceMount' : `has a customized workspaceMount (${typeof value === 'string' ? value : JSON.stringify(value)})`;
       return {
         text, changes: [], manual: [`${DEVCONTAINER_FILE} ${what}, so the file was left as is. To keep /workspace in a volume, change it by hand: `
-          + `set "workspaceMount": ${JSON.stringify(WORKSPACE_VOLUME_MOUNT)} and add the mounts ${JSON.stringify(HOST_GIT_MOUNT)} and ${JSON.stringify(OUTBOX_MOUNT)}; `
+          + `set "workspaceMount": "" and add the mounts ${listed(ADW_MOUNTS.map(([, m]) => JSON.stringify(m)))}; `
           + `then the ${MASK_PREFIX}* node_modules volumes in "mounts" can go.`],
       };
     }
@@ -116,11 +121,12 @@ export function migrateDevcontainerText(text) {
   const mounts = elements.map((e) => mountOf(e.text));
   const kept = elements.filter((e, i) => !(typeof mounts[i]?.source === 'string' && mounts[i].source.startsWith(MASK_PREFIX)));
   const removed = elements.length - kept.length;
-  const missing = wantsGit ? GIT_MOUNTS.filter(([target]) => !mounts.some((m) => m?.target === target)) : [];
+  const missing = wantsMounts ? ADW_MOUNTS.filter(([target]) => !mounts.some((m) => m?.target === target)) : [];
   if (!removed && !missing.length) return { text: out, changes, manual };
   if (removed) changes.push(`removed ${plural(removed, 'node_modules volume')} (${MASK_PREFIX}*)`);
-  if (missing.length) changes.push(`added the mount${missing.length === 1 ? '' : 's'} ${missing.map(([t]) => t).join(' and ')}`);
-  const items = [...kept, ...missing.map(([, m]) => ({ text: JSON.stringify(m), trailing: [] }))];
+  if (missing.length) changes.push(`added the mount${missing.length === 1 ? '' : 's'} ${listed(missing.map(([t]) => t))}`);
+  const added = (list) => list.map(([, m]) => ({ text: JSON.stringify(m), trailing: [] }));
+  const items = [...added(missing.filter(([t]) => t === WORKSPACE_TARGET)), ...kept, ...added(missing.filter(([t]) => t !== WORKSPACE_TARGET))];
 
   if (!span) {
     const { end, indent } = lastMember(out);

@@ -27,9 +27,9 @@ export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, 
     image: baseImage,
     features: Object.fromEntries(ids.map(id => [featureRef(id), {}])),
     remoteUser: 'dev',
-    workspaceMount: WORKSPACE_VOLUME_MOUNT,
+    workspaceMount: '', // the volume is in mounts, where the CLI resolves ${devcontainerId}
     workspaceFolder: '/workspace',
-    mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT],
+    mounts: [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT],
   };
 }
 

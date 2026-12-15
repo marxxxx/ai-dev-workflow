@@ -200,7 +200,8 @@ container with **Dev Containers: Reopen in Container**.
 A project that still has `.adw/compose.yml` is refused by the launchers, `generate`, `check` and `init`:
 `npx @strobl_dev/adw@<version> upgrade` moves it to a Dev Container (see the README "Updating" notes).
 
-`/workspace` is a Docker named volume `adw-workspace-<devcontainerId>`, not a bind of the project. The host's `.git`
+`/workspace` is a Docker named volume `adw-workspace-<devcontainerId>`, not a bind of the project (in `mounts`, with
+an empty `workspaceMount`: the Dev Container CLI resolves `${devcontainerId}` only in `mounts`). The host's `.git`
 is mounted read-only at `/var/lib/adw/host.git` and `.adw/outbox` at `/var/lib/adw/outbox.git`. The toolstack
 Feature's `onCreateCommand` (`adw-seed-workspace`) clones `/workspace` from the host's committed state (its current
 branch), sets the container remote `host` (fetch: host `.git`, push: the outbox) and copies the host's other remotes.
