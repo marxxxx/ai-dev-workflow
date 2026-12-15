@@ -311,7 +311,7 @@ export function classify(config, { root, env = {} } = {}) {
           const problems = mountProblems(m, at, root);
           if (problems.length) { unknown.push(...problems); continue; }
           if (m.type === 'volume' && !m.source) { unknown.push(`${at}: the volume at ${m.target} is anonymous, so there is no name to keep; give it a named volume`); continue; }
-          if (m.type === 'volume' && m.target.startsWith('/workspace/')) {
+          if (m.type === 'volume' && m.target.startsWith('/workspace/') && /\/node_modules\/?$/.test(m.target)) {
             result.masks.push({ target: m.target, volume: m.source, name: topVolumesAll[m.source]?.name ?? `${name}_${m.source}` });
           } else {
             result.volumes.push({ type: m.type, source: m.source, target: m.target, readOnly: m.read_only === true });
@@ -752,7 +752,7 @@ export function translate(classified, { root, features = loadFeaturesConfig(), h
   const unknown = [];
   const notes = [];
   if (c.masks.length) {
-    notes.push(`node_modules volumes are no longer needed: the workspace is a volume of its own, so host and container installs no longer share files; the old volumes (${c.masks.map((m) => m.name).join(', ')}) can be removed with docker volume rm`);
+    notes.push(`node_modules volumes are no longer needed: the workspace is a volume of its own, so host and container installs no longer share files; the old volumes (${c.masks.map((m) => `${m.name} for ${path.posix.relative('/workspace', m.target)}`).join(', ')}) can be removed with docker volume rm`);
   }
   const ctx = { root, features, harnesses, backend, unknown, notes };
   const files = c.shape === 'compose' ? composeShape(c, ctx) : imageShape(c, ctx);
@@ -916,7 +916,6 @@ function carriedParts(c, root) {
   const rel = (p) => relativize(p, root, root) ?? p;
   return [
     ...Object.keys(c.environment).map((k) => `environment ${k}`),
-    ...c.masks.map((m) => `volume ${m.volume} → ${m.target}`),
     ...c.volumes.map((v) => `${v.type} ${v.type === 'bind' ? rel(v.source) : v.source} → ${v.target}${v.readOnly ? ' (read-only)' : ''}`),
     ...c.ports.map((p) => `port ${p}`),
     ...c.extraHosts.map((h) => `extra host ${h}`),

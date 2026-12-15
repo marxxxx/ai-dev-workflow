@@ -615,6 +615,29 @@ test('translate: image shape has the volume workspace and both git mounts, no no
   assert.deepEqual(migrateDevcontainerText(fileOf(out.files, DEVCONTAINER_FILE).content).changes, []);
 });
 
+test('translate: a named volume under /workspace that is no node_modules mask is carried over, in both shapes', () => {
+  const config = withoutDind();
+  dev(config).volumes.push(
+    { type: 'volume', source: 'data', target: '/workspace/data', volume: {} },
+    { type: 'volume', source: 'deps', target: '/workspace/node_modules', volume: {} },
+  );
+  Object.assign(config.volumes, { data: { name: 'fixture-ai_data' }, deps: {} });
+  const image = migrate(config, '/p');
+  assert.deepEqual(image.c.masks.map((m) => m.target), ['/workspace/node_modules']);
+  const mounts = dcOf(image.files).mounts;
+  assert.ok(mounts.some((m) => m.source === 'fixture-ai_data' && m.target === '/workspace/data' && m.type === 'volume'));
+  assert.ok(!mounts.some((m) => m.target?.endsWith('/node_modules')));
+  const note = image.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)).join('\n');
+  assert.match(note, /node_modules/);
+  assert.doesNotMatch(note, /data/);
+
+  config.services.cache = { image: 'redis:7', networks: { default: null } };
+  const yml = ymlOf(migrate(config, '/p').files);
+  assert.match(yml, /^ {6}- "data:\/workspace\/data"$/m);
+  assert.match(yml, /^ {2}data:\n {4}name: fixture-ai_data$/m);
+  assert.doesNotMatch(yml, /deps/);
+});
+
 test('translate: compose shape mounts workspace, ../.git read-only and the outbox', () => {
   const { files } = sidecars();
   const yml = ymlOf(files);
@@ -869,6 +892,7 @@ test('migrateCompose: the carried classification names the project-specific part
   for (const part of ['service db', 'service db-test', 'build .adw/Dockerfile', 'shm_size 2gb']) {
     assert.ok(r.carried.includes(part), `${part} in ${JSON.stringify(r.carried)}`);
   }
+  assert.ok(!r.carried.some((p) => /node_modules/.test(p)), JSON.stringify(r.carried)); // the dropped masks are not carried
 });
 
 test('migrateCompose: a file the migration would write that exists already stops it; nothing is written', () => withRoot({
