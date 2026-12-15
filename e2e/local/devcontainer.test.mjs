@@ -143,7 +143,9 @@ test('overrideConfig: image mode binds the trial checkout at /workspace and drop
   const { config } = overrideConfig({ config: { image: 'b', workspaceMount: WORKSPACE_VOLUME_MOUNT, mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT, 'type=volume,target=/a'] }, composeMode: false },
     { tag: 't', checkout: '/runs/1/work' });
   assert.equal(config.workspaceMount, 'source=/runs/1/work,target=/workspace,type=bind');
-  assert.ok(!config.mounts.some((m) => [HOST_GIT_TARGET, OUTBOX_TARGET].some((t) => String(m).includes(`target=${t}`))));
+  // The image's label still carries both mounts: an empty tmpfs on each target replaces them, nothing else mounts there.
+  assert.deepEqual(config.mounts.filter((m) => [HOST_GIT_TARGET, OUTBOX_TARGET].some((t) => String(m).includes(t))),
+    [`type=tmpfs,target=${HOST_GIT_TARGET}`, `type=tmpfs,target=${OUTBOX_TARGET}`]);
   assert.ok(config.mounts.some((m) => String(m).includes('target=/a')));
 });
 
@@ -217,11 +219,11 @@ test('uidImageName is the CLI\'s uid image of a workspace folder', () => {
 test('upDevcontainer: image mode writes the override config and runs up on the checkout with the id label', (t) => {
   const dir = path.join(tmpDir(t), 'containers', 'p1');
   const r = recorder((cmd) => (cmd === 'npx' ? { status: 0, stdout: `log line\n${UP_OK}\n`, stderr: null } : null));
-  const out = upDevcontainer({ dir, checkout: '/runs/work', devcontainer: { config: { image: 'b', mounts: ['type=volume,target=/a'] }, dir: '/p/.devcontainer', composeMode: false },
+  const out = upDevcontainer({ dir, checkout: '/runs/work', devcontainer: { config: { image: 'b', mounts: ['type=volume,target=/a', HOST_GIT_MOUNT, OUTBOX_MOUNT] }, dir: '/p/.devcontainer', composeMode: false },
     tag: 'adw-e2e:abc', idLabel: 'adw.e2e.trial=p1', composeProject: 'p1', mounts: ['source=/o,target=/o,type=bind'], env: { E: '1' }, exec: r.exec });
   assert.deepEqual(out, { containerId: 'c1', remoteUser: 'dev', remoteWorkspaceFolder: '/workspace' });
   const file = path.join(dir, 'devcontainer.json');
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { image: 'adw-e2e:abc', mounts: ['type=volume,target=/a', 'source=/o,target=/o,type=bind'], workspaceMount: 'source=/runs/work,target=/workspace,type=bind' });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { image: 'adw-e2e:abc', mounts: ['type=volume,target=/a', `type=tmpfs,target=${HOST_GIT_TARGET}`, `type=tmpfs,target=${OUTBOX_TARGET}`, 'source=/o,target=/o,type=bind'], workspaceMount: 'source=/runs/work,target=/workspace,type=bind' });
   assert.ok(!existsSync(path.join(dir, 'compose.adw-e2e.yml')));
   assert.equal(r.calls.length, 1);
   const { cmd, args, opts } = r.calls[0];

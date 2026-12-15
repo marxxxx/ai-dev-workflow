@@ -80,8 +80,8 @@ export function overrideConfig({ config: base, dir, composeMode, services }, { t
   const config = { ...base };
   const own = (base.mounts ?? []).filter((m) => !isLegacyHome(m) && !isGitMount(m));
   // Image mode: the image's devcontainer.metadata label still has the project's mounts, and `up` merges mounts by their
-  // target as written, this config last. An empty tmpfs on each old-home target replaces the label's entry.
-  const masks = composeMode ? [] : [...new Set((base.mounts ?? []).filter(isLegacyHome).map((m) => parseMount(m).target))]
+  // target as written, this config last. An empty tmpfs on each old-home and host-git/outbox target replaces the label's entry.
+  const masks = composeMode ? [] : [...new Set((base.mounts ?? []).filter((m) => isLegacyHome(m) || isGitMount(m)).map((m) => parseMount(m).target))]
     .map((t) => `type=tmpfs,target=${t}`);
   if (base.mounts || mounts.length) config.mounts = [...(composeMode ? own : own.map(ownVolume)), ...masks, ...mounts];
   if (!composeMode) {
