@@ -13,10 +13,15 @@ configure_clean() {
   ! grep -q 'adw-configure: failed:' <<<"$out"
 }
 
+# Shared with docker/tests/devcontainer-smoke.mjs; it sits next to the scenario scripts.
+claude_trust="$(cd "$(dirname "$0")" && pwd)/claude-trust-cwd.cjs"
+
 # `claude mcp list` names every given server and could start it: it checks each server's health, and a line reads
-# "<name>: <command> - ✔ Connected" for a server that started (Claude Code's own wording).
+# "<name>: <command> - ✔ Connected" for a server that started (Claude Code's own wording). It checks only in a trusted
+# folder, so the check trusts the current one first (claude-trust-cwd.cjs).
 claude_lists() {
   local out name
+  node "$claude_trust" || { echo 'could not mark the folder as trusted for claude'; return 1; }
   out="$(claude mcp list 2>&1)" || { printf '%s\n' "$out"; return 1; }
   for name in "$@"; do
     grep -q "^${name}: .* - ✔ Connected\$" <<<"$out" || { printf 'claude mcp list lacks a connected %s:\n%s\n' "$name" "$out"; return 1; }

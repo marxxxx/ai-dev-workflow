@@ -435,10 +435,14 @@ test('readline prompter: a Ctrl-C between questions rejects the next one', async
   } finally { p.close(); }
 });
 
-/** A `run` for refresh: only the claude-code harness lookup answers, with 2.1.340 as newest. */
+/** The release's claude-code pin, which init writes, and one patch above it: the newest release the fake npm reports. */
+const PINNED_CLAUDE = JSON.parse(fs.readFileSync(new URL('../config/features.json', import.meta.url), 'utf8')).harnesses['claude-code'].version;
+const NEWER_CLAUDE = PINNED_CLAUDE.replace(/\d+$/, (patch) => String(Number(patch) + 1));
+
+/** A `run` for refresh: only the claude-code harness lookup answers, with NEWER_CLAUDE as newest. */
 function harnessRun(cmd, args) {
   if (cmd === 'npm') {
-    return { status: 0, stderr: '', stdout: JSON.stringify({ time: { '2.1.340': '2026-01-01' }, 'dist-tags': { latest: '2.1.340' }, versions: ['2.1.340'] }) };
+    return { status: 0, stderr: '', stdout: JSON.stringify({ time: { [NEWER_CLAUDE]: '2026-01-01' }, 'dist-tags': { latest: NEWER_CLAUDE }, versions: [NEWER_CLAUDE] }) };
   }
   return { status: 1, stdout: '', stderr: `${cmd} unavailable` };
 }
@@ -451,8 +455,8 @@ test('init with a container writes container.updates latest and refreshes the ne
     const runRefresh = (r) => refresh(r, { run: harnessRun, log: () => {} });
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, { updates: 'latest' });
-    assert.match(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8'), /"version": "2\.1\.340"/);
-    assert.match(log.text(), /claude-code version 2\.1\.336 → 2\.1\.340/);
+    assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes(`"version": "${NEWER_CLAUDE}"`));
+    assert.ok(log.text().includes(`claude-code version ${PINNED_CLAUDE} → ${NEWER_CLAUDE}`));
   } finally {
     log.restore();
     cleanup();

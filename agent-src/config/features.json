@@ -5,14 +5,14 @@
   "devcontainerCli": "0.92.0",
   "features": {
     "azure-cli": "1.0.0",
-    "claude-code": "1.0.1",
-    "codex": "1.0.1",
+    "claude-code": "1.0.2",
+    "codex": "1.0.2",
     "context7": "1.0.0",
     "docker-in-docker": "1.0.0",
     "dotnet-stack": "1.0.4",
     "github-cli": "1.0.0",
     "node-stack": "1.0.1",
-    "opencode": "1.0.1",
+    "opencode": "1.0.2",
     "playwright": "1.0.0",
     "serena": "1.0.2",
     "superpowers": "1.0.1",
@@ -22,15 +22,15 @@
   "harnesses": {
     "claude-code": {
       "package": "@anthropic-ai/claude-code",
-      "version": "2.1.336"
+      "version": "2.1.347"
     },
     "codex": {
       "package": "@openai/codex",
-      "version": "0.174.0"
+      "version": "0.177.4"
     },
     "opencode": {
       "package": "@opencode/cli",
-      "version": "2.4.4"
+      "version": "2.5.1"
     }
   }
 }

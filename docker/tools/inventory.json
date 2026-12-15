@@ -18,14 +18,14 @@
     "yarn": "1.22.22"
   },
   "harnessNpmPackages": {
-    "@anthropic-ai/claude-code": "2.1.336",
-    "@openai/codex": "0.174.0",
-    "@opencode/cli": "2.4.4"
+    "@anthropic-ai/claude-code": "2.1.347",
+    "@openai/codex": "0.177.4",
+    "@opencode/cli": "2.5.1"
   },
   "e2eNpmPackages": {
-    "@agentclientprotocol/claude-agent-acp": "0.114.0",
-    "@agentclientprotocol/codex-acp": "2.13.0",
-    "acpx": "0.23.0"
+    "@agentclientprotocol/claude-agent-acp": "0.117.1",
+    "@agentclientprotocol/codex-acp": "2.15.0",
+    "acpx": "0.26.0"
   },
   "buildNpmPackages": {
     "@devcontainers/cli": "0.92.0"
@@ -54,7 +54,7 @@
     "digest": "sha256:deba12d89eaaa250904ac6756aa3365dee05cd5c566ead11a21f737296699bcd"
   },
   "agentSkills": {
-    "cli": "1.10.1",
+    "cli": "1.11.0",
     "skills": {
       "show-me": {
         "purpose": "compact views of a spec or plan for review",
