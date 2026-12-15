@@ -15,7 +15,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { findHostArtifacts } from './check-host-artifacts.mjs';
 import {
   HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, isObject, readClaudeServers,
   readCodexConfig, readOpenCodeConfig, writeCodexConfig,
@@ -25,7 +24,6 @@ import {
   pluginProblem, staleCodexMarketplace, withOpenCodePlugin,
 } from './plugins.mjs';
 import { HOME_ENTRIES, LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks } from './runtime.mjs';
-import { workspaceMounts } from './workspace-mounts.mjs';
 
 export const MARKERS_DIR = '/usr/local/share/adw/features.d';
 export const STARTUP_DIR = '/usr/local/share/adw/startup.d';
@@ -319,12 +317,6 @@ function applyCodexBaseConfig(home, env, workspace) {
 
 // Never fatal: the results are warnings.
 function advisories({ workspace, run, commandExists, warnings }) {
-  try {
-    const found = findHostArtifacts({ root: workspace, workspace, mounts: workspaceMounts(workspace), artifactsPath: process.env.ArtifactsPath ?? '' });
-    warnings.push(...found.map(warning => warning.replace(/^agent runtime: warning: /, '')));
-  } catch (error) {
-    warnings.push(`could not inspect the project for host build artifacts (${error.message})`);
-  }
   try {
     const outside = gitDirOutside(workspace);
     if (outside) warnings.push(outside);

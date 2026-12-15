@@ -710,7 +710,7 @@ test('configure imports the legacy home once, before the Codex base config', t =
 test('configure runs the startup hooks after the registration, then the advisories', t => {
   const { root, startupDir, fake, options } = setup(t, { harnesses: ['claude', 'git'], markers: [playwright, superpowers] });
   const workspace = path.join(root, 'project');
-  mkdirSync(path.join(workspace, 'node_modules', '@esbuild', 'win32-x64'), { recursive: true });
+  mkdirSync(workspace, { recursive: true });
   writeFileSync(path.join(workspace, '.git'), `gitdir: ${path.join(root, 'elsewhere', '.git')}\n`);
   mkdirSync(startupDir);
   writeFileSync(path.join(startupDir, '10-hook'), '#!/bin/sh\nexit 0\n');
@@ -728,9 +728,6 @@ test('configure runs the startup hooks after the registration, then the advisori
   assert.ok(first('hook') < first('git config --global'));
   assert.deepEqual(fake.calls.filter(argv => argv[0] === 'git').at(-1), ['git', 'config', '--global', '--add', 'safe.directory', workspace]);
   const warnings = r.warnings.join('\n');
-  assert.match(warnings, /node_modules holds host-platform files/);
-  assert.match(warnings, new RegExp(`"target": "${workspace}/node_modules"`));
-  assert.doesNotMatch(warnings, /agent runtime:/);
   assert.match(warnings, /Git directory/);
   // safe.directory is set once: the next start only reads it.
   fake.calls.length = 0;
@@ -860,7 +857,6 @@ test('configure registerOnly registers, but neither imports the old home nor run
   writeFileSync(path.join(startupDir, '50-e2e-seed'), '#!/bin/sh\nexit 0\n');
   chmodSync(path.join(startupDir, '50-e2e-seed'), 0o755);
   const workspace = path.join(root, 'project');
-  mkdirSync(path.join(workspace, 'node_modules', '@esbuild', 'win32-x64'), { recursive: true });
   const hooks = [];
   const run = argv => (argv[0].startsWith('/') ? (hooks.push(argv[0]), ok()) : fake.run(argv));
   const r = configure({ ...options, workspace, run, registerOnly: true });
