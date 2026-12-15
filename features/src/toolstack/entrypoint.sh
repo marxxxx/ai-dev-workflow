@@ -61,6 +61,19 @@ ensure_state_dirs() {
   done < "$ADW/state-dirs"
 }
 
+# A fresh workspace volume is root-owned, but the seed (onCreateCommand) runs as the remote user and may
+# start before this. Only while unseeded: no .git and nothing but empty folders and mount points (Docker
+# creates the folders of the mounts below the workspace). The folders, not the mounts, go to the remote user;
+# a populated workspace keeps the ownership its files have.
+own_unseeded_workspace() {
+  local mount prune=()
+  [[ -d "$WORKSPACE" && ! -e "$WORKSPACE/.git" ]] || return 0
+  for mount in "${MOUNTS[@]}"; do prune+=(-path "$mount" -prune -o); done
+  [[ -z "$(find "$WORKSPACE" -mindepth 1 "${prune[@]}" ! -type d -print -quit 2>/dev/null)" ]] || return 0
+  find "$WORKSPACE" "${prune[@]}" -type d \( ! -uid "$OWNER_UID" -o ! -gid "$OWNER_GID" \) -exec chown -h "$OWNER_UID:$OWNER_GID" {} + 2>/dev/null ||
+    warn "could not chown $WORKSPACE"
+}
+
 repair_all() {
   local user path mount
   user="$(cat "$ADW/remote-user" 2>/dev/null)" || { warn 'no remote-user file; ownership not repaired'; return 0; }
@@ -68,22 +81,24 @@ repair_all() {
     { warn "unknown user $user; ownership not repaired"; return 0; }
   [[ "$(id -u)" == 0 ]] || { warn 'not running as root; ownership not repaired'; return 0; }
 
+  # Compose or devcontainer mounts may mask project subdirectories with fresh, root-owned volumes.
+  MOUNTS=()
+  while IFS= read -r -d '' mount; do
+    MOUNTS+=("$mount")
+  done < <(ADW_WORKSPACE="$WORKSPACE" node "$ADW/lib/workspace-mounts.mjs" 2>/dev/null)
+
+  # First: the seed waits for it, and the state repair below can take a while.
+  own_unseeded_workspace
   ensure_state_dirs
   repair "$STATE"
-  # A fresh workspace volume is root-owned, but the seed (onCreateCommand) runs as the remote user.
-  # Only while empty: a populated workspace keeps the ownership its files have.
-  if [[ -d "$WORKSPACE" && -z "$(ls -A "$WORKSPACE" 2>/dev/null)" ]]; then
-    chown "$OWNER_UID:$OWNER_GID" -- "$WORKSPACE" 2>/dev/null || warn "could not chown $WORKSPACE"
-  fi
   if [[ -r "$ADW/owned-mounts" ]]; then
     while IFS= read -r path || [[ -n "$path" ]]; do
       [[ -n "$path" ]] && repair "$path"
     done < "$ADW/owned-mounts"
   fi
-  # Compose or devcontainer mounts may mask project subdirectories with fresh, root-owned volumes.
-  while IFS= read -r -d '' mount; do
+  for mount in "${MOUNTS[@]}"; do
     repair "$mount"
-  done < <(ADW_WORKSPACE="$WORKSPACE" node "$ADW/lib/workspace-mounts.mjs" 2>/dev/null)
+  done
 }
 
 repair_all || warn 'ownership repair failed'

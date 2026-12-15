@@ -39,25 +39,33 @@ installs after it.
 ## Workspace volume
 
 The workspace is `ADW_WORKSPACE`, else the git toplevel, else the working directory. adw keeps `/workspace` in a
-named volume and mounts the host's `.git` read-only next to a writable bare repository, the outbox:
+named volume and mounts the host's `.git` read-only next to a writable bare repository, the outbox. Without adw, set
+the same in `devcontainer.json`; the `workspaceMount` matters, since without it the project folder is bound at
+`/workspace` (with its writable `.git`):
 
 ```json
+"workspaceMount": "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
+"workspaceFolder": "/workspace",
 "mounts": [
-  "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
   "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
   "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind"
-],
-"workspaceFolder": "/workspace"
+]
 ```
+
+`.adw/outbox` must exist on the host before the container starts (commit an empty `.adw/outbox/.gitkeep` and
+git-ignore the rest of the folder). On the host, `git remote add adw "$(git rev-parse --show-toplevel)/.adw/outbox"`
+adds the remote the pushes arrive in.
 
 The Feature's `onCreateCommand` (`adw-seed-workspace`) fills the empty volume once: it clones the host repository
 (same branch, same commit), names that remote `host` (fetch from `host.git`, push to the outbox), and carries over the
-host's own remotes, their tracking refs and the branch upstreams. It initialises the outbox when it holds no repository
-and runs `git submodule update --init --recursive` when there is a `.gitmodules`. A workspace that already holds a
-repository is left alone, a non-empty one without `.git` is skipped, and a failure only warns. On the host,
-`git fetch adw` brings the pushed branches in. `ADW_HOST_GIT` and `ADW_OUTBOX` override the two paths.
+host's own remotes, their tracking refs and the branch upstreams, except the host's `adw` remote and remotes on host
+paths the container cannot reach. It initialises the outbox when it holds no repository and runs
+`git submodule update --init --recursive` when there is a `.gitmodules`. Folders of mounts below `/workspace` do not
+stop it. A workspace that already holds a repository is left alone, one with other content but no `.git` is skipped,
+and a failure only warns. On the host, `git fetch adw` brings the pushed branches in. `ADW_HOST_GIT` and `ADW_OUTBOX`
+override the two paths.
 
-Without adw, mount the project at `/workspace` as a bind (`"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind"`,
+To keep the project folder itself instead, mount it at `/workspace` as a bind (`"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind"`,
 `"workspaceFolder": "/workspace"`; nothing is seeded then), or tell the Feature where it is:
 
 ```json
