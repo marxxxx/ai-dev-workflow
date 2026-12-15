@@ -9,7 +9,7 @@ The generator is a zero-dependency Node script, published to npm as
 [`@strobl_dev/adw`](https://www.npmjs.com/package/@strobl_dev/adw). The consuming project does
 **not** need to be a Node project. It works in any repo (C#/.NET, Go, Rust, …) — the only
 requirement is Node on the machine that runs the generator (your dev box and CI). Pin a version
-(e.g. `@0.44.0`) so devs and CI stay in sync.
+(e.g. `@0.46.0`) so devs and CI stay in sync.
 
 ## What lands in your repo
 
@@ -54,7 +54,7 @@ npx @strobl_dev/adw@0.46.0 generate
 # 4. commit .adw/project.json and the generated dirs
 ```
 
-Pin the version (`@0.44.0`) so devs and CI stay in sync — a C# repo has no lockfile to do it for you.
+Pin the version (`@0.46.0`) so devs and CI stay in sync — a C# repo has no lockfile to do it for you.
 
 Versions up to v0.23.0 were only distributed from Git (`npx github:marxxxx/ai-dev-workflow#v0.23.0`).
 npm 12 refuses git specs by default (`EALLOWGIT`); add `--allow-git=all` if you still need one.

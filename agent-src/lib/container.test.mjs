@@ -299,6 +299,14 @@ test('nextSteps names the Dev Container files to commit and the VS Code command'
   assert.match(text, /Dev Containers: Reopen in Container/);
 });
 
+test('nextSteps commits before the first start (the container clones the committed state) and brings AGENTS.md back to the host', () => {
+  const text = nextSteps({ backend: 'github', version: '1' });
+  const order = ['generate', 'Commit .devcontainer/', './adw.sh claude  (log in', 'Create AGENTS.md', 'git push host', 'git fetch adw', 'Start working'];
+  const at = order.map((s) => text.indexOf(s));
+  assert.ok(at.every((i) => i >= 0), `${JSON.stringify(at)}\n${text}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, text);
+});
+
 test('nextSteps lists the versioned generate command and the backend login, numbered without gaps', () => {
   const steps = (text) => text.split('\n').map((l) => l.match(/^ {2}(\d+)\. /)?.[1]).filter(Boolean).map(Number);
   const github = nextSteps({ backend: 'github', version: '1.2.3' });

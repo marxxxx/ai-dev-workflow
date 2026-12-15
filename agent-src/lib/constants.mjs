@@ -53,7 +53,7 @@ export const OUTBOX_DIR = '.adw/outbox';
 export const HOST_REMOTE = 'adw';
 export const HOST_GIT_MOUNT = `source=\${localWorkspaceFolder}/.git,target=${HOST_GIT_TARGET},type=bind,readonly`;
 export const OUTBOX_MOUNT = `source=\${localWorkspaceFolder}/${OUTBOX_DIR},target=${OUTBOX_TARGET},type=bind`;
-export const LAUNCHERS ={ sh: 'adw.sh', ps1: 'adw.ps1', mjs: '.adw/launch.mjs' };
+export const LAUNCHERS = { sh: 'adw.sh', ps1: 'adw.ps1', mjs: '.adw/launch.mjs' };
 // Where the launcher keeps the hash of .devcontainer/ it last started (git-ignored, per machine).
 export const CONFIG_HASH_FILE = '.adw/.devcontainer.sha256';
 // Where a migrated project mounts its old home volume read-only; adw-configure imports logins and sessions from it.

@@ -65,6 +65,11 @@ git fetch adw
 `init`, `upgrade` and the launcher add the `adw` remote. If you only use the IDE, add it once with
 `git remote add adw <absolute path to .adw/outbox>`. Never run git inside `.adw/outbox` itself.
 
+After `generate` or `upgrade` on the host, commit the result and run `git pull host <branch>` in the
+container (or run them in the container). The files the agents write (specs, plans, `show-me` views,
+`file`-backend tickets) live in the container as well: open them through **Reopen in Container**, or
+push them.
+
 Removing the volume loses work you have not pushed. A moved project folder gets a fresh volume (and a
 fresh clone). `./adw.sh rebuild` keeps the volume.
 

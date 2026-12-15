@@ -248,10 +248,11 @@ const TICKETING_LOGIN = {
 export function nextSteps({ backend, version }) {
   const steps = [
     `npx @strobl_dev/adw@${version} generate  (renders .claude/.codex/.opencode/.agents)`,
+    'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs. The first start clones /workspace from your committed state.',
     './adw.sh claude  (log in once; or: ./adw.sh codex login --device-auth / ./adw.sh opencode auth login)',
     TICKETING_LOGIN[backend],
-    'Create AGENTS.md: ./adw.sh claude, then /init (add an "End-to-end testing" section for agent-dev\'s e2e check)',
-    'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs.',
+    'Create AGENTS.md: ./adw.sh claude, then /init (add an "End-to-end testing" section for agent-dev\'s e2e check). '
+      + 'Commit it in the container and run git push host <branch> there; on the host: git fetch adw && git merge adw/<branch>',
     'Start working: ./adw.sh claude --dangerously-skip-permissions, then ask for agent-dev on a ticket.',
     'VS Code: run "Dev Containers: Reopen in Container" to work in the same container.',
   ].filter(Boolean);

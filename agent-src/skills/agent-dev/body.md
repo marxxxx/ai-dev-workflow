@@ -40,7 +40,7 @@ it occurs, wherever the workflow puts it.
 
 **Worktree preference, declared by the user: no worktree.** Work on a branch in the current checkout,
 never in a git worktree. When integration is offered, first push the branch to the `host` remote if the
-checkout has one, so the user can fetch and review it on their host (`git fetch adw`) before choosing.
+checkout has one, so the user can fetch it on their host (`git fetch adw`).
 
 - **Requirements interview** — a ticket is **context, not a spec**: tickets are often incomplete,
   so feed its content in as background and never skip or shorten the interview because a ticket

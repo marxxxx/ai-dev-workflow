@@ -388,6 +388,20 @@ test('ensureHostRemote: adds adw pointing at the outbox, once', () => {
   } finally { cleanup(); }
 });
 
+test('ensureHostRemote: an adw remote on the outbox of a moved folder is pointed at this one; one elsewhere stays', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    gitInit(root);
+    execFileSync('git', ['-C', root, 'remote', 'add', 'adw', '/old/place/project/.adw/outbox']);
+    assert.equal(ensureHostRemote(root), 'updated');
+    assert.equal(remoteUrl(root), path.resolve(root, '.adw/outbox').replace(/\\/g, '/'));
+    assert.equal(ensureHostRemote(root), 'present');
+    execFileSync('git', ['-C', root, 'remote', 'set-url', 'adw', 'https://example.com/elsewhere.git']);
+    assert.equal(ensureHostRemote(root), 'present');
+    assert.equal(remoteUrl(root), 'https://example.com/elsewhere.git');
+  } finally { cleanup(); }
+});
+
 test('ensureHostRemote: skipped without .git, and never throws when git fails', () => {
   const { root, cleanup } = makeTmpRoot();
   try {
@@ -452,6 +466,20 @@ test('main: creates the outbox and the remote before up', () => {
     assert.equal(status, 0);
     assert.deepEqual(order.slice(0, 3).map((o) => o.split(' ').slice(0, 2).join(' ')), ['remote get-url', 'remote add', 'up']);
     assert.match(order[1], /^remote add adw .*\/\.adw\/outbox$/);
+  } finally { cleanup(); }
+});
+
+test('main: a failing outbox creation logs one line and the start goes on', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    withDevcontainer(root);
+    fs.mkdirSync(path.join(root, '.adw'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.adw/outbox'), 'a file where the folder belongs');
+    const { calls, logs, status } = runMain(['x'], root);
+    assert.equal(status, 0);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /\.adw\/outbox/);
+    assert.ok(calls.some(({ a }) => a.includes('up')), 'up still runs');
   } finally { cleanup(); }
 });
 

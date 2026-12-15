@@ -81,15 +81,24 @@ export function ensureOutbox(root) {
 
 /**
  * Make sure the project's git has the remote `adw` pointing at the outbox folder (what the container
- * pushes its work to), so `git fetch adw` brings it in. Never throws; 'skipped' without a `.git` or when git fails.
+ * pushes its work to), so `git fetch adw` brings it in. An `adw` remote on the outbox of another folder
+ * (the project moved) is pointed at this one ('updated'); one pointing anywhere else is left alone
+ * ('present'). Never throws; 'skipped' without a `.git` or when git fails.
  */
-export function ensureHostRemote(root, { spawn = spawnSync } = {}) {
+export function ensureHostRemote(root, { spawn = spawnSync, platform = process.platform } = {}) {
   try {
     if (!fs.existsSync(path.join(root, '.git'))) return 'skipped';
-    const git = (...args) => spawn('git', ['-C', root, ...args], { stdio: 'ignore' });
-    if (git('remote', 'get-url', HOST_REMOTE).status === 0) return 'present';
+    const git = (...args) => spawn('git', ['-C', root, ...args], { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
     const url = path.resolve(root, OUTBOX_DIR).replace(/\\/g, '/');
-    return git('remote', 'add', HOST_REMOTE, url).status === 0 ? 'added' : 'skipped';
+    const current = git('remote', 'get-url', HOST_REMOTE);
+    if (current.status !== 0) return git('remote', 'add', HOST_REMOTE, url).status === 0 ? 'added' : 'skipped';
+    const norm = (u) => {
+      const s = String(u ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+      return platform === 'win32' ? s.toLowerCase() : s;
+    };
+    const have = norm(current.stdout);
+    if (have === norm(url) || !have.endsWith(`/${norm(OUTBOX_DIR)}`)) return 'present';
+    return git('remote', 'set-url', HOST_REMOTE, url).status === 0 ? 'updated' : 'skipped';
   } catch {
     return 'skipped';
   }
@@ -236,8 +245,12 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   if (argv[0] === 'refresh' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--dry-run'))) {
     return run(refreshArgs(root, { dryRun: argv.length === 2 }), 'inherit', refreshCwd(root));
   }
-  ensureOutbox(root);
-  ensureHostRemote(root, { spawn });
+  try {
+    ensureOutbox(root);
+  } catch (err) {
+    log(`Could not create ${OUTBOX_DIR}/.gitkeep (${err.message}); pushes from the container will not reach the host.`);
+  }
+  ensureHostRemote(root, { spawn, platform });
   const rebuild = argv[0] === 'rebuild' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--force'));
   const force = rebuild && argv.length === 2;
   const hashFile = path.join(root, HASH_FILE);
