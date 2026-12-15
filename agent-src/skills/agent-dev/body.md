@@ -39,8 +39,8 @@ write it. This skill adds only the hooks below. They are events, not steps: appl
 it occurs, wherever the workflow puts it.
 
 **Worktree preference, declared by the user: no worktree.** Work on a branch in the current checkout,
-never in a git worktree: the user reviews the work from the host before it is pushed, and a worktree
-created in a dev container is unreachable from there or collides with the checkout.
+never in a git worktree. When integration is offered, first push the branch to the `host` remote if the
+checkout has one, so the user can fetch and review it on their host (`git fetch adw`) before choosing.
 
 - **Requirements interview** — a ticket is **context, not a spec**: tickets are often incomplete,
   so feed its content in as background and never skip or shorten the interview because a ticket

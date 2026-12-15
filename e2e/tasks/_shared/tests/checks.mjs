@@ -22,7 +22,7 @@ export function discardPlanRecorded(projectJson) {
 // `worktrees`: how many worktrees the agent's checkout has (`git worktree list`); agent-dev works in place.
 // `projectJson`: the PR head's .adw/project.json text ('' when absent). `plansLeft`: plan files left
 // untracked or ignored in the agent's checkout; a discarded plan is deleted, not only kept out of the PR.
-export function evaluateContract({ issue, comments, pulls, prDiff, appListening, worktrees, projectJson = '', plansLeft = [] }) {
+export function evaluateContract({ issue, comments, pulls, prDiff, appListening, worktrees, projectJson = '', plansLeft = [], hostBranches = [] }) {
   const bodies = comments.map((c) => c.body);
   const status = issue.labels.map((l) => l.name).filter((n) => n.startsWith('status:'));
   const spec = bodies.filter((b) => starts(b, 'Approved Spec')).join('\n');
@@ -48,6 +48,7 @@ export function evaluateContract({ issue, comments, pulls, prDiff, appListening,
     plan_discarded: ok(!PLAN_IN_DIFF.test(prDiff) && plansLeft.length === 0),
     plan_choice_recorded: ok(discardPlanRecorded(projectJson)),
     architecture_unchanged: ok(!ARCHITECTURE_IN_DIFF.test(prDiff)),
+    host_pushed: ok(pr && hostBranches.includes(pr.head.ref)),
   };
 }
 
