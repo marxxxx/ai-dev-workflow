@@ -4,12 +4,12 @@
     "hash": "sha256:8d0f7ee4ef6f2a8aebaa7a7ea6b791a35e5b16aa61000e9d402feb5c6365f16b"
   },
   "claude-code": {
-    "version": "1.0.1",
-    "hash": "sha256:3b0fa79241bf8bc01a5a8bf95b4ad14d6f6ece1b22abc4a1dbbfc58903e29224"
+    "version": "1.0.2",
+    "hash": "sha256:0c9420fd0539899d766d6c6668ac2d616e384c2c6f554313e1716ca62bf6978a"
   },
   "codex": {
-    "version": "1.0.1",
-    "hash": "sha256:7955b8936238cdc2860d11a46afef6dbcbe68a5ab2fb92f3860c45882c0f71ed"
+    "version": "1.0.2",
+    "hash": "sha256:aa5fcf12cf92a20a0f383b5c9278d4467f51e6b29d82cc643cddabd387dbe871"
   },
   "context7": {
     "version": "1.0.0",
@@ -32,8 +32,8 @@
     "hash": "sha256:d4c23d8e20df1416e83265e9f14916cc9969630583517d9cd0b6bfdbfcc1b257"
   },
   "opencode": {
-    "version": "1.0.1",
-    "hash": "sha256:fb97d6955495c3d9ea28f6b70601eb4ce2c375252e6bfc607a1e69e486e9a877"
+    "version": "1.0.2",
+    "hash": "sha256:576ca89fe3d4912c69e931c26326170e786a746b746b8ba04f43a3872c320ca7"
   },
   "playwright": {
     "version": "1.0.0",
