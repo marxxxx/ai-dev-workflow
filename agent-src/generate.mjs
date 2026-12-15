@@ -48,6 +48,7 @@ import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from '
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
+import { migrateWorkspaceVolume } from './lib/workspace-volume.mjs';
 import { majorHint, readUpdateMode, refresh } from './lib/refresh.mjs';
 import { migrateCompose } from './lib/devcontainer-migrate.mjs';
 import { keepOwnLaunchers, keptLauncherNote } from './lib/launchers.mjs';
@@ -227,6 +228,9 @@ function upgrade(projectRoot, dryRun) {
     console.log('Dry run: the remaining upgrade steps are listed once the compose setup is migrated.');
     return 0;
   }
+  const workspace = migrateWorkspaceVolume(projectRoot, { dryRun });
+  for (const { file, changes: what } of workspace.files) console.log(`${dryRun ? 'Would update' : 'Updated'} ${file}: ${what.join('; ')}`);
+  for (const line of workspace.manual) console.warn(line);
   const bumped = bumpProjectPins(projectRoot, { dryRun, mode });
   for (const { file, changes: pins } of bumped) {
     console.log(`${dryRun ? 'Would bump' : 'Bumped'} ${file}: ${pins.map((c) => `${c.from} → ${c.to}`).join(', ')}`);
@@ -234,6 +238,7 @@ function upgrade(projectRoot, dryRun) {
   if (bumped.length && !dryRun) {
     console.log(`The next ./${LAUNCHERS.sh} recreates the container with the new pins; logins and caches on volumes are kept.`);
   }
+  for (const note of workspace.notes) console.log(note);
   let outputs;
   try {
     outputs = renderAll(projectRoot); // again: the launchers render once devcontainer.json exists

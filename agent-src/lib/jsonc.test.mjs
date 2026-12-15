@@ -17,3 +17,21 @@ test('parseJsonc: comments, trailing commas, // inside strings', () => {
 test('parseJsonc: an error names the label', () => {
   assert.throws(() => parseJsonc('{ nope', 'my.json'), /my\.json/);
 });
+
+import { topLevelValue, arrayElements } from './jsonc.mjs';
+
+test('topLevelValue: the span of a top-level value, not of a nested key with the same name', () => {
+  const text = '// c\n{ "a": { "b": 1 }, /* x */ "b": [1, "]"] , "s": "v" }';
+  const at = (key) => { const s = topLevelValue(text, key); return s && text.slice(s.start, s.end); };
+  assert.equal(at('b'), '[1, "]"]');
+  assert.equal(at('a'), '{ "b": 1 }');
+  assert.equal(at('s'), '"v"');
+  assert.equal(topLevelValue(text, 'missing'), null);
+});
+
+test('arrayElements: element spans without separators; leading comments belong to the element', () => {
+  const text = '[\n  // first\n  { "x": "a,b" },\n  "s", /* c */ 3,\n]';
+  const spans = arrayElements(text, 0).map(({ start, end }) => text.slice(start, end));
+  assert.deepEqual(spans, ['// first\n  { "x": "a,b" }', '"s"', '/* c */ 3']);
+  assert.deepEqual(arrayElements('[ ]', 0), []);
+});

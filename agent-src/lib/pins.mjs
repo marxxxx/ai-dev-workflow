@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE, PACKAGE_SPEC } from './constants.mjs';
 import { loadFeaturesConfig } from './container.mjs';
-import { parseJsonc } from './jsonc.mjs';
+import { parseJsonc, skipTrivia, stringEnd } from './jsonc.mjs';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -24,27 +24,7 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-// --- JSONC scanning (positions only; the text is never re-serialized) ---
-
-/** Index after whitespace and comments starting at `i`. */
-function skipTrivia(text, i) {
-  while (i < text.length) {
-    if (/\s/.test(text[i])) i++;
-    else if (text.startsWith('//', i)) { while (i < text.length && text[i] !== '\n') i++; }
-    else if (text.startsWith('/*', i)) { const e = text.indexOf('*/', i + 2); i = e < 0 ? text.length : e + 2; }
-    else break;
-  }
-  return i;
-}
-
-/** Index just after the string literal that starts at `i`. */
-function stringEnd(text, i) {
-  for (i++; i < text.length; i++) {
-    if (text[i] === '\\') i++;
-    else if (text[i] === '"') return i + 1;
-  }
-  return text.length;
-}
+// --- JSONC scanning (positions only; the text is never re-serialized; scanners in jsonc.mjs) ---
 
 /** Index of the `{` of the options object of `featureKey`, or -1. */
 function featureObjectStart(text, featureKey) {
