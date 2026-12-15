@@ -24,6 +24,8 @@ if ! api "$API/repos/adw/demo-todo" >/dev/null 2>&1; then
   git commit -qm "Initial demo-todo"
   git remote add origin "http://adw:$TOKEN@gitea:3000/adw/demo-todo.git"
   git push -q -u origin main
+  git init -q --bare /tmp/adw-outbox.git
+  git remote add host /tmp/adw-outbox.git
   NEW_ID="$(api "$API/repos/adw/demo-todo/labels" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(l=>l.name==="status:new").id))')"
   BODY="$(node -e 'console.log(JSON.stringify({title:"Fälligkeitsdatum für Todos",body:require("fs").readFileSync("/opt/e2e/issue.md","utf8"),labels:[Number(process.argv[1])]}))' "$NEW_ID")"
   api -X POST "$API/repos/adw/demo-todo/issues" -d "$BODY" >/dev/null

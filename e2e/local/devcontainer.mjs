@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } f
 import path from 'node:path';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
-import { DEVCONTAINER_FILE, LEGACY_HOME } from '../../agent-src/lib/constants.mjs';
+import { DEVCONTAINER_FILE, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_TARGET } from '../../agent-src/lib/constants.mjs';
 import { buildsWithCerts, isUsableCaDir, loadEnv, syncCerts } from '../../agent-src/container/launch.mjs';
 import { exitText, throwIfInterrupted } from '../lib/llm.mjs';
 
@@ -48,6 +48,8 @@ function withoutPublished(runArgs) {
 }
 
 const DEVCONTAINER_ID = '${devcontainerId}';
+const GIT_TARGETS = [HOST_GIT_TARGET, OUTBOX_TARGET];
+const isGitMount = (m) => GIT_TARGETS.includes(path.posix.normalize(parseMount(m).target ?? ''));
 const isLegacyHome = (m) => path.posix.normalize(`${parseMount(m).target ?? ''}/`) === `${LEGACY_HOME}/`;
 
 // A named volume of the project's, as one of this container only: the source gets the CLI's `${devcontainerId}`, which
@@ -68,20 +70,30 @@ function ownVolume(m) {
  * sessions adw-configure would import into every fresh state volume) is masked by an empty tmpfs (image mode: in `mounts`,
  * as the image's label still mounts it; compose mode: in the compose file, as Compose merges a service's volumes by
  * target), and in image mode every named volume becomes the container's own.
+ * The trial binds its throwaway checkout at the workspace (image mode: in `mounts` with an empty `workspaceMount`, as the
+ * image's label carries the project's workspace volume on that target; compose mode: the first volume), as it writes into it
+ * from the host; the project's host-git and outbox mounts (HOST_GIT_TARGET, OUTBOX_TARGET) are dropped (image mode)
+ * or masked by tmpfs (compose mode, where the project's compose file may carry them).
  * Compose mode keeps the e2e layer's ENTRYPOINT as the container's command; ADW_E2E_DEVCONTAINER_UP makes it step aside
  * (image/adw-e2e-entrypoint.sh).
  */
 export function overrideConfig({ config: base, dir, composeMode, services }, { tag, checkout, mounts = [], composeFile }) {
   const config = { ...base };
-  const own = (base.mounts ?? []).filter((m) => !isLegacyHome(m));
+  const workspace = base.workspaceFolder ?? '/workspace';
+  const isWorkspace = (m) => path.posix.normalize(parseMount(m).target ?? '') === workspace;
+  const own = (base.mounts ?? []).filter((m) => !isLegacyHome(m) && !isGitMount(m) && !(!composeMode && isWorkspace(m)));
   // Image mode: the image's devcontainer.metadata label still has the project's mounts, and `up` merges mounts by their
-  // target as written, this config last. An empty tmpfs on each old-home target replaces the label's entry.
-  const masks = composeMode ? [] : [...new Set((base.mounts ?? []).filter(isLegacyHome).map((m) => parseMount(m).target))]
+  // target as written, this config last. An empty tmpfs on each old-home and host-git/outbox target replaces the label's entry.
+  const masks = composeMode ? [] : [...new Set((base.mounts ?? []).filter((m) => isLegacyHome(m) || isGitMount(m)).map((m) => parseMount(m).target))]
     .map((t) => `type=tmpfs,target=${t}`);
-  if (base.mounts || mounts.length) config.mounts = [...(composeMode ? own : own.map(ownVolume)), ...masks, ...mounts];
+  if (composeMode && (base.mounts || mounts.length)) config.mounts = [...own, ...mounts];
   if (!composeMode) {
     for (const k of ['build', 'dockerFile', 'features', 'appPort']) delete config[k];
     config.image = tag;
+    // The trial writes into the checkout from the host side (.acpxrc.json): a bind, not the project's workspace volume. It goes
+    // in mounts, where it replaces the label's volume on the same target; workspaceMount would mount /workspace twice.
+    config.mounts = [`source=${checkout},target=${workspace},type=bind`, ...own.map(ownVolume), ...masks, ...mounts];
+    config.workspaceMount = '';
     if (config.runArgs) config.runArgs = withoutPublished(config.runArgs);
     return { config };
   }
@@ -93,6 +105,7 @@ export function overrideConfig({ config: base, dir, composeMode, services }, { t
   const compose = ['services:', `  ${base.service}:`, `    image: ${tag}`, '    pull_policy: never', '    build: !reset null',
     '    ports: !reset []', '    environment:', "      ADW_E2E_DEVCONTAINER_UP: '1'",
     '    volumes:', `      - ${checkout}:${target}`, '      - type: tmpfs', `        target: ${LEGACY_HOME}`,
+    ...GIT_TARGETS.flatMap((t) => ['      - type: tmpfs', `        target: ${t}`]),
     ...services.filter((s) => s !== base.service).flatMap((s) => [`  ${s}:`, '    ports: !reset []']), ''].join('\n');
   return { config, compose };
 }

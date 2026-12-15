@@ -34,6 +34,13 @@
       }
     ]
   },
+  "seed-without-host": {
+    "image": "ai-dev-workflow-base:test",
+    "remoteUser": "dev",
+    "features": {
+      "toolstack": {}
+    }
+  },
   "foreign-home": {
     "remoteUser": "dev",
     "features": {

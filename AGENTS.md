@@ -86,14 +86,22 @@ pipeline: **config → tokens → units → renderers → outputs**.
 - **`container.mjs`** + `container/` — the Dev Container files `init` offers to write (`.devcontainer/devcontainer.json`
   built from the Features pinned in `config/features.json`, the certificates `Dockerfile` only with certificates,
   `.adw/README.md`) from `@@KEY@@` templates. Written once when missing, then **project-owned**: never rendered or
-  checked by the pipeline. The same module syncs `AGENT_CA_DIR` into `.devcontainer/certs/`.
+  checked by the pipeline. The devcontainer.json has `/workspace` as the named volume `adw-workspace-${devcontainerId}` (in `mounts` with an empty
+  `workspaceMount`: the Dev Container CLI resolves `${devcontainerId}` only in `mounts`), the host
+  `.git` read-only at `/var/lib/adw/host.git` and `.adw/outbox` at `/var/lib/adw/outbox.git`; no `node_modules` masks. `init` git-ignores
+  `.adw/outbox` (except `.gitkeep`), creates it and adds the host remote `adw` (never fatal). The same module syncs `AGENT_CA_DIR` into `.devcontainer/certs/`.
+  The toolstack Feature's `adw-seed-workspace` (`onCreateCommand`) clones `/workspace` from host.git and sets the container remote `host`.
 - **`launchers.mjs`** + `container/{adw.sh,adw.ps1,launch.mjs}` — the launchers are **generated** (banner, written by
   `generate`/`init`/`upgrade` once the project has a `devcontainer.json`, checked by `check`): `adw.sh`/`adw.ps1` hand over to `.adw/launch.mjs`, which runs the
   pinned `@devcontainers/cli` (`up` with its output on stderr, then `exec`; `rebuild`). A changed `.devcontainer/` (hash in
   the git-ignored `.adw/.devcontainer.sha256`) recreates the container. `rebuild` in latest mode runs `refresh` first and
   recreates only when the config then differs from that hash; `rebuild --force`, or pinned mode, always recreates; `AGENT_CA_DIR` is synced only while
-  `.devcontainer/Dockerfile` copies `certs/`. `refresh [--dry-run]` only runs `refresh` on the host, without starting the container. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
+  `.devcontainer/Dockerfile` copies `certs/`. Before `up`, `main` refuses a config that mounts the host `.git` when the project has none, creates `.adw/outbox/.gitkeep` and ensures the `adw` remote (`ensureOutbox`, `ensureHostRemote`, never fatal). `refresh [--dry-run]` only runs `refresh` on the host, without starting the container. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
   kept as `<file>.orig`, never overwritten.
+- **`workspace-volume.mjs`** — the `upgrade` step that switches a Dev Container project (`devcontainer.json`, `compose.yml` in compose mode) to the
+  workspace volume, textually like `pins.mjs`: empties the old `workspaceMount` (also the volume 0.46.0 had put there before its release), adds the volume and the two git mounts, removes only `adw-nm-${devcontainerId}-*`
+  masks, git-ignores the outbox, adds the `adw` remote, and adds the "Your code in the container" section (from the template) to an existing
+  `.adw/README.md`. A customized `workspaceMount` is left and reported. Idempotent; prints a note to commit first and one per mount kept below `/workspace`.
 - **`pins.mjs`** — what `upgrade` edits in the project-owned pin files (`devcontainer.json`, its `compose.yml` and
   Dockerfile): it moves the `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and explicit harness `version` options
   up to this version's `config/features.json`, the base image digest only in pinned mode, textually (JSONC, comments
@@ -110,7 +118,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
 - **`e2e/local/`** — the `adw e2e` command (`cli.mjs`, dispatched from `generate.mjs`): replays
   `agent-dev` on a consumer project's real ticket in a throwaway clone on the `file` backend, on the project's
   Dev Container image (`devcontainer build`) plus a locally built layer with `acpx` (`image.mjs`, `e2e/local/image/`;
-  its pins derive from `inventory.json` `e2eNpmPackages`). Each trial and judge gets its own dev container
+  its pins derive from `inventory.json` `e2eNpmPackages`). Trials keep binding their throwaway checkout (the label's host git and outbox mounts are masked in image mode). Each trial and judge gets its own dev container
   (`devcontainer up` with an override config, no published ports; `devcontainer.mjs`), driven by `docker exec` and removed
   with its volumes and `vsc-…-uid` image. The ticket is read once, never written.
   The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the

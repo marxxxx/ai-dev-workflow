@@ -58,7 +58,11 @@ const worktrees = worktreeList.split('\n').filter((l) => l.startsWith('worktree 
 const plansRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md', ':(exclude,glob)**/node_modules/**']);
 const plansLeft = plansRun.ok ? plansRun.out.split('\0').filter(Boolean) : [];
 write('plans-left.txt', plansRun.ok ? plansLeft.join('\n') : plansRun.out);
-const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft });
+// The bare outbox the seed's `host` remote points at: the branches the agent pushed for the host to fetch.
+const hostRun = run('/workspace', 'git', ['-c', 'safe.directory=*', '--git-dir', '/tmp/adw-outbox.git', 'for-each-ref', '--format=%(refname:short)', 'refs/heads']);
+const hostBranches = hostRun.ok ? hostRun.out.split('\n').filter(Boolean) : [];
+write('host-branches.txt', hostRun.ok ? hostBranches.join('\n') : hostRun.out);
+const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft, hostBranches });
 const reward = { ...checks, own_tests_pass: ownTests };
 write('reward.json', reward);
 write('notes.txt', Object.entries(reward).filter(([, v]) => v !== 1).map(([k, v]) => `${k}=${v}`).join('\n'));

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtureConfig, localizeFeatures, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, SCAN_COMPOSITIONS, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
+import { FIXTURE_ORIGIN, fixtureConfig, localizeFeatures, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, SCAN_COMPOSITIONS, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
 
 const featuresDir = fileURLToPath(new URL('../../features', import.meta.url));
 
@@ -15,6 +16,10 @@ test('fixtureConfig lists the stack Feature last and references local copies', (
   assert.deepEqual(Object.keys(config.features), TEST_COMPOSITIONS.dotnet.map(id => `./${id}`));
   assert.equal(config.remoteUser, 'dev');
   assert.equal(config.workspaceFolder, '/workspace');
+  assert.equal(config.workspaceMount, '');
+  assert.equal(config.mounts[0], 'source=adw-workspace-${devcontainerId},target=/workspace,type=volume');
+  assert.ok(config.mounts.some(mount => mount.includes('target=/var/lib/adw/host.git') && mount.endsWith('readonly')));
+  assert.ok(config.mounts.some(mount => mount.includes('target=/var/lib/adw/outbox.git')));
 });
 
 test('the generic composition has no stack Feature and no docker-in-docker', () => {
@@ -42,6 +47,12 @@ test('prepareFixture copies the current features/src into a fresh directory each
     assert.notEqual(a, b);
     assert.ok(existsSync(path.join(b, '.devcontainer/toolstack/install.sh')));
     assert.ok(existsSync(path.join(b, '.devcontainer/devcontainer.json')));
+    assert.ok(existsSync(path.join(b, '.adw/outbox/.gitkeep')));
+    const git = (...args) => spawnSync('git', ['-C', b, ...args], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+    assert.equal(git('remote', 'get-url', 'origin'), FIXTURE_ORIGIN);
+    assert.match(git('rev-parse', 'HEAD'), /^[0-9a-f]{40}$/);
+    assert.equal(git('status', '--porcelain'), '', 'the fixture checkout is clean (devcontainer files and the outbox are ignored)');
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -152,12 +152,12 @@ stack (`node`, `dotnet` or `generic`) and writes, each only when missing:
 
 | File | Purpose |
 |---|---|
-| `.devcontainer/devcontainer.json` | The base image (pinned by digest), the Features for your harnesses, stack and ticketing backend (pinned versions), the `/workspace` mount, hardening `runArgs` and a `node_modules` volume per dependency tree (`node` stack) |
+| `.devcontainer/devcontainer.json` | The base image (pinned by digest), the Features for your harnesses, stack and ticketing backend (pinned versions), the `/workspace` volume, the two git mounts, hardening `runArgs` |
 | `.devcontainer/Dockerfile` | Only with company certificates: trusts `.devcontainer/certs/` before the Features install |
 | `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | The launchers (generated; they carry a `DO NOT EDIT` banner) |
 | `.adw/README.md` | Start, agent logins, the login for the project's ticketing backend, proxy setup |
 
-It also git-ignores `.adw/.env` and the certificates in `.devcontainer/certs/`, and pins `adw.sh` to LF in
+It also git-ignores `.adw/.env`, `.adw/outbox` (except its `.gitkeep`) and the certificates in `.devcontainer/certs/`, and pins `adw.sh` to LF in
 `.gitattributes`, then prints the exact next steps. Two opt-in questions (both default to no): the
 Docker daemon adds the `docker-in-docker` Feature after printing its isolation warning, and company
 certificates set `AGENT_CA_DIR` in `.adw/.env` to the directory you name (or leave it empty, with a
@@ -200,10 +200,17 @@ container with **Dev Containers: Reopen in Container**.
 A project that still has `.adw/compose.yml` is refused by the launchers, `generate`, `check` and `init`:
 `npx @strobl_dev/adw@<version> upgrade` moves it to a Dev Container (see the README "Updating" notes).
 
-Docker Desktop mediates ownership for Windows bind mounts, and the Dev Container CLI maps the container user's
-UID/GID to the host's on Linux. Paths with spaces work. External linked-worktree Git directories are
-unsupported: use a standalone clone or a layout whose Git directory is entirely inside the mounted
-project. No unrelated host path is mounted automatically.
+`/workspace` is a Docker named volume `adw-workspace-<devcontainerId>`, not a bind of the project (in `mounts`, with
+an empty `workspaceMount`: the Dev Container CLI resolves `${devcontainerId}` only in `mounts`). The host's `.git`
+is mounted read-only at `/var/lib/adw/host.git` and `.adw/outbox` at `/var/lib/adw/outbox.git`. The toolstack
+Feature's `onCreateCommand` (`adw-seed-workspace`) clones `/workspace` from the host's committed state (its current
+branch), sets the container remote `host` (fetch: host `.git`, push: the outbox) and copies the host's other remotes.
+Uncommitted changes and git-ignored files are not carried in. `git push host <branch>` in the container fills the
+outbox; `git fetch adw` on the host (remote `adw` = absolute path of `.adw/outbox`, added by `init`, `upgrade` and
+the launchers) picks it up. The launchers refuse a project root without `.git`; a host checkout that is itself a
+git worktree is unsupported. `rebuild` keeps the volume; deleting it loses unpushed work, and a moved project folder
+gets a fresh one. The Dev Container CLI maps the container user's UID/GID to the host's on Linux. Paths with
+spaces work. No unrelated host path is mounted automatically.
 
 Without the launchers, any Dev Container client works on the project: `devcontainer up --workspace-folder .`
 (then `devcontainer exec`), or VS Code. The state volume `adw-state-<devcontainerId>` keeps the logins; it
@@ -214,7 +221,7 @@ belongs to the container's folder, so another project gets another one.
 This repository is the **generator**, not a consuming project. It dogfoods its own container: the
 project-owned `.devcontainer/devcontainer.json` composes the tool stack Features (the Claude Code / Codex /
 OpenCode harnesses, the managed Serena, Playwright and Context7 MCP servers, Superpowers and the GitHub CLI) with
-volumes for its `node_modules` trees, and `adw.sh` / `adw.ps1` start it. It has no ticketing backend and no
+a workspace volume, and `adw.sh` / `adw.ps1` start it. It has no ticketing backend and no
 generated `agent-dev` skill.
 
 From the repository root (PowerShell: `.\adw.ps1` with the same arguments):
@@ -324,7 +331,7 @@ separate acceptance session described below.
 
 ## Filesystem and process boundary
 
-The only host filesystem bind is the selected project, writable by the agents.
+The only host filesystem binds are the project's `.git` (read-only) and `.adw/outbox` (writable by the agents).
 Logins, caches and project-defined data volumes are additional container
 state. The default `runArgs` use an init process, 1 GiB browser shared memory, dropped capabilities
 and `no-new-privileges`, and no host Docker socket, privileged mode or host networking.
@@ -379,10 +386,9 @@ database and does not see the company roots yet.
 ## Separating host and container dependencies
 
 Everything below `$HOME` is already isolated: the npm cache, uv and Azure CLI state live in the state volume,
-the Playwright browsers in the image. What the bind mount shares are the artifacts that sit *inside* the
-project tree, and it shares them both ways: a `node_modules` full of `win32` binaries breaks builds in the
-container, and the container overwrites `bin`/`obj` with Linux paths and RIDs, which then
-breaks the build on the host.
+the Playwright browsers in the image. The project itself lives in the `/workspace` volume, so `node_modules`,
+`bin` and `obj` in the container never touch the host tree and need no masking volumes. The container's
+checkout is a clone: files reach the host only through `git push host` and `git fetch adw`.
 
 **.NET needs no configuration.** The `dotnet-stack` Feature sets `ArtifactsPath=/var/cache/adw/dotnet/artifacts`
 and `NUGET_PACKAGES=/var/cache/adw/dotnet/nuget/packages`, both in the named volume `adw-dotnet-<devcontainerId>`;
@@ -403,34 +409,14 @@ after which C# semantics also work offline. A host-side restore does not count; 
 (see above). The first Serena call of a session waits until Roslyn has loaded the solution, which takes over a
 minute for a large one; later calls are fast.
 
-**Node needs one volume per dependency tree.** npm has no equivalent redirect, so declare a named volume for
-each `node_modules` of your project in the `mounts` of `.devcontainer/devcontainer.json`. Mounted below the
-bind, it masks the host directory: the host install stays intact and usable, the container gets its own Linux
-tree, and on Docker Desktop it is markedly faster than going through the bind mount. For the `node` stack,
-`init` declares one per `node_modules` tree it finds; add one for every new package directory.
-
-```json
-"mounts": [
-  { "source": "adw-nm-${devcontainerId}-apps-web", "target": "/workspace/apps/web/node_modules", "type": "volume" }
-]
-```
-
-Use **named** volumes, not anonymous ones: anonymous volumes disappear with the container, named ones persist.
-Two consequences: the volume starts out empty, so the first container start needs an `npm ci` (or your
-project's equivalent) inside the container; and where the mount point does not exist on the host, Docker
-creates it as an empty directory, harmless and usually gitignored.
-
-The runtime does the rest on its own. It discovers these mounts through `/proc/self/mountinfo` rather than
-configuration, so this applies to any mount nested below `/workspace`, not only project-declared dependency
-volumes, including a nested bind mount such as a seeded dataset, and gives each one to the runtime user, so
-installing into a fresh volume works without a recursive chown of the project. On every start it also checks
-the project for artifacts that *no* volume masks (an unmasked `node_modules` holding host-platform packages,
-or in-tree `bin`/`obj` without a redirect) and prints what to add: the missing `mounts` entry for the first
-case, the `dotnet-stack` Feature or an `ArtifactsPath` for the second. That check is advisory and never fails the start.
+**Node needs nothing.** The first start needs an `npm ci` (or your project's equivalent) inside the container, as
+the clone carries no installed dependencies. Projects not yet upgraded keep their `adw-nm-*` masks working: the
+runtime discovers any volume nested below `/workspace` through `/proc/self/mountinfo` and gives it to the runtime
+user, without a recursive chown of the project.
 
 `.devcontainer/devcontainer.json` is yours to edit: add Features, publish ports on the host (`appPort`, which
 the devcontainer CLI behind `./adw.sh` publishes; `forwardPorts` only reaches VS Code), pass
-credentials through `containerEnv` (`${localEnv:NAME}`, never the value). Keep the `/workspace` mount, the
+credentials through `containerEnv` (`${localEnv:NAME}`, never the value). Keep the `/workspace` volume, the git mounts, the
 `dev` user and the adw Features: the runtime depends on them. The `runArgs` capability and `security-opt`
 settings are what let the entrypoint drop privileges, so extend the file rather than trimming it (docker-in-docker
 is the exception, see below).
@@ -575,7 +561,7 @@ docker unit tests, the Feature tests (`npm run test:features`), `verify-tools.sh
 (local executables, pinned versions, MCP and browser startup, with the network disabled), a
 `devcontainer up`/`exec` smoke on a fixture project (`docker/tests/devcontainer-smoke.mjs`: MCP server
 lists, Superpowers, logins kept in the state volume, a second start that changes no configuration,
-the `node_modules` mask) and the Serena C# check. In the .NET image curl and Chromium must load
+the seeded workspace volume, the read-only host `.git` and the outbox push) and the Serena C# check. In the .NET image curl and Chromium must load
 `https://localhost` with the trusted development certificate, and Serena must resolve cross-project
 C# references on an offline-restored fixture (`docker/tests/semantic-csharp.mjs`) in a fresh and then a reused
 home volume. The suites use disposable fixture projects and remove only their own volumes.

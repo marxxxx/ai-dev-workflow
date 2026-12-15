@@ -1,6 +1,6 @@
 {
   "id": "toolstack",
-  "version": "1.0.9",
+  "version": "1.0.14",
   "name": "ADW toolstack",
   "description": "Agent toolstack base: persistent state volume, root entrypoint, adw-configure. Mandatory entry for the harness and MCP Features.",
   "containerEnv": {
@@ -11,6 +11,7 @@
     { "source": "adw-state-${devcontainerId}", "target": "/var/lib/adw/state", "type": "volume" }
   ],
   "entrypoint": "/usr/local/share/adw/entrypoint.sh",
+  "onCreateCommand": "adw-seed-workspace",
   "postStartCommand": "adw-configure",
   "installsAfter": ["ghcr.io/devcontainers/features/node"]
 }

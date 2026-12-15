@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROJECT_FILE } from './lib/constants.mjs';
+import { PROJECT_FILE, WORKSPACE_VOLUME_MOUNT } from './lib/constants.mjs';
+import { parseJsonc } from './lib/jsonc.mjs';
 import { runCli, runCliViaSymlink, canSymlink, tmpProject, makeTmpRoot, MINIMAL_PROJECT, COMPOSE_TEMPLATE_CONFIG } from './test-helpers.mjs';
 
 // A representative sample of the files each backend/platform emits.
@@ -578,6 +579,31 @@ test('upgrade bumps the pins textually; --dry-run only reports', () => {
     const idle = runWithNpxLog(root, ['upgrade', '--root', root]).stdout;
     assert.doesNotMatch(idle, /Bumped/);
     assert.doesNotMatch(idle, /recreates the container/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade moves a Dev Container project to the workspace volume', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const file = path.join(root, '.devcontainer', 'devcontainer.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.copyFileSync(new URL('./lib/fixtures/workspace-volume/devcontainer.json', import.meta.url), file);
+    const dry = runWithNpxLog(root, ['upgrade', '--dry-run', '--root', root]);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /Would update \.devcontainer\/devcontainer\.json: workspaceMount: /);
+    const real = runWithNpxLog(root, ['upgrade', '--root', root]);
+    assert.equal(real.status, 0, real.stderr);
+    assert.match(real.stdout, /Updated \.devcontainer\/devcontainer\.json: workspaceMount: .*removed 12 node_modules volumes/);
+    const upgraded = parseJsonc(fs.readFileSync(file, 'utf8'), 'x');
+    assert.equal(upgraded.workspaceMount, '');
+    assert.equal(upgraded.mounts[0], WORKSPACE_VOLUME_MOUNT);
+    assert.ok(real.stdout.includes('Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.'));
+    assert.ok(real.stdout.includes('docker volume rm $(docker volume ls -q --filter name=adw-nm-)'));
+    assert.ok(fs.existsSync(path.join(root, '.adw', 'outbox', '.gitkeep')));
+    const idle = runWithNpxLog(root, ['upgrade', '--root', root]);
+    assert.doesNotMatch(idle.stdout, /Updated|Commit your host work/);
   } finally {
     cleanup();
   }

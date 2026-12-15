@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { PROJECT_FILE } from './constants.mjs';
 import { PassThrough } from 'node:stream';
 import { cmdInit, createScriptedPrompter, buildProjectConfig } from '../generate.mjs';
@@ -178,15 +179,47 @@ test('cmdInit with container.dind y adds the docker-in-docker Feature, prints th
   }
 });
 
-test('cmdInit container.harnesses selects the harness Features and a node stack masks node_modules', async () => {
+test('cmdInit container.harnesses selects the harness Features; a node stack has no node_modules mask, only the outbox', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
     const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude,opencode', dind: 'n', certs: 'n' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
     const text = readDevcontainer(root);
     assert.deepEqual(harnessFeatures(text), ['claude-code', 'opencode']);
-    assert.ok(JSON.parse(text.replace(/^\s*\/\/.*$/gm, '')).mounts.some((m) => m.target === '/workspace/node_modules'));
+    const { mounts } = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
+    assert.ok(!mounts.some((m) => m.target === '/workspace/node_modules'));
+    assert.ok(mounts.includes('source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind'));
   } finally {
+    cleanup();
+  }
+});
+
+test('cmdInit adds the adw remote in a git repository', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    execFileSync('git', ['init', '-q', root]);
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    const url = execFileSync('git', ['-C', root, 'remote', 'get-url', 'adw'], { encoding: 'utf8' }).trim();
+    assert.ok(url.endsWith('/.adw/outbox'), url);
+    assert.match(out.text(), /Added the git remote adw/);
+    assert.doesNotMatch(out.text(), /not a git repository/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit warns when the folder is not a git repository', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.match(out.text(), /not a git repository.*git init/);
+  } finally {
+    out.restore();
     cleanup();
   }
 });

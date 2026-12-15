@@ -827,7 +827,8 @@ test('judge dev containers get the login files by stdin, never as mounts', async
     for (const text of [up.argv.join(' '), config, s.seen.verifierArgv.join(' ')]) {
       assert.doesNotMatch(text, /auth\.json|r-secret/);
     }
-    assert.equal(JSON.parse(config).mounts, undefined);
+    // Only the judge's checkout is mounted (at the workspace), nothing with a login.
+    assert.deepEqual(JSON.parse(config).mounts.map((m) => m.replace(/^source=.*,target=/, 'target=')), ['target=/workspace,type=bind']);
     assert.equal(s.seen.verifierArgv.includes('-v'), false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

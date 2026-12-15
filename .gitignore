@@ -25,3 +25,5 @@ features/src/*/node_modules/
 /.opencode/skills/adr/
 /.opencode/skills/agent-dev/
 /.opencode/skills/architecture/
+.adw/outbox/*
+!.adw/outbox/.gitkeep

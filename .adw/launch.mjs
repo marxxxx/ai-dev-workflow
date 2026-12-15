@@ -1,4 +1,4 @@
-// DO NOT EDIT — generated from @strobl_dev/adw@0.45.1
+// DO NOT EDIT — generated from @strobl_dev/adw@0.46.0
 // Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
 // ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild [--force] looks up newer
 // versions (container.updates "latest") and recreates the container when the config then differs from
@@ -14,12 +14,16 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const CLI = '@devcontainers/cli@0.92.0';
-const ADW = '@strobl_dev/adw@0.45.1';
+const ADW = '@strobl_dev/adw@0.46.0';
 export const ADW_NAME = ADW.slice(0, ADW.lastIndexOf('@'));
 
 const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
 export const HASH_FILE = '.adw/.devcontainer.sha256';
 const CHANGED = 'The Dev Container config changed; recreating the container.';
+// Repeated from lib/constants.mjs (this file is copied into projects and imports nothing from the package; a test pins them).
+export const OUTBOX_DIR = '.adw/outbox';
+export const HOST_REMOTE = 'adw';
+export const HOST_GIT_TARGET = '/var/lib/adw/host.git';
 
 /** Whether `dir` is an existing absolute directory (what AGENT_CA_DIR must be). */
 export const isUsableCaDir = (dir) =>
@@ -64,6 +68,48 @@ export function syncCerts(caDir, destDir) {
 export function buildsWithCerts(root) {
   const file = path.join(root, '.devcontainer', 'Dockerfile');
   return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('COPY certs/');
+}
+
+/** Create `.adw/outbox/.gitkeep` when it is missing (the container's outbox mount needs the folder). Returns whether it wrote it. */
+export function ensureOutbox(root) {
+  const keep = path.join(root, OUTBOX_DIR, '.gitkeep');
+  if (fs.existsSync(keep)) return false;
+  fs.mkdirSync(path.dirname(keep), { recursive: true });
+  fs.writeFileSync(keep, '');
+  return true;
+}
+
+/**
+ * Make sure the project's git has the remote `adw` pointing at the outbox folder (what the container
+ * pushes its work to), so `git fetch adw` brings it in. An `adw` remote on the outbox of another folder
+ * (the project moved) is pointed at this one ('updated'); one pointing anywhere else is left alone
+ * ('present'). Never throws; 'skipped' without a `.git` or when git fails.
+ */
+export function ensureHostRemote(root, { spawn = spawnSync, platform = process.platform } = {}) {
+  try {
+    if (!fs.existsSync(path.join(root, '.git'))) return 'skipped';
+    const git = (...args) => spawn('git', ['-C', root, ...args], { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
+    const url = path.resolve(root, OUTBOX_DIR).replace(/\\/g, '/');
+    const current = git('remote', 'get-url', HOST_REMOTE);
+    if (current.status !== 0) return git('remote', 'add', HOST_REMOTE, url).status === 0 ? 'added' : 'skipped';
+    const norm = (u) => {
+      const s = String(u ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+      return platform === 'win32' ? s.toLowerCase() : s;
+    };
+    const have = norm(current.stdout);
+    if (have === norm(url) || !have.endsWith(`/${norm(OUTBOX_DIR)}`)) return 'present';
+    return git('remote', 'set-url', HOST_REMOTE, url).status === 0 ? 'updated' : 'skipped';
+  } catch {
+    return 'skipped';
+  }
+}
+
+/** Whether the project's Dev Container config mounts the host's `.git` (then the project must be a git repository). */
+export function mountsHostGit(root) {
+  return ['devcontainer.json', 'compose.yml'].some((name) => {
+    const file = path.join(root, '.devcontainer', name);
+    return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(HOST_GIT_TARGET);
+  });
 }
 
 /** Written by the Dev Container CLI itself (on every `up`, also VS Code's): never a config change of the project's. */
@@ -179,6 +225,10 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
     log(`Old compose setup found: run npx ${ADW} upgrade`);
     return 1;
   }
+  if (mountsHostGit(root) && !fs.existsSync(path.join(root, '.git'))) {
+    log('adw needs a git repository here: run git init and commit, then start again.');
+    return 1;
+  }
   const full = loadEnv(root, env);
   if (full.AGENT_CA_DIR) {
     if (!buildsWithCerts(root)) {
@@ -195,6 +245,12 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   if (argv[0] === 'refresh' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--dry-run'))) {
     return run(refreshArgs(root, { dryRun: argv.length === 2 }), 'inherit', refreshCwd(root));
   }
+  try {
+    ensureOutbox(root);
+  } catch (err) {
+    log(`Could not create ${OUTBOX_DIR}/.gitkeep (${err.message}); the container may fail to start, as it mounts that folder.`);
+  }
+  ensureHostRemote(root, { spawn, platform });
   const rebuild = argv[0] === 'rebuild' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--force'));
   const force = rebuild && argv.length === 2;
   const hashFile = path.join(root, HASH_FILE);

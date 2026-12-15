@@ -12,12 +12,18 @@ const good = {
   worktrees: 1,
   projectJson: JSON.stringify({ agentDev: { discardPlan: true } }),
   plansLeft: [],
+  hostBranches: ['1_due_dates'],
 };
 
 test('a correct run passes every verifier-side contract check', () => {
   const c = evaluateContract(good);
   assert.ok(Object.values(c).every((v) => v === 1), JSON.stringify(c));
-  assert.equal(Object.keys(c).length, 17);
+  assert.equal(Object.keys(c).length, 18);
+});
+
+test('host_pushed fails when the PR branch is not in the host outbox', () => {
+  assert.equal(evaluateContract({ ...good, hostBranches: ['1_due_dates'] }).host_pushed, 1);
+  assert.equal(evaluateContract({ ...good, hostBranches: [] }).host_pushed, 0);
 });
 
 test('a short in-chat agreement counts as a complete spec comment', () => {

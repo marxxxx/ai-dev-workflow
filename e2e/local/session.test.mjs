@@ -322,7 +322,7 @@ test('startSession mounts the sandbox origin at its host path, so the clone\'s r
     const { exec } = recorder();
     startSession({ root, work, origin: '/trial/origin.git', harness: 'opencode', model: null, project: 'p1', ...dc, creds, exec, env: {} });
     const config = JSON.parse(readFileSync(path.join(dc.containerDir, 'p1', 'devcontainer.json'), 'utf8'));
-    assert.deepEqual(config.mounts, ['source=/trial/origin.git,target=/trial/origin.git,type=bind']);
+    assert.deepEqual(config.mounts, [`source=${work},target=/workspace,type=bind`, 'source=/trial/origin.git,target=/trial/origin.git,type=bind']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

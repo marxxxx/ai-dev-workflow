@@ -1,0 +1,125 @@
+# Services of the Dev Container (devcontainer.json names this file in "dockerComposeFile"), migrated
+# from .adw/compose*.yml by `adw upgrade`. This file is yours to edit; adw only ever moves the base
+# image digest in it (`adw upgrade`, `./adw.sh rebuild`). Per-machine values come from ../.adw/.env
+# (env_file) or your shell (${VAR}).
+name: fixture-ai
+services:
+  ai-dev-workflow:
+    build:
+      context: ..
+      dockerfile: .adw/Dockerfile
+      args:
+        BASE_IMAGE: "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        PLAYWRIGHT_VERSION: "1.50.0"
+    volumes:
+      - "..:/workspace:cached"
+      - "deps-apps-admin:/workspace/apps/admin/node_modules"
+      - "deps-apps-api:/workspace/apps/api/node_modules"
+      - "deps-apps-docs:/workspace/apps/docs/node_modules"
+      - "deps-apps-web:/workspace/apps/web/node_modules"
+      - "deps-apps-worker:/workspace/apps/worker/node_modules"
+      - "deps-root:/workspace/node_modules"
+      - "deps-packages-auth:/workspace/packages/auth/node_modules"
+      - "deps-packages-config:/workspace/packages/config/node_modules"
+      - "deps-packages-db:/workspace/packages/db/node_modules"
+      - "deps-packages-types:/workspace/packages/types/node_modules"
+      - "deps-packages-ui:/workspace/packages/ui/node_modules"
+      - "deps-packages-utils:/workspace/packages/utils/node_modules"
+      - "deps-tools-e2e:/workspace/tools/e2e/node_modules"
+      - "pnpm-store:/home/dev/.local/share/pnpm/store"
+      - "agent-home:/var/lib/adw/legacy-home:ro"
+    env_file:
+      - path: ../.adw/.env
+        required: false
+    environment:
+      DATABASE_URL: "postgres://app:app@db:5432/app"
+      MAPS_API_KEY: "${MAPS_API_KEY:-}"
+      NODE_ENV: development
+      TEST_DATABASE_URL: "postgres://app:app@db-test:5432/app_test"
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+      - "5173:5173"
+      - "127.0.0.1:9229:9229"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    shm_size: "2gb"
+    depends_on:
+      db:
+        condition: service_healthy
+        required: true
+      db-test:
+        condition: service_healthy
+        required: true
+    command: sleep infinity
+  db:
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_USER: app
+    healthcheck:
+      interval: "5s"
+      retries: 20
+      test:
+        - CMD-SHELL
+        - pg_isready -U app -d app
+      timeout: "5s"
+    image: "postgres:17-alpine"
+    volumes:
+      - source: db-data
+        target: /var/lib/postgresql/data
+        type: volume
+        volume: {}
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ../db-init
+        target: /docker-entrypoint-initdb.d
+        type: bind
+  db-test:
+    environment:
+      POSTGRES_DB: app_test
+      POSTGRES_PASSWORD: app
+      POSTGRES_USER: app
+    healthcheck:
+      interval: "5s"
+      retries: 20
+      test:
+        - CMD-SHELL
+        - pg_isready -U app -d app_test
+      timeout: "5s"
+    image: "postgres:17-alpine"
+    tmpfs:
+      - /var/lib/postgresql/data
+volumes:
+  db-data:
+    name: fixture-ai_db-data
+  deps-apps-admin:
+    name: fixture-ai_deps-apps-admin
+  deps-apps-api:
+    name: fixture-ai_deps-apps-api
+  deps-apps-docs:
+    name: fixture-ai_deps-apps-docs
+  deps-apps-web:
+    name: fixture-ai_deps-apps-web
+  deps-apps-worker:
+    name: fixture-ai_deps-apps-worker
+  deps-packages-auth:
+    name: fixture-ai_deps-packages-auth
+  deps-packages-config:
+    name: fixture-ai_deps-packages-config
+  deps-packages-db:
+    name: fixture-ai_deps-packages-db
+  deps-packages-types:
+    name: fixture-ai_deps-packages-types
+  deps-packages-ui:
+    name: fixture-ai_deps-packages-ui
+  deps-packages-utils:
+    name: fixture-ai_deps-packages-utils
+  deps-root:
+    name: fixture-ai_deps-root
+  deps-tools-e2e:
+    name: fixture-ai_deps-tools-e2e
+  pnpm-store:
+    name: fixture-ai_pnpm-store
+  agent-home:
+    name: fixture-ai_agent-home

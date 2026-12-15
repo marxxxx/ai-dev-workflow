@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, DEVCONTAINER_FILE, argValue } from './constants.mjs';
+import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, DEVCONTAINER_FILE, HOST_REMOTE, argValue } from './constants.mjs';
 import { detectRepoSlug } from './identity.mjs';
 import { readJson, buildProjectConfig } from './config.mjs';
 import { STACKS, HARNESSES, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
@@ -254,7 +254,7 @@ function refreshNewContainer(projectRoot, runRefresh) {
 /** Write the container files for `config` and print what happened plus the next steps. */
 export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env }, config, { runRefresh = refresh } = {}) {
   const backend = config.ticketing?.backend || 'file';
-  const { written, skipped, kept, synced } = writeContainerFiles(projectRoot, {
+  const { written, skipped, kept, synced, remote } = writeContainerFiles(projectRoot, {
     name: config.project?.name || path.basename(projectRoot),
     stack,
     harnesses,
@@ -267,6 +267,10 @@ export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env
   for (const f of written) console.log(`Wrote ${f}`);
   for (const f of skipped) console.log(`${f} exists — left untouched.`);
   if (written.includes(DEVCONTAINER_FILE)) refreshNewContainer(projectRoot, runRefresh);
+  if (remote === 'added') console.log(`Added the git remote ${HOST_REMOTE}: the work the container pushes arrives with git fetch ${HOST_REMOTE}.`);
+  if (!fs.existsSync(path.join(projectRoot, '.git'))) {
+    console.log('\nWarning: this folder is not a git repository. The Dev Container mounts its .git: run git init and commit before ./adw.sh.');
+  }
   if (synced) console.log(`Certificates in ${CERTS_DIR}/: ${synced.copied.length} copied, ${synced.removed.length} removed.`);
   for (const k of kept) console.log(`${k} is already set in .adw/.env — left untouched.`);
   if (env.AGENT_CA_DIR === '' && !kept.includes('AGENT_CA_DIR')) {

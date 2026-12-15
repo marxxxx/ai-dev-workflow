@@ -36,18 +36,41 @@ It needs a Debian or Ubuntu base image with Node 24 or newer. On a base without 
 `ghcr.io/devcontainers/features/node` with `"version": "24"`: every Feature of the collection that needs Node
 installs after it.
 
-## Without adw
+## Workspace volume
 
-The workspace is `ADW_WORKSPACE`, else the git toplevel, else the working directory. adw mounts the project at
-`/workspace`; the root entrypoint takes that path by default. A plain Dev Container mounts it at
-`/workspaces/<name>`, so either mount it at `/workspace` as adw does:
+The workspace is `ADW_WORKSPACE`, else the git toplevel, else the working directory. adw keeps `/workspace` in a
+named volume and mounts the host's `.git` read-only next to a writable bare repository, the outbox. Without adw, set
+the same in `devcontainer.json`. The empty `workspaceMount` matters: without it the project folder is bound at
+`/workspace` (with its writable `.git`). The volume goes in `mounts`, because the Dev Container CLI resolves
+`${devcontainerId}` only there:
 
 ```json
-"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
-"workspaceFolder": "/workspace"
+"workspaceMount": "",
+"workspaceFolder": "/workspace",
+"mounts": [
+  "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
+  "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
+  "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind"
+]
 ```
 
-or tell the Feature where it is:
+`.adw/outbox` must exist on the host before the container starts (commit an empty `.adw/outbox/.gitkeep` and
+git-ignore the rest of the folder). On the host, `git remote add adw "$(git rev-parse --show-toplevel)/.adw/outbox"`
+adds the remote the pushes arrive in.
+
+The Feature's `onCreateCommand` (`adw-seed-workspace`) fills the empty volume once: it clones the host repository
+(same branch, same commit), names that remote `host` (fetch from `host.git`, push to the outbox), and carries over the
+host's own remotes, their tracking refs and the branch upstreams, except the host's `adw` remote and remotes on host
+paths the container cannot reach. It initialises the outbox when it holds no repository and runs
+`git submodule update --init --recursive` when there is a `.gitmodules`. Folders of mounts below `/workspace` do not
+stop it. A workspace that already holds a repository is left alone, one with other content but no `.git` is skipped,
+and a failure only warns. On the host, `git fetch adw` brings the pushed branches in. Both mounts belong to the host user, so the
+Feature trusts them (`safe.directory`) in the system git config: an IDE may replace `~/.gitconfig` with the host's when it
+connects (VS Code does). `ADW_HOST_GIT` and `ADW_OUTBOX`
+override the two paths.
+
+To keep the project folder itself instead, mount it at `/workspace` as a bind (`"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind"`,
+`"workspaceFolder": "/workspace"`; nothing is seeded then), or tell the Feature where it is:
 
 ```json
 "containerEnv": { "ADW_WORKSPACE": "${containerWorkspaceFolder}" }
