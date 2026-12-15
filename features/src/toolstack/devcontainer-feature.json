@@ -11,6 +11,7 @@
     { "source": "adw-state-${devcontainerId}", "target": "/var/lib/adw/state", "type": "volume" }
   ],
   "entrypoint": "/usr/local/share/adw/entrypoint.sh",
+  "onCreateCommand": "adw-seed-workspace",
   "postStartCommand": "adw-configure",
   "installsAfter": ["ghcr.io/devcontainers/features/node"]
 }

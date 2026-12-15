@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+// The toolstack Feature's onCreateCommand (runs as the remote user): seeds the empty /workspace volume
+// with a clone of the read-only host .git and wires the `host` remote (fetch from the host repository,
+// push to the outbox). Exits 0 even when the seed fails, so a broken mount never blocks the container.
+// Started as root while /usr/local/share/adw/remote-user names another user, it refuses (exit 1).
+import { readFileSync } from 'node:fs';
+import { REMOTE_USER_FILE, rootRefusal } from '../lib/configure.mjs';
+import { seedWorkspace, spawnRun } from '../lib/seed-workspace.mjs';
+
+let remoteUser;
+try { remoteUser = readFileSync(REMOTE_USER_FILE, 'utf8').trim(); } catch { remoteUser = undefined; }
+const refusal = rootRefusal({ uid: process.getuid(), remoteUser });
+if (refusal) {
+  console.error(`adw-seed-workspace: ${refusal}`);
+  process.exit(1);
+}
+
+try {
+  seedWorkspace({
+    workspace: process.env.ADW_WORKSPACE || '/workspace',
+    hostGit: process.env.ADW_HOST_GIT || '/var/lib/adw/host.git',
+    outbox: process.env.ADW_OUTBOX || '/var/lib/adw/outbox.git',
+    run: spawnRun,
+    log: message => console.log(`adw-seed-workspace: ${message}`),
+    warn: message => console.warn(`adw-seed-workspace: warning: ${message}`),
+  });
+} catch (error) {
+  console.warn(`adw-seed-workspace: warning: ${error.message}`);
+}
+process.exitCode = 0;

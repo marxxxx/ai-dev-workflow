@@ -36,6 +36,8 @@ install -m 0755 "$FEATURE_DIR/entrypoint.sh" "$ADW/entrypoint.sh"
 install -m 0755 "$FEATURE_DIR/bin/adw-configure" "$ADW/bin/adw-configure"
 # Also reachable without the Feature's PATH (plain docker exec, IDE processes).
 ln -sfn "$ADW/bin/adw-configure" /usr/local/bin/adw-configure
+install -m 0755 "$FEATURE_DIR/bin/adw-seed-workspace" "$ADW/bin/adw-seed-workspace"
+ln -sfn "$ADW/bin/adw-seed-workspace" /usr/local/bin/adw-seed-workspace
 # Debian's /etc/profile resets PATH, so a login shell (bash -l) would lose the Feature's containerEnv
 # prepends: put them back there, once.
 cat > /etc/profile.d/adw-path.sh <<'PROFILE'
@@ -88,6 +90,8 @@ keep_image_config() {
   chown -R "$REMOTE_USER:$REMOTE_GROUP" "$2"
 }
 owned_dir "$REMOTE_HOME"
+# The workspace volume's mount point: onCreateCommand seeds it as the remote user.
+owned_dir /workspace
 # With .claude.json below: HOME_ENTRIES in lib/runtime.mjs (runtime.test.mjs keeps the two in step).
 paths=(.claude .codex .config/opencode .local/share/opencode .azure .config/gh .config/tea)
 for rel in "${paths[@]}"; do

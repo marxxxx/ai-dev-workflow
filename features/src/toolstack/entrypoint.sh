@@ -70,6 +70,11 @@ repair_all() {
 
   ensure_state_dirs
   repair "$STATE"
+  # A fresh workspace volume is root-owned, but the seed (onCreateCommand) runs as the remote user.
+  # Only while empty: a populated workspace keeps the ownership its files have.
+  if [[ -d "$WORKSPACE" && -z "$(ls -A "$WORKSPACE" 2>/dev/null)" ]]; then
+    chown "$OWNER_UID:$OWNER_GID" -- "$WORKSPACE" 2>/dev/null || warn "could not chown $WORKSPACE"
+  fi
   if [[ -r "$ADW/owned-mounts" ]]; then
     while IFS= read -r path || [[ -n "$path" ]]; do
       [[ -n "$path" ]] && repair "$path"
