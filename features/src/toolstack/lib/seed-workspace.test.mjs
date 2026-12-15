@@ -273,3 +273,25 @@ test('seed: gives up with a warning when the workspace stays unwritable', () => 
   assert.match(ctx.warnings[0], /not writable/);
   assert.equal(calls.some(argv => argv.includes('clone')), false);
 });
+
+test('seed: a host repository without commits is seeded and wired, without a checkout', () => {
+  const ctx = setup();
+  const work = dir('empty-host');
+  git(work, 'init', '-q', '-b', 'main');
+  ctx.hostGit = path.join(work, '.git');
+  assert.equal(seed(ctx).status, 'seeded');
+  assert.deepEqual(ctx.warnings, []);
+  assert.equal(git(ctx.workspace, 'symbolic-ref', '--short', 'HEAD'), 'main');
+  assert.equal(fwd(git(ctx.workspace, 'remote', 'get-url', '--push', 'host')), fwd(ctx.outbox));
+  assert.match(ctx.logs.at(-1), /at main \(no commits yet\)/);
+});
+
+test('seed: a failing checkout warns and the remotes are still wired', () => {
+  const ctx = setup();
+  ctx.run = (argv, opts) => (argv[1] === 'checkout' ? { status: 1, stdout: '', stderr: 'error: boom' } : realRun(argv, opts));
+  assert.equal(seed(ctx).status, 'seeded');
+  assert.equal(ctx.warnings.length, 1);
+  assert.match(ctx.warnings[0], /git checkout in .* failed: error: boom; run git checkout --force there/);
+  assert.equal(fwd(git(ctx.workspace, 'remote', 'get-url', '--push', 'host')), fwd(ctx.outbox));
+  assert.equal(git(ctx.workspace, 'remote', 'get-url', 'origin'), ctx.originUrl);
+});

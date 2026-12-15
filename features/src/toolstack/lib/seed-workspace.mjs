@@ -103,8 +103,11 @@ export function seedWorkspace({
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  const checkout = git(['checkout', '--quiet', '--force'], workspace);
-  if (checkout.status !== 0) return skip(`git checkout in ${workspace} failed: ${detail(checkout)}; run git checkout --force there`);
+  // A host repository without commits has nothing to check out; the remotes are wired all the same.
+  if (git(['rev-parse', '--verify', '--quiet', 'HEAD'], workspace).status === 0) {
+    const checkout = git(['checkout', '--quiet', '--force'], workspace);
+    if (checkout.status !== 0) warn(`git checkout in ${workspace} failed: ${detail(checkout)}; run git checkout --force there`);
+  }
 
   // The outbox: the only repository the container may write to outside /workspace.
   let outboxReady = isDirectory(outbox);
@@ -163,7 +166,7 @@ export function seedWorkspace({
   }
 
   const branch = git(['symbolic-ref', '--short', 'HEAD'], workspace).stdout.trim() || '(detached HEAD)';
-  const sha = git(['rev-parse', '--short=7', 'HEAD'], workspace).stdout.trim();
+  const sha = git(['rev-parse', '--short=7', '--verify', '--quiet', 'HEAD'], workspace).stdout.trim() || 'no commits yet';
   log(`seeded ${workspace} from the host repository at ${branch} (${sha}). `
     + 'Uncommitted host changes are not included, and git-ignored files (.env, local settings) must be copied in by hand. '
     + `The host checkout stays untouched; commits pushed to \`${CONTAINER_REMOTE}\` land in the outbox. `

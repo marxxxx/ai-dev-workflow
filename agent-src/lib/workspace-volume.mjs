@@ -154,8 +154,24 @@ const TOP_VOLUMES = /^volumes:\s*(\{\s*\})?\s*(#.*)?$/;
 function nestedTargets(rel, text) {
   const targets = rel === DEVCONTAINER_FILE
     ? [parseJsonc(text, rel).mounts].flat().filter(Boolean).map((m) => (typeof m === 'string' ? mountFields(m) : m)?.target)
-    : text.split(/\r?\n/).map((l) => listItem(l)?.value.split(':')[1]);
+    : composeVolumeTargets(text);
   return targets.filter((t) => typeof t === 'string' && t.startsWith('/workspace/'));
+}
+
+/** The targets of the compose.yml `text` volumes lists: short syntax (`src:/target`) and long syntax (`target:`). */
+function composeVolumeTargets(text) {
+  const targets = [];
+  let volumes = null; // indentation of the current `volumes:` key, while inside its list
+  for (const line of text.split(/\r?\n/)) {
+    if (isBlank(line)) continue;
+    if (volumes !== null && indentOf(line) <= volumes && !line.startsWith(`${' '.repeat(volumes)}- `)) volumes = null;
+    if (/^\s*volumes:\s*(#.*)?$/.test(line)) { volumes = indentOf(line); continue; }
+    if (volumes === null) continue;
+    const item = listItem(line);
+    const target = item && !/^[\w-]+: /.test(item.value) ? item.value.split(':')[1] : /^\s*(?:- )?target:\s*["']?([^"'\s#]+)/.exec(line)?.[1];
+    if (target) targets.push(target);
+  }
+  return targets;
 }
 
 /** A YAML list item line → `{ indent, value, quoted }`, or null. */
@@ -349,9 +365,9 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = 
     if (ensureOutbox(projectRoot)) files.push({ file: `${OUTBOX_DIR}/.gitkeep`, changes: ['created'] });
     const ignored = OUTBOX_IGNORES.filter((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
     if (ignored.length) files.push({ file: '.gitignore', changes: ignored });
-    if (ensureHostRemote(projectRoot, spawn ? { spawn } : {}) === 'added') {
-      files.push({ file: '.git/config', changes: [`added the remote ${HOST_REMOTE} → ${OUTBOX_DIR}`] });
-    }
+    const remote = ensureHostRemote(projectRoot, spawn ? { spawn } : {});
+    const said = { added: `added the remote ${HOST_REMOTE} → ${OUTBOX_DIR}`, updated: `pointed the remote ${HOST_REMOTE} at this folder's ${OUTBOX_DIR} (the project moved)` }[remote];
+    if (said) files.push({ file: '.git/config', changes: [said] });
   }
   return { files, manual, notes };
 }

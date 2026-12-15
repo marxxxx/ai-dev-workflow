@@ -248,7 +248,7 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   try {
     ensureOutbox(root);
   } catch (err) {
-    log(`Could not create ${OUTBOX_DIR}/.gitkeep (${err.message}); pushes from the container will not reach the host.`);
+    log(`Could not create ${OUTBOX_DIR}/.gitkeep (${err.message}); the container may fail to start, as it mounts that folder.`);
   }
   ensureHostRemote(root, { spawn, platform });
   const rebuild = argv[0] === 'rebuild' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--force'));

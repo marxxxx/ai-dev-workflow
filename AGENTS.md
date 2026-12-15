@@ -99,7 +99,8 @@ pipeline: **config → tokens → units → renderers → outputs**.
   kept as `<file>.orig`, never overwritten.
 - **`workspace-volume.mjs`** — the `upgrade` step that switches a Dev Container project (`devcontainer.json`, `compose.yml` in compose mode) to the
   workspace volume, textually like `pins.mjs`: swaps the old `workspaceMount`, adds the two git mounts, removes only `adw-nm-${devcontainerId}-*`
-  masks, git-ignores the outbox, adds the `adw` remote. A customized `workspaceMount` is left and reported. Idempotent; prints a note to commit first.
+  masks, git-ignores the outbox, adds the `adw` remote, and adds the "Your code in the container" section (from the template) to an existing
+  `.adw/README.md`. A customized `workspaceMount` is left and reported. Idempotent; prints a note to commit first and one per mount kept below `/workspace`.
 - **`pins.mjs`** — what `upgrade` edits in the project-owned pin files (`devcontainer.json`, its `compose.yml` and
   Dockerfile): it moves the `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and explicit harness `version` options
   up to this version's `config/features.json`, the base image digest only in pinned mode, textually (JSONC, comments

@@ -286,6 +286,20 @@ test('migrateWorkspaceVolume: a mount kept below /workspace gets a note, in both
   fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE.replace('- "..:/workspace:cached"', '- "..:/workspace:cached"\n      - "data:/workspace/data"'));
   const compose = migrateWorkspaceVolume(root).notes;
   assert.equal(compose.filter((n) => /^\/workspace\/data stays mounted below/.test(n)).length, 1, compose.join('\n'));
+
+  // Only volumes count, in short and long syntax; a list item elsewhere that merely contains ":/workspace/" does not.
+  fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE
+    .replace('- "..:/workspace:cached"', '- "..:/workspace:cached"\n      - type: volume\n        source: cache\n        target: /workspace/.cache')
+    .replace('    env_file:', '    command:\n      - "PATH=/usr/bin:/workspace/bin"\n    env_file:'));
+  const long = migrateWorkspaceVolume(root).notes.filter((n) => /stays mounted below/.test(n));
+  assert.deepEqual(long.map((n) => n.split(' ')[0]), ['/workspace/.cache']);
+}));
+
+test('migrateWorkspaceVolume: an adw remote left on a moved folder\'s outbox is re-pointed and reported', () => withRepo((root) => {
+  assert.equal(spawnSync('git', ['-C', root, 'remote', 'add', 'adw', '/old/place/.adw/outbox']).status, 0);
+  const { files } = migrateWorkspaceVolume(root);
+  assert.deepEqual(files.find((f) => f.file === '.git/config')?.changes, ["pointed the remote adw at this folder's .adw/outbox (the project moved)"]);
+  assert.ok(hasRemote(root).stdout.trim().endsWith(`${path.basename(root)}/.adw/outbox`));
 }));
 
 test('migrateWorkspaceVolume: compose.yml is migrated too; no devcontainer.json means nothing to do', () => withRepo((root) => {

@@ -18,7 +18,7 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `.adw/project.json` | **you** — project identity + ticketing backend choice | yes |
 | `AGENTS.md` | **you** — create with your coding agent's native `/init`; `agent-dev` reads it first (add an [End-to-end testing](#end-to-end-testing) section for agent-run e2e checks) | yes |
 | `.adw/custom/` | **you** (optional) — per-project tweaks to the skill body (see [Customizing the skill](#customizing-the-skill)) | yes |
-| `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards; adw only ever moves its own version pins in them (`upgrade`, and `./adw.sh rebuild` in latest mode; see [Run in a container](#run-in-a-container)) | yes |
+| `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards; adw only ever moves its own version pins in them (`upgrade`, and `./adw.sh rebuild` in latest mode; see [Run in a container](#run-in-a-container)) and, on a version that changes how the container works, updates them in place (`upgrade` says what it changed) | yes |
 | `.devcontainer/devcontainer-lock.json` | written by the Dev Container CLI on the first start: the digest of each Feature; `./adw.sh rebuild` updates it together with `devcontainer.json` | yes |
 | `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | the launchers: generated, with a `DO NOT EDIT` banner; `generate` writes them and `check` flags drift | yes |
 | `.adw/.env` | per-machine container settings | no (git-ignored) |
