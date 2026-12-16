@@ -47,7 +47,8 @@ import { renderAll, partitionOutputs, writeSelected, checkAll } from './lib/pipe
 import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from './lib/upgrade.mjs';
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
-import { selectedHarnesses } from './lib/harnesses.mjs';
+import { harnessFeatureWarnings, selectedHarnesses } from './lib/harnesses.mjs';
+import { loadFeaturesConfig } from './lib/container.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
 import { migrateWorkspaceVolume } from './lib/workspace-volume.mjs';
 import { majorHint, readUpdateMode, refresh } from './lib/refresh.mjs';
@@ -162,6 +163,7 @@ function main() {
   // Missing skills are not drift: point at them, keep the exit status.
   for (const line of skillWarnings(projectRoot, project)) console.warn(line);
   for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
+  for (const line of harnessFeatureWarnings(projectRoot, selected, loadFeaturesConfig().registry)) console.warn(line);
   process.exit(status);
 }
 
