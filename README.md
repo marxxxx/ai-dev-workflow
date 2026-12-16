@@ -1,6 +1,6 @@
 # ai-dev-workflow
 
-A lean AI development workflow for **Claude Code**, **Codex**, and **OpenCode**: one `agent-dev`
+A lean AI development workflow for **Claude Code**, **Codex**, **OpenCode** and, opt-in, **Mistral Vibe**: one `agent-dev`
 skill that takes a change from an (optional) ticket to a pull request by running the unmodified
 [superpowers](https://github.com/obra/superpowers) workflow, generated per project from one small
 config file.
@@ -26,9 +26,10 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `docs/adr/` (or your project's ADR folder) | **you** — [architecture decision records](#architecture-decisions-adrs), written by the `adr` skill, for example when an `agent-dev` run makes an architecture decision | yes |
 | `docs/architecture/` | **you** — [architecture diagrams](#architecture-diagrams), written and kept current by the `architecture` skill | yes |
 | `.agents/skills/show-me/`, `.claude/skills/show-me/`, `skills-lock.json` | third-party [show-me](#reviewing-specs-and-plans-with-show-me) skill, installed by `init`/`upgrade` with `npx skills` at the commit this adw version pins; never rendered or checked | yes |
-| `.claude/`, `.codex/`, `.opencode/`, `.agents/` | generated output for the harnesses in `harnesses` of `.adw/project.json` (default: all three); `.agents/includes/` is shared | yes (review diffs on update) |
+| `.claude/`, `.codex/`, `.opencode/`, `.agents/` | generated output for the harnesses in `harnesses` of `.adw/project.json` (default: Claude Code, Codex and OpenCode); `.agents/includes/` is shared, and Codex and Mistral Vibe share `.agents/skills/` | yes (review diffs on update) |
 | `.mcp.json` | merged (azure-devops backend only) — the shared `ado` server entry; other servers preserved | yes |
 | `.codex/config.toml` | merged (azure-devops backend only) — the Codex project-local `ado` MCP server entry; other Codex settings preserved | yes |
+| `.vibe/config.toml` | merged (azure-devops backend, `vibe` selected) — the Mistral Vibe `ado` MCP server entry; other Vibe settings preserved | yes |
 
 Everything else (the skill source, ticketing/cost includes, the generator) lives in the package and
 updates with it. See [`agent-src/README.md`](agent-src/README.md) for how the sources are authored.
@@ -88,7 +89,7 @@ and logged in — see [Gitea backend setup](docs/gitea-backend-setup.md).
 | `generate` (default) | Render the platform files of the selected harnesses to the project root and delete the generated files of the others (only files with the generator's banner). Warns when `.devcontainer/devcontainer.json` installs a harness Feature you did not select, or lacks one you did. |
 | `check` | Render in memory and diff against disk; exit 1 on drift, including generated files of an unselected harness still on disk (CI / pre-commit gate) |
 | `upgrade` | The command for every version bump. First moves the files of the pre-v0.40 layout into `.adw/` and deletes the old launchers (the generator writes `adw.sh` / `adw.ps1`), listing each, then moves a Docker Compose container setup to a Dev Container. Deletes the files the pre-v0.23 workflow generated and strips obsolete keys from `.adw/project.json`, then `generate`s, then installs or updates the pinned [show-me](#reviewing-specs-and-plans-with-show-me) skill (unless `"skills": { "show-me": false }`). Only deletes files carrying the generator's banner for a removed unit; other skills and subagents are never touched. A failed skill install is a warning with the manual command, never an error. `--dry-run` lists the changes without writing anything. See [Updating](#updating). |
-| `init` | Interactive onboarding: prompts for project name, repository, ticketing backend (for azure-devops, the org/project and process template, pre-filling the state mapping; for gitea, the `tea` login profile), the PR target branch, the harnesses you use (`claude-code`, `codex`, `opencode`; default all), asks whether to install the [show-me](#reviewing-specs-and-plans-with-show-me) skill (default yes; runs `npx skills add`), then writes `.adw/project.json`. It prints the [tooling](#tooling) for you to install, and points you to create `AGENTS.md` with your coding agent's native `/init`. Falls back to a template scaffold when stdin is not a TTY. Never overwrites without confirmation. |
+| `init` | Interactive onboarding: prompts for project name, repository, ticketing backend (for azure-devops, the org/project and process template, pre-filling the state mapping; for gitea, the `tea` login profile), the PR target branch, the harnesses you use (`claude-code`, `codex`, `opencode`, `vibe`; default the first three), asks whether to install the [show-me](#reviewing-specs-and-plans-with-show-me) skill (default yes; runs `npx skills add`), then writes `.adw/project.json`. It prints the [tooling](#tooling) for you to install, and points you to create `AGENTS.md` with your coding agent's native `/init`. Falls back to a template scaffold when stdin is not a TTY. Never overwrites without confirmation. |
 | `e2e` | `adw e2e <base-commit\|.> <ticket> [harness]`: replay `agent-dev` on one of your tickets in a throwaway clone and score the result. See [E2E on your project](#e2e-on-your-project). |
 
 All commands accept `--root <dir>` to target a project root other than the current directory.
@@ -174,6 +175,18 @@ two moments, and once more for the condensed view of the approved spec it posts 
 `init` and `upgrade` install it into the project at the commit the adw version pins; `generate` and
 `check` print a note (exit code unchanged) when it is missing or outdated. Opt out
 with `"skills": { "show-me": false }` in `.adw/project.json`.
+
+### Using Mistral Vibe
+
+Mistral Vibe is opt-in: add `"vibe"` to `harnesses` in `.adw/project.json` and run `generate`. A project
+without `harnesses` keeps Claude Code, Codex and OpenCode. Vibe reads the skills from `.agents/skills/`,
+the same files Codex reads, so selecting both does not show a skill twice.
+
+- **Trust the project folder** when Vibe asks: it loads the project's skills, `AGENTS.md` and
+  `.vibe/config.toml` only in a trusted folder.
+- **Install superpowers yourself**: `git clone https://github.com/obra/superpowers ~/.vibe/plugins/superpowers`.
+- **Run it on the host.** The Dev Container does not install Vibe yet.
+- **Cost summaries do not count Vibe sessions**: ccusage cannot read them, and the comment says so.
 
 ### End-to-end testing
 
@@ -299,7 +312,7 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
-**Upgrading to v0.47.** `.adw/project.json` gets a `harnesses` list, and adw writes files only for the harnesses in it. `upgrade` records all three (`"harnesses": ["claude-code", "codex", "opencode"]`). To use fewer, remove the others from the list and run `generate`: it deletes their generated files. show-me is installed only for the harnesses you keep. `generate` warns when `.devcontainer/devcontainer.json` installs the Feature of a harness you dropped, or lacks one you kept; adw never edits that file, so remove or add the Feature yourself.
+**Upgrading to v0.47.** `.adw/project.json` gets a `harnesses` list, and adw writes files only for the harnesses in it. `upgrade` records all three (`"harnesses": ["claude-code", "codex", "opencode"]`). To use fewer, remove the others from the list and run `generate`: it deletes their generated files. show-me is installed only for the harnesses you keep. `generate` warns when `.devcontainer/devcontainer.json` installs the Feature of a harness you dropped, or lacks one you kept; adw never edits that file, so remove or add the Feature yourself. Mistral Vibe is a new, opt-in harness: `upgrade` does not add it. To use it, add `"vibe"` to `harnesses`, run `generate`, then `upgrade` to install show-me for it (see [Using Mistral Vibe](#using-mistral-vibe)).
 
 **Upgrading to v0.46.** The project now lives in a Docker volume inside the container instead of a bind mount of your folder, which is much faster on Windows and macOS. `upgrade` switches your project (and git-ignores `.adw/outbox`). Commit your host work first: the next `./adw.sh` recreates the container and clones `/workspace` from your committed state. Uncommitted changes and git-ignored files are not carried in. Your work reaches the host with `git push host <branch>` in the container and `git fetch adw` on the host (`.adw/README.md` explains it). `./adw.sh` now needs a `.git` in the project root. The per-`node_modules` volumes are no longer used; remove the old ones with `docker volume rm $(docker volume ls -q --filter name=adw-nm-)`.
 

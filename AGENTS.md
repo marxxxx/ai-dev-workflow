@@ -5,8 +5,8 @@ Guidance for coding agents working in this repository.
 ## What this repo is
 
 A **generator**, not an application. It renders a lean `agent-dev` skill (a thin wrapper around the
-[superpowers](https://github.com/obra/superpowers) workflow) for **Claude Code**, **Codex**, and
-**OpenCode** from one canonical source (`agent-src/`) plus a small per-project config
+[superpowers](https://github.com/obra/superpowers) workflow) for **Claude Code**, **Codex**,
+**OpenCode** and, opt-in, **Mistral Vibe** from one canonical source (`agent-src/`) plus a small per-project config
 (`.adw/project.json` in the consuming project). Zero-dependency Node (builtins only, `>=24`),
 published to npm as `@strobl_dev/adw` (`npx @strobl_dev/adw@X.Y.Z`), and
 language-agnostic — consuming projects need not be Node projects.
@@ -34,7 +34,7 @@ node agent-src/generate.mjs refresh  --root <project>  # move the Dev Container 
 
 `agent-src/` is the single source of truth. Everything the generator writes into a consuming project
 (`.claude/`, `.codex/`, `.opencode/`, `.agents/`, the launchers `adw.sh`, `adw.ps1` and `.adw/launch.mjs`, plus
-the merged `.mcp.json` / `.codex/config.toml` for azure-devops) is generated; files carry a `DO NOT EDIT` banner. Change behavior in `agent-src/`:
+the merged `.mcp.json` / `.codex/config.toml` / `.vibe/config.toml` for azure-devops) is generated; files carry a `DO NOT EDIT` banner. Change behavior in `agent-src/`:
 a unit's `body.md`, `manifest.json`, `overlays/<platform>.md`, or an `includes/*.md`.
 
 ## Rule 2: keep the `package.json` `files` allowlist in sync
@@ -51,10 +51,12 @@ commit.** Verify with `npm pack --dry-run`.
 pipeline: **config → tokens → units → renderers → outputs**.
 
 - **`harnesses.mjs`** — the one table of supported harnesses (id, output dirs, Dev Container Feature, show-me copy) and the
-  project's selection (`.adw/project.json` `harnesses`, missing = all three, invalid fails with the valid ids). Every pipeline output
+  project's selection (`.adw/project.json` `harnesses`, missing = `DEFAULT_HARNESSES`: claude-code, codex, opencode; `vibe` is opt-in
+  and has no Feature yet (`feature: null`), invalid fails with the valid ids). `vibe` reads the `.agents/skills/<name>/SKILL.md` Codex gets
+  (its renderer emits it byte-identical, so the file is owned by both) and installs show-me through Codex's skills target. Every pipeline output
   is tagged with the harnesses that read it; shared outputs (`.agents/includes/`, launchers) are always written. `generate` deletes the
-  banner-carrying files of unselected harnesses (a same-named file without the banner is kept and reported; `.mcp.json` and
-  `.codex/config.toml` are never deleted), `check` reports leftovers as `[unselected]`, and both warn when `devcontainer.json`
+  banner-carrying files of unselected harnesses (a same-named file without the banner is kept and reported; `.mcp.json`,
+  `.codex/config.toml` and `.vibe/config.toml` are never deleted), `check` reports leftovers as `[unselected]`, and both warn when `devcontainer.json`
   disagrees with the selection (never edited). `init` asks for it, `upgrade` records it, show-me follows it.
 - **`config.mjs`** — merges package-owned `agent-src/config/ai-workflow.json` (workflow states,
   artifacts, include paths — coupled to the skills) with project-owned `.adw/project.json` (identity,
@@ -71,7 +73,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
 - **Runtime includes** (`ticketing.mjs`, `cost.mjs` + `includes/`) — shared procedures are **rendered
   once to `.agents/includes/*.md` and read at runtime, never inlined** into bodies.
   `includes/ticketing-<backend>.md` (github | gitea | file | azure-devops) is where a new backend
-  goes. azure-devops also merges an `ado` MCP server into `.mcp.json` / `.codex/config.toml`.
+  goes. azure-devops also merges an `ado` MCP server into `.mcp.json` / `.codex/config.toml` / `.vibe/config.toml`.
 - **`upgrade.mjs`** — the `upgrade` command's explicit list of generated files and `.adw/project.json`
   keys that earlier versions wrote and the current one no longer does. It deletes a file only if the
   file carries the banner of that exact unit. When you remove or rename a unit, include, or project
