@@ -70,7 +70,7 @@ To re-render a `report.md` from its `run.json` (e.g. after a report template cha
 | Signal | Meaning |
 |---|---|
 | reward | All contract checks, own tests (`TEST_COMMAND`) and every acceptance criterion passed; `—` when the verifier could not judge |
-| contract | Share of contract checks passed (ticket edges, naming, draft PR, e2e via Playwright, show-me `SKILL.md` read for the spec/plan review, app stopped, no screenshots in the repo) |
+| contract | Share of contract checks passed (ticket edges, naming, draft PR, e2e via Playwright, show-me `SKILL.md` read for the spec/plan review, `only_own_harness`: the agent-dev skill exists for exactly one harness, app stopped, no screenshots in the repo) |
 | acceptance / `ac:ACn` | Share of acceptance criteria an agentic verifier observed in the running app, and the pass rate per criterion (`e2e/tasks/_shared/acceptance-criteria.md`) |
 | review | 1–5 per criterion from a code review with read access to the repo: requirements, scope, tests, conventions, architecture, code quality |
 | tokens | Target agent only, from its own session logs (cross-checked with ccusage) |
@@ -83,6 +83,8 @@ Variance is large between identical runs. Compare rates and medians, never singl
 `inconclusive` means the spread is bigger than the difference.
 
 ## Changing the test
+
+- Each harness's trials run in a single-harness seed project (`harnesses` holds only that harness), as a project that selected one would.
 
 - Task files: `e2e/tasks/_shared/` holds everything stack-neutral (instruction, persona, bridge prompt,
   acceptance criteria, the container verifier, Gitea seeding, calibration expectations, spec and summary).

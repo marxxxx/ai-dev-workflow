@@ -198,3 +198,29 @@ test('a committed .adw/e2e never reaches the work clone: its answers and accepta
     assert.equal(g(['status', '--porcelain'], work), '');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the sandbox reproduces the base commit\'s harness selection', () => {
+  const sel = (aiProject, agentHarness) => {
+    const { dir, root, base } = makeRepo(aiProject);
+    try {
+      const { work } = createSandbox({ root, baseCommit: base, ticket: 1, ticketText: TICKET, trialDir: path.join(dir, 'trial'), agentHarness });
+      return { cfg: JSON.parse(readFileSync(path.join(work, PROJECT_FILE), 'utf8')), work };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  let r = sel({ ...AZURE, harnesses: ['claude-code'] }, 'claude-code');
+  assert.deepEqual(r.cfg.harnesses, ['claude-code']);
+  assert.deepEqual(sel(AZURE, 'codex').cfg.harnesses, ['claude-code', 'codex', 'opencode']);
+  r = sel({ ...AZURE, harnesses: ['claude-code'] }, 'codex');
+  assert.deepEqual(r.cfg.harnesses, ['claude-code', 'codex']);
+});
+
+test('a harness outside the selection gets no generated files; the agent\'s own harness always does', () => {
+  const { dir, root, base } = makeRepo({ ...AZURE, harnesses: ['claude-code'] });
+  try {
+    const only = createSandbox({ root, baseCommit: base, ticket: 1, ticketText: TICKET, trialDir: path.join(dir, 't1'), agentHarness: 'claude-code' });
+    assert.ok(existsSync(path.join(only.work, '.claude/skills/agent-dev/SKILL.md')));
+    assert.ok(!existsSync(path.join(only.work, '.agents/skills/agent-dev')));
+    const codex = createSandbox({ root, baseCommit: base, ticket: 1, ticketText: TICKET, trialDir: path.join(dir, 't2'), agentHarness: 'codex' });
+    assert.ok(existsSync(path.join(codex.work, '.agents/skills/agent-dev/SKILL.md')));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

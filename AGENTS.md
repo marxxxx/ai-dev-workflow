@@ -50,6 +50,12 @@ commit.** Verify with `npm pack --dry-run`.
 `agent-src/generate.mjs` is a thin CLI (parse argv → dispatch). `lib/pipeline.mjs` composes a linear
 pipeline: **config → tokens → units → renderers → outputs**.
 
+- **`harnesses.mjs`** — the one table of supported harnesses (id, output dirs, Dev Container Feature, show-me copy) and the
+  project's selection (`.adw/project.json` `harnesses`, missing = all three, invalid fails with the valid ids). Every pipeline output
+  is tagged with the harnesses that read it; shared outputs (`.agents/includes/`, launchers) are always written. `generate` deletes the
+  banner-carrying files of unselected harnesses (a same-named file without the banner is kept and reported; `.mcp.json` and
+  `.codex/config.toml` are never deleted), `check` reports leftovers as `[unselected]`, and both warn when `devcontainer.json`
+  disagrees with the selection (never edited). `init` asks for it, `upgrade` records it, show-me follows it.
 - **`config.mjs`** — merges package-owned `agent-src/config/ai-workflow.json` (workflow states,
   artifacts, include paths — coupled to the skills) with project-owned `.adw/project.json` (identity,
   repository, git, `ticketing.backend`). Package wins on `workflow` and include paths. Flattens the
@@ -189,7 +195,7 @@ or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer 
 ## E2E self-test (`e2e/`)
 
 Hand-maintained, not generated. The Harbor tasks build `FROM` the local test images (`node docker/build.mjs` first). The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
-`agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all three harnesses and on
+`agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all three harnesses (each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the agent-dev skill) and on
 every task in `config.tasks` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) with a
 simulated user and a throwaway Gitea; results land in
 `docs/adw-e2e/<ts>/<task>/<harness>/`. Stack-neutral task files live once in `e2e/tasks/_shared/` and

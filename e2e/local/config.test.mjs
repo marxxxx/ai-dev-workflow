@@ -83,3 +83,14 @@ test('e2e.language defaults to null, accepts en and de, rejects anything else', 
   assert.equal(loadLocalConfig(project({ agent: { harness: 'codex' }, language: 'de' })).language, 'de');
   assert.throws(() => loadLocalConfig(project({ agent: { harness: 'codex' }, language: 'fr' })), /e2e.language must be one of en, de or null/);
 });
+
+test('the agent harness must be in the project\'s harness selection', () => {
+  const withSelection = (harnesses) => {
+    const root = project({});
+    writeFileSync(join(root, PROJECT_FILE), JSON.stringify({ harnesses }));
+    return root;
+  };
+  assert.throws(() => loadLocalConfig(withSelection(['claude-code']), { harness: 'codex' }), /harness codex is not in \.adw\/project\.json "harnesses"/);
+  assert.equal(loadLocalConfig(withSelection(['codex']), { harness: 'codex' }).agent.harness, 'codex');
+  assert.throws(() => loadLocalConfig(withSelection(['nope']), { harness: 'codex' }), /"harnesses" must be a non-empty list/);
+});

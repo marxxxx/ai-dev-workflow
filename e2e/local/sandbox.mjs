@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ISOLATE, COMMIT } from '../lib/bundle.mjs';
-import { renderAll, writeAll } from '../../agent-src/lib/pipeline.mjs';
+import { renderAll, writeSelected } from '../../agent-src/lib/pipeline.mjs';
+import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
 import { removeObsoleteOutputs } from '../../agent-src/lib/upgrade.mjs';
 import { e2eSectionOf } from './contract.mjs';
 import { PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
@@ -18,12 +19,16 @@ const defaultGit = (args, env = {}) => execFileSync('git', [...ISOLATE, ...args]
 const slugify = (title) => title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40).replace(/_+$/, '') || 'ticket';
 
 // Identity from the project's config; a base commit without one gets it from the template and the dir name.
-function sandboxConfig(work, root) {
+function sandboxConfig(work, root, agentHarness) {
   const file = path.join(work, PROJECT_FILE);
   const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
   const base = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const name = path.basename(path.resolve(root));
+  // The base commit's selection, plus the agent's own harness: without its files the trial would run without agent-dev.
+  const selected = selectedHarnesses(base);
+  const harnesses = !agentHarness || selected.includes(agentHarness) ? selected : [...selected, agentHarness];
   return {
+    harnesses,
     project: base.project ?? { name },
     repository: base.repository ?? { slug: name },
     git: { ...(base.git ?? template.git), prTarget: 'main' },
@@ -49,7 +54,7 @@ export function snapshotWorkingTree(root, git = defaultGit) {
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
-export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, e2eSection = null, git = defaultGit }) {
+export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, agentHarness, e2eSection = null, git = defaultGit }) {
   const work = path.join(trialDir, 'work');
   const origin = path.join(trialDir, 'origin.git');
   mkdirSync(trialDir, { recursive: true });
@@ -75,7 +80,7 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   // Gone from the tree only: the base commit's history still holds a committed store.
   rmSync(path.join(work, '.adw', 'e2e'), { recursive: true, force: true });
   mkdirSync(path.join(work, '.adw'), { recursive: true });
-  writeFileSync(path.join(work, PROJECT_FILE), `${JSON.stringify(sandboxConfig(work, root), null, 2)}\n`);
+  writeFileSync(path.join(work, PROJECT_FILE), `${JSON.stringify(sandboxConfig(work, root, agentHarness), null, 2)}\n`);
   const issues = path.join(work, '.tickets', 'issues');
   mkdirSync(issues, { recursive: true });
   const title = JSON.stringify(ticketText.title);
@@ -84,9 +89,10 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   // Same steps as `upgrade`: an older base commit's stale generated files go, the current ones are written.
   const outputs = renderAll(work);
   removeObsoleteOutputs(work);
-  const log = console.log;
+  const { log, warn } = console;
   console.log = () => {};
-  try { writeAll(outputs, work); } finally { console.log = log; }
+  console.warn = () => {};
+  try { writeSelected(outputs, work, selectedHarnesses(JSON.parse(readFileSync(path.join(work, PROJECT_FILE), 'utf8')))); } finally { console.log = log; console.warn = warn; }
 
   // A base commit older than the project's AGENTS.md section gets the working tree's, so the verifier can run the app.
   const agentsFile = path.join(work, 'AGENTS.md');

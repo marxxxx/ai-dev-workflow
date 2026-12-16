@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { SRC_DIR, PROJECT_FILE } from './constants.mjs';
+import { HARNESS_TABLE } from './harnesses.mjs';
 
 /** Read and parse a JSON file. Returns null when absent unless `required`. */
 export function readJson(absPath, label, required) {
@@ -85,6 +86,7 @@ export function buildProjectConfig(a) {
     repository: { slug: a.repoSlug },
     ticketing,
     git: { prTarget: a.prTarget },
+    ...(a.harnesses ? { harnesses: a.harnesses } : {}),
   };
 }
 
@@ -125,6 +127,9 @@ export function buildGlobalTokens(config) {
     put(`status.${s.id}`, usesTagLabels ? s.label : s.frontmatter);
     put(`azureState.${s.id}`, azMap[s.id] || s.azureState);
   }
+
+  // Per render platform: each harness reads the show-me copy at its own path.
+  t['showMe.skill'] = Object.fromEntries(Object.values(HARNESS_TABLE).map((h) => [h.platform, h.showMe]));
 
   // Free-form escape hatch: config.tokens overrides any derived token.
   for (const [k, v] of Object.entries(c.tokens || {})) put(k, v);

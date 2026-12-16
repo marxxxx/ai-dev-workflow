@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
-import { writeAll, checkAll } from './pipeline.mjs';
+import { writeAll, checkAll, addOutput, partitionOutputs, removeUnselected, unselectedReason } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
 function writeProject(root, config) {
@@ -574,4 +574,228 @@ test('generate writes the launchers and check reports a stale one', () => {
       assert.equal(checkAll(renderAll(root), root), 1);
     } finally { console.log = log; console.error = err; }
   } finally { cleanup(); }
+});
+
+const ADO_CONFIG = {
+  project: { name: 'ADO' },
+  repository: { slug: 'ado' },
+  ticketing: {
+    backend: 'azure-devops',
+    azureDevOps: {
+      organization: 'acme', project: 'widgets', featureType: 'Issue', bugType: 'Issue',
+      processTemplate: 'basic', stateMapping: {},
+    },
+  },
+  git: { prTarget: 'main' },
+};
+
+test('renderAll owners: includes and launchers are shared', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+    fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}');
+    const outputs = renderAll(root);
+    for (const p of ['.agents/includes/ticketing.md', LAUNCHERS.sh, LAUNCHERS.ps1, LAUNCHERS.mjs]) {
+      const out = outputs.find((o) => o.path === p);
+      assert.ok(out, `${p} should be produced`);
+      assert.deepEqual(out.owners, [], p);
+    }
+    assert.ok(outputs.every((o) => Array.isArray(o.owners)));
+  } finally { cleanup(); }
+});
+
+test('unit outputs are owned by their harness', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    const owners = (p) => outputs.find((o) => o.path === p)?.owners;
+    assert.deepEqual(owners('.claude/skills/agent-dev/SKILL.md'), ['claude-code']);
+    assert.deepEqual(owners('.agents/skills/agent-dev/SKILL.md'), ['codex']);
+    assert.deepEqual(owners('.opencode/skills/agent-dev/SKILL.md'), ['opencode']);
+  } finally { cleanup(); }
+});
+
+test('azure-devops merged files are owned by claude-code and codex', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    const outputs = renderAll(root);
+    assert.deepEqual(outputs.find((o) => o.path === '.mcp.json').owners, ['claude-code']);
+    assert.deepEqual(outputs.find((o) => o.path === path.join('.codex', 'config.toml')).owners, ['codex']);
+  } finally { cleanup(); }
+});
+
+test('addOutput merges owners of identical content in table order and rejects differing content', () => {
+  const outputs = [];
+  const byPath = new Map();
+  addOutput(outputs, byPath, { path: 'a', content: 'x', owners: ['opencode'] });
+  addOutput(outputs, byPath, { path: 'a', content: 'x', owners: ['codex'] });
+  addOutput(outputs, byPath, { path: 'a', content: 'x', owners: ['codex'] });
+  assert.equal(outputs.length, 1);
+  assert.deepEqual(outputs[0].owners, ['codex', 'opencode']);
+  assert.throws(() => addOutput(outputs, byPath, { path: 'a', content: 'y', owners: ['codex'] }), /Duplicate output path declared/);
+});
+
+
+function quiet(fn) {
+  const log = console.log;
+  console.log = () => {};
+  try { return fn(); } finally { console.log = log; }
+}
+
+test('partitionOutputs keeps shared and selected', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    const { write, unselected } = partitionOutputs(outputs, ['claude-code']);
+    assert.ok(write.some((o) => o.owners.length === 0));
+    assert.ok(write.some((o) => o.owners.includes('claude-code')));
+    assert.ok(unselected.length > 0);
+    assert.ok(unselected.every((o) => o.owners.length > 0 && !o.owners.includes('claude-code')));
+    assert.equal(write.length + unselected.length, outputs.length);
+  } finally { cleanup(); }
+});
+
+test('removeUnselected deletes banner files and emptied dirs', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const show = path.join(root, '.agents/skills/show-me/SKILL.md');
+    fs.mkdirSync(path.dirname(show), { recursive: true });
+    fs.writeFileSync(show, 'fake');
+    const { unselected } = partitionOutputs(outputs, ['claude-code']);
+    const r = removeUnselected(unselected, root);
+    assert.ok(r.deleted.length > 0);
+    assert.deepEqual(r.kept, []);
+    assert.ok(!fs.existsSync(path.join(root, '.opencode')));
+    assert.ok(!fs.existsSync(path.join(root, '.agents/skills/agent-dev')));
+    assert.ok(fs.existsSync(path.join(root, '.agents/includes')));
+    assert.ok(fs.existsSync(show));
+    assert.ok(fs.existsSync(root));
+  } finally { cleanup(); }
+});
+
+test('removeUnselected keeps a file without the banner', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { unselected } = partitionOutputs(outputs, ['claude-code']);
+    // a banner naming another package is not ours either
+    const other = unselected.find((o) => o.path === '.opencode/skills/agent-dev/SKILL.md');
+    fs.writeFileSync(path.join(root, other.path), 'DO NOT EDIT — generated from other-pkg@1.0.0\n');
+    assert.ok(removeUnselected([other], root).kept.includes(other.path));
+    const unit = unselected.find((o) => o.path === '.opencode/skills/adr/SKILL.md');
+    fs.writeFileSync(path.join(root, unit.path), 'hand edited\n');
+    fs.writeFileSync(path.join(root, '.opencode/skills/foo.md'), 'mine\n');
+    const r = removeUnselected(unselected, root);
+    assert.ok(r.kept.includes(unit.path));
+    assert.ok(fs.existsSync(path.join(root, '.opencode/skills/foo.md')));
+    assert.ok(fs.existsSync(path.join(root, unit.path)));
+  } finally { cleanup(); }
+});
+
+test('removeUnselected never touches merged files', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, {
+      project: { name: 'ADO' },
+      repository: { slug: 'ado' },
+      ticketing: { backend: 'azure-devops', azureDevOps: { organization: 'acme', project: 'P', workItemTypes: { story: 'User Story', bug: 'Bug', task: 'Task' } } },
+      git: { prTarget: 'main' },
+      harnesses: ['claude-code'],
+    });
+    fs.mkdirSync(path.join(root, '.codex'));
+    const toml = '# BEGIN ai-dev-workflow managed mcp_servers.ado\n[mcp_servers.ado]\ncommand = "npx"\n# END ai-dev-workflow managed mcp_servers.ado\n';
+    fs.writeFileSync(path.join(root, '.codex/config.toml'), toml);
+    const { unselected } = partitionOutputs(renderAll(root), ['claude-code']);
+    const r = removeUnselected(unselected, root);
+    assert.deepEqual(r.merged, ['.codex/config.toml']);
+    assert.equal(fs.readFileSync(path.join(root, '.codex/config.toml'), 'utf8'), toml);
+  } finally { cleanup(); }
+});
+
+test('checkAll reports unselected leftovers', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { write, unselected } = partitionOutputs(outputs, ['claude-code']);
+    const err = console.error;
+    const lines = [];
+    console.error = (l) => lines.push(l);
+    let code;
+    try { code = quiet(() => checkAll(write, root, { unselected })); } finally { console.error = err; }
+    assert.equal(code, 1);
+    assert.ok(lines.some((l) => l.includes('[unselected] .opencode/')));
+  } finally { cleanup(); }
+});
+
+test('removeUnselected lists a merged file only while it holds the ado entry', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, {
+      project: { name: 'ADO' },
+      repository: { slug: 'ado' },
+      ticketing: { backend: 'azure-devops', azureDevOps: { organization: 'acme', project: 'P', workItemTypes: { story: 'User Story', bug: 'Bug', task: 'Task' } } },
+      git: { prTarget: 'main' },
+      harnesses: ['opencode'],
+    });
+    const { unselected } = partitionOutputs(renderAll(root), ['opencode']);
+    fs.mkdirSync(path.join(root, '.codex'));
+    fs.writeFileSync(path.join(root, '.codex/config.toml'), '[other]\nx = 1\n');
+    fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { other: {} } }));
+    assert.deepEqual(removeUnselected(unselected, root).merged, []);
+    fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { ado: {} } }));
+    assert.deepEqual(removeUnselected(unselected, root).merged, ['.mcp.json']);
+  } finally { cleanup(); }
+});
+
+test('removeUnselected reports the owners of each deleted file', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { unselected } = partitionOutputs(outputs, ['claude-code']);
+    const r = removeUnselected(unselected, root);
+    assert.deepEqual(r.owners['.opencode/skills/adr/SKILL.md'], ['opencode']);
+    assert.deepEqual(r.owners['.agents/skills/adr/SKILL.md'], ['codex']);
+  } finally { cleanup(); }
+});
+
+test('unselectedReason names one owner with "is" and several with "are"', () => {
+  assert.equal(unselectedReason(['codex']), 'harness codex is not selected');
+  assert.equal(unselectedReason(['codex', 'vibe']), 'harnesses codex, vibe are not selected');
+});
+
+test('checkAll ignores an unselected file without the banner and an unselected merged file', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { write, unselected } = partitionOutputs(outputs, ['claude-code']);
+    for (const o of unselected) fs.writeFileSync(path.join(root, o.path), 'hand written\n');
+    const merged = { path: '.mcp.json', content: '{}', owners: ['claude-code'], merged: true };
+    fs.writeFileSync(path.join(root, '.mcp.json'), '{"mcpServers":{"ado":{}}}');
+    // a merged leftover (here with a selected owner) is ignored by checkAll, whatever it holds
+    assert.equal(quiet(() => checkAll(write, root, { unselected: [...unselected, merged] })), 0);
+  } finally { cleanup(); }
+});
+
+test('agent-dev reads its own harness\'s show-me copy', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    const body = (p) => outputs.find((o) => o.path === p).content;
+    assert.match(body(path.join('.claude', 'skills', 'agent-dev', 'SKILL.md')), /\.claude\/skills\/show-me\/SKILL\.md/);
+    for (const dir of ['.agents', '.opencode']) {
+      const p = path.join(dir, 'skills', 'agent-dev', 'SKILL.md');
+      const found = outputs.find((o) => o.path === p);
+      assert.ok(found, `${p} is rendered`);
+      assert.match(found.content, /\.agents\/skills\/show-me\/SKILL\.md/);
+    }
+  } finally {
+    cleanup();
+  }
 });

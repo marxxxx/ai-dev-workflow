@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { PROJECT_FILE } from './constants.mjs';
 import { PassThrough } from 'node:stream';
 import { cmdInit, createScriptedPrompter, buildProjectConfig } from '../generate.mjs';
-import { createReadlinePrompter } from './onboard.mjs';
+import { createReadlinePrompter, parseHarnesses } from './onboard.mjs';
 import { refresh } from './refresh.mjs';
 import { makeTmpRoot, FAKE_NPM } from '../test-helpers.mjs';
 
@@ -60,7 +60,7 @@ for (const answers of [FILE_ANSWERS, GITHUB_ANSWERS, AZURE_ANSWERS, GITEA_ANSWER
 
       const written = JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8'));
       // An answers file without skills.show-me declines it, like container.enabled.
-      assert.deepEqual(written, { ...buildProjectConfig(answers), skills: { 'show-me': false } });
+      assert.deepEqual(written, { ...buildProjectConfig({ ...answers, harnesses: ['claude-code', 'codex', 'opencode'] }), skills: { 'show-me': false } });
 
       assert.deepEqual(fs.readdirSync(root), ['.adw'], 'init wrote files beyond .adw/');
       assert.deepEqual(fs.readdirSync(path.join(root, '.adw')), ['project.json'], 'init wrote files beyond .adw/project.json');
@@ -113,7 +113,7 @@ test('cmdInit overwrites an existing .adw/project.json when overwrite is accepte
     fs.writeFileSync(dest, '{"keep":true}');
     const code = await cmdInit(root, { prompter: createScriptedPrompter({ ...FILE_ANSWERS, overwrite: 'y' }) });
     assert.equal(code, 0);
-    assert.deepEqual(JSON.parse(fs.readFileSync(dest, 'utf8')), { ...buildProjectConfig(FILE_ANSWERS), skills: { 'show-me': false } });
+    assert.deepEqual(JSON.parse(fs.readFileSync(dest, 'utf8')), { ...buildProjectConfig({ ...FILE_ANSWERS, harnesses: ['claude-code', 'codex', 'opencode'] }), skills: { 'show-me': false } });
   } finally {
     cleanup();
   }
@@ -138,7 +138,7 @@ test('cmdInit with container.enabled y writes the container files for the chosen
   try {
     const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'dotnet' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')), { ...buildProjectConfig(GITHUB_ANSWERS), skills: { 'show-me': false }, container: { updates: 'latest' } },
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')), { ...buildProjectConfig({ ...GITHUB_ANSWERS, harnesses: ['claude-code', 'codex', 'opencode'] }), skills: { 'show-me': false }, container: { updates: 'latest' } },
       'only the update mode is stored in .adw/project.json, not the container answers');
     assert.ok(fs.readFileSync(path.join(root, '.devcontainer/devcontainer.json'), 'utf8').includes('/dotnet-stack:'));
     assert.ok(fs.readFileSync(path.join(root, '.adw/README.md'), 'utf8').includes('gh auth setup-git'));
@@ -182,7 +182,7 @@ test('cmdInit with container.dind y adds the docker-in-docker Feature, prints th
 test('cmdInit container.harnesses selects the harness Features; a node stack has no node_modules mask, only the outbox', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude,opencode', dind: 'n', certs: 'n' } };
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', dind: 'n', certs: 'n' }, harnesses: 'claude-code,opencode' };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
     const text = readDevcontainer(root);
     assert.deepEqual(harnessFeatures(text), ['claude-code', 'opencode']);
@@ -235,22 +235,118 @@ test('cmdInit container.harnesses defaults to all three', async () => {
   }
 });
 
-test('cmdInit container.harnesses none writes no harness Feature', async () => {
+test('cmdInit harnesses none is rejected', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', harnesses: 'none' } };
-    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
-    assert.deepEqual(harnessFeatures(readDevcontainer(root)), []);
+    const answers = { ...GITHUB_ANSWERS, harnesses: 'none' };
+    await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }),
+      (e) => /^init: answer "harnesses" must be a comma list of claude-code, codex, opencode \(got "none"\)/.test(e.message) && !/project\.json/.test(e.message));
   } finally {
     cleanup();
   }
 });
 
-test('cmdInit container.harnesses with an unknown harness throws', async () => {
+test('cmdInit harnesses with an unknown harness throws', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', harnesses: 'claude,vim' } };
-    await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }), /init: answer "container\.harnesses"/);
+    const answers = { ...GITHUB_ANSWERS, harnesses: 'claude-code,vim' };
+    await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }), /claude-code, codex, opencode/);
+  } finally {
+    cleanup();
+  }
+});
+
+const savedProject = (root) => JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8'));
+
+test('cmdInit saves the harness selection; no answer means all three', async () => {
+  for (const [answer, expected] of [['claude-code', ['claude-code']], [undefined, ['claude-code', 'codex', 'opencode']]]) {
+    const { root, cleanup } = makeTmpRoot();
+    try {
+      const answers = { ...GITHUB_ANSWERS, ...(answer ? { harnesses: answer } : {}) };
+      assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+      assert.deepEqual(savedProject(root).harnesses, expected);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('cmdInit still reads the former container.harnesses answer and maps claude to claude-code', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const answers = { ...GITHUB_ANSWERS, container: { harnesses: 'claude,codex' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.deepEqual(savedProject(root).harnesses, ['claude-code', 'codex']);
+  } finally {
+    cleanup();
+  }
+});
+
+test('parseHarnesses accepts a list, dedupes and maps claude', () => {
+  assert.deepEqual(parseHarnesses(['claude', 'codex', 'codex']), ['claude-code', 'codex']);
+  assert.throws(() => parseHarnesses('none'), /claude-code, codex, opencode/);
+});
+
+test('cmdInit with declined overwrite says the selection was saved, not that the file is untouched', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const dest = path.join(root, PROJECT_FILE);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, JSON.stringify({ ...buildProjectConfig(GITEA_ANSWERS), harnesses: ['claude-code'] }, null, 2) + '\n');
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter({ overwrite: 'N', harnesses: 'claude-code,codex' }) }), 0);
+    out.restore();
+    assert.doesNotMatch(out.text(), /project\.json left untouched/);
+    assert.match(out.text(), /Saved "harnesses": \["claude-code", "codex"\] in \.adw\/project\.json; run `adw generate`/);
+    assert.match(out.text(), /deletes the generated files of harnesses no longer selected/);
+    assert.match(out.text(), /`adw upgrade` installs show-me/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit with declined overwrite and an unchanged selection saves nothing and says so', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const dest = path.join(root, PROJECT_FILE);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, '{"keep":true}');
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter({ overwrite: 'N' }) }), 0);
+    out.restore();
+    assert.doesNotMatch(out.text(), /Saved "harnesses"/);
+    assert.match(out.text(), /project\.json kept as it is/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit with declined overwrite writes only harnesses back, appended when new', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const dest = path.join(root, PROJECT_FILE);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const old = { zzz: 1, ...buildProjectConfig(GITEA_ANSWERS) };
+    fs.writeFileSync(dest, JSON.stringify(old, null, 2) + '\n');
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter({ overwrite: 'N', harnesses: 'codex' }) }), 0);
+    assert.equal(fs.readFileSync(dest, 'utf8'), JSON.stringify({ ...old, harnesses: ['codex'] }, null, 2) + '\n');
+    // an existing key keeps its place
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter({ harnesses: 'opencode' }) }), 0);
+    assert.deepEqual(Object.keys(savedProject(root)).at(-1), 'harnesses');
+    assert.deepEqual(savedProject(root).harnesses, ['opencode']);
+  } finally {
+    cleanup();
+  }
+});
+
+test('cmdInit container with harnesses codex writes only the codex Feature', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const answers = { ...GITHUB_ANSWERS, harnesses: ['codex'], container: { enabled: 'y', stack: 'generic' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    assert.deepEqual(harnessFeatures(readDevcontainer(root)), ['codex']);
   } finally {
     cleanup();
   }
@@ -484,7 +580,7 @@ test('init with a container writes container.updates latest and refreshes the ne
   const { root, cleanup } = makeTmpRoot();
   const log = captureLog();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude' } };
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node' }, harnesses: 'claude-code' };
     const runRefresh = (r) => refresh(r, { run: harnessRun, log: () => {} });
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, { updates: 'latest' });

@@ -53,7 +53,7 @@ checkout has one, so the user can fetch it on their host (`git fetch adw`).
   choosing it means superseding that ADR.
 - **Spec or plan written, handed to the user for review** — lead with a **show-me** view of its
   design, so the user can judge it without reading the whole file; the file stays the record.
-  show-me is user-invoked only, so read `.agents/skills/show-me/SKILL.md` and follow it. If it is
+  show-me is user-invoked only, so read `{{showMe.skill}}` and follow it. If it is
   missing, say once that adw's `upgrade` command installs it, then continue without it.
 - **Scope agreed** (brainstorming hands over to building, at whatever size it chose) — the ticket
   must say what gets built. If the user asked for a new ticket, create it now with the ticket

@@ -288,7 +288,7 @@ async function runPrepared({ opts, d, root, setup }) {
       // The container names of the trial's judge-side calls.
       const judgeName = composeProject(root, `${opts.ticket}-${ts}-${i}-judge`);
       d.log(`trial ${id}`);
-      const { work, origin, e2eOverlay } = d.createSandbox({ root, baseCommit: sha, ticket: opts.ticket, ticketText, trialDir,
+      const { work, origin, e2eOverlay } = d.createSandbox({ root, baseCommit: sha, ticket: opts.ticket, ticketText, trialDir, agentHarness: config.agent.harness,
         e2eSection: e2eSectionOf(readIf(path.join(root, 'AGENTS.md'))) });
       if (e2eOverlay) d.log(`  AGENTS.md at ${sha} has no E2E section: using the working tree's`);
       e2eSectionUsed = e2eSectionOf(readIf(path.join(work, 'AGENTS.md')));

@@ -62,7 +62,14 @@ write('plans-left.txt', plansRun.ok ? plansLeft.join('\n') : plansRun.out);
 const hostRun = run('/workspace', 'git', ['-c', 'safe.directory=*', '--git-dir', '/tmp/adw-outbox.git', 'for-each-ref', '--format=%(refname:short)', 'refs/heads']);
 const hostBranches = hostRun.ok ? hostRun.out.split('\n').filter(Boolean) : [];
 write('host-branches.txt', hostRun.ok ? hostBranches.join('\n') : hostRun.out);
-const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft, hostBranches });
+// The agent-dev skill files the seeded first commit holds: a single-harness project has only its own harness's.
+const HARNESS_SKILLS = ['.claude/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/SKILL.md', '.opencode/skills/agent-dev/SKILL.md'];
+const rootRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'rev-list', '--max-parents=0', 'HEAD']);
+const rootCommit = rootRun.ok ? rootRun.out.split('\n').find(Boolean) : undefined;
+const treeRun = rootCommit ? run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-tree', '-r', '--name-only', rootCommit]) : rootRun;
+const harnessSkills = treeRun.ok ? treeRun.out.split('\n').filter((f) => HARNESS_SKILLS.includes(f)) : [];
+write('harness-skills.txt', treeRun.ok ? harnessSkills.join('\n') : treeRun.out);
+const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft, hostBranches, harnessSkills });
 const reward = { ...checks, own_tests_pass: ownTests };
 write('reward.json', reward);
 write('notes.txt', Object.entries(reward).filter(([, v]) => v !== 1).map(([k, v]) => `${k}=${v}`).join('\n'));

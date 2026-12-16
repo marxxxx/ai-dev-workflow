@@ -10,6 +10,7 @@ import { PROJECT_FILE } from './constants.mjs';
 import {
   loadSkillPins, installArgs, manualCommand, skillWarnings, syncSkills, installSkills, npxEnv,
 } from './skills.mjs';
+import { HARNESS_TABLE } from './harnesses.mjs';
 import { makeTmpRoot, MINIMAL_PROJECT } from '../test-helpers.mjs';
 
 const PINS = {
@@ -25,6 +26,9 @@ function fakeRun({ fail = false } = {}) {
     if (fail) return { ok: false, message: 'network down' };
     const [, revision] = /\/tree\/([0-9a-f]+)\//.exec(args[3]) ?? [];
     writeLock(cwd, { 'show-me': revision }, { copy: args.includes('--copy') });
+    for (const h of Object.values(HARNESS_TABLE)) {
+      if (args.includes(h.skillsAgent)) writeCopy(cwd, h.showMe);
+    }
     return { ok: true };
   };
   return { run, calls };
@@ -36,6 +40,11 @@ function writeLock(root, refs, { copy = true } = {}) {
     name, { source: 'humanlayer/skills', ref, ...(copy ? { installMode: 'copy' } : {}) },
   ]));
   fs.writeFileSync(path.join(root, 'skills-lock.json'), JSON.stringify({ version: 1, skills }, null, 2));
+}
+
+function writeCopy(root, rel) {
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(root, rel), 'x');
 }
 
 function writeProject(root, extra = {}) {
@@ -82,6 +91,7 @@ test('syncSkills leaves a current install alone and updates a stale one', () => 
   try {
     writeProject(root, { skills: { 'show-me': true } });
     writeLock(root, { 'show-me': 'a'.repeat(40) });
+    for (const h of Object.values(HARNESS_TABLE)) writeCopy(root, h.showMe);
     const current = fakeRun();
     assert.deepEqual(syncSkills(root, { pins: PINS, run: current.run }).current, ['show-me']);
     assert.equal(current.calls.length, 0);
@@ -182,6 +192,7 @@ test('skillWarnings flags a missing or stale wanted skill and stays quiet otherw
     writeLock(root, { 'show-me': 'a'.repeat(40) }, { copy: false });
     assert.match(skillWarnings(root, project, PINS).join('\n'), /show-me is installed as a link.*upgrade/);
     writeLock(root, { 'show-me': 'a'.repeat(40) });
+    for (const h of Object.values(HARNESS_TABLE)) writeCopy(root, h.showMe);
     assert.deepEqual(skillWarnings(root, project, PINS), []);
     fs.rmSync(path.join(root, 'skills-lock.json'));
     assert.deepEqual(skillWarnings(root, { ...project, skills: { 'show-me': false } }, PINS), []);
@@ -195,4 +206,40 @@ test('npxEnv forces English git messages, so the CLI recognizes a pinned commit 
   assert.equal(env.LC_ALL, 'C');
   assert.equal(env.PATH, '/bin');
   assert.equal(env.DISABLE_TELEMETRY, '1');
+});
+
+test('installArgs passes only the selected agents', () => {
+  const args = installArgs(PINS, 'show-me', ['claude-code']);
+  assert.deepEqual(args.slice(args.indexOf('-a')), ['-a', 'claude-code']);
+  assert.ok(!manualCommand(PINS, 'show-me', ['claude-code']).includes('codex'));
+});
+
+test('syncSkills reinstalls when a selected harness lacks its copy', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, { skills: { 'show-me': true }, harnesses: ['claude-code', 'codex'] });
+    writeLock(root, { 'show-me': 'a'.repeat(40) });
+    writeCopy(root, HARNESS_TABLE['claude-code'].showMe);
+    const { run, calls } = fakeRun();
+    assert.deepEqual(syncSkills(root, { pins: PINS, run }).installed, ['show-me']);
+    assert.deepEqual(calls[0].args.slice(calls[0].args.indexOf('-a')), ['-a', 'claude-code', 'codex']);
+    assert.deepEqual(syncSkills(root, { pins: PINS, run }).current, ['show-me']);
+  } finally {
+    cleanup();
+  }
+});
+
+test('skillWarnings reports a missing per-harness copy', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeLock(root, { 'show-me': 'a'.repeat(40) });
+    writeCopy(root, HARNESS_TABLE['claude-code'].showMe);
+    const project = { skills: { 'show-me': true }, harnesses: ['claude-code', 'opencode'] };
+    const [line, ...rest] = skillWarnings(root, project, PINS);
+    assert.match(line, /show-me is not installed for opencode\./);
+    assert.equal(rest.length, 0);
+    assert.deepEqual(skillWarnings(root, { ...project, harnesses: ['claude-code'] }, PINS), []);
+  } finally {
+    cleanup();
+  }
 });

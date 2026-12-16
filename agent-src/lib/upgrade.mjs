@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BANNER_PREFIX, CUSTOM_DIR, PACKAGE_NAME, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
+import { HARNESS_IDS } from './harnesses.mjs';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -87,6 +88,11 @@ function hasBanner(content, source) {
   return new RegExp(`${BANNER_PREFIX}(${escapeRe(source)}(;| \\+)|${escapeRe(PACKAGE_NAME)}@)`).test(content);
 }
 
+/** Whether `content` carries the banner of this package, at any version. */
+export function hasPackageBanner(content) {
+  return new RegExp(`${BANNER_PREFIX}${escapeRe(PACKAGE_NAME)}@`).test(content);
+}
+
 /**
  * Delete the obsolete generated files that carry their banner, then the unit dirs left empty.
  * Returns { deleted, kept } as project-relative paths; `kept` are same-named files adw did not write.
@@ -140,6 +146,15 @@ export function cleanProjectConfig(projectRoot, { dryRun = false } = {}) {
   const { config, removed } = pruneProjectConfig(project);
   if (removed.length > 0 && !dryRun) fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n');
   return { removed };
+}
+
+/** Record the selection (all harnesses) in a project.json that has none; rewrites the file only then. */
+export function recordHarnesses(projectRoot, { dryRun = false } = {}) {
+  const file = path.join(projectRoot, PROJECT_FILE);
+  const project = readJson(file, PROJECT_FILE, false);
+  if (!project || 'harnesses' in project) return { recorded: null };
+  if (!dryRun) fs.writeFileSync(file, JSON.stringify({ ...project, harnesses: [...HARNESS_IDS] }, null, 2) + '\n');
+  return { recorded: [...HARNESS_IDS] };
 }
 
 /** Project-owned leftovers of the removed workflow: .adw/custom/ dirs and scaffolded e2e scripts. */

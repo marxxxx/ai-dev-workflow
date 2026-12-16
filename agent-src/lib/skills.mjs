@@ -10,8 +10,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { SRC_DIR, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
+import { HARNESS_TABLE, HARNESS_IDS, selectedHarnesses } from './harnesses.mjs';
 
-const AGENTS = ['claude-code', 'codex', 'opencode'];
 const LOCK_FILE = 'skills-lock.json';
 
 export function loadSkillPins() {
@@ -19,21 +19,21 @@ export function loadSkillPins() {
 }
 
 /**
- * `npx` arguments that install `name` at its pinned commit for all three harnesses. `--copy`: on
+ * `npx` arguments that install `name` at its pinned commit for the given harnesses. `--copy`: on
  * Windows the CLI links .claude/skills/<name> with a junction to an absolute host path, which is
  * broken inside the dev container (and anywhere else the project is mounted or cloned).
  */
-export function installArgs(pins, name) {
+export function installArgs(pins, name, harnesses = HARNESS_IDS) {
   const { repository, path: skillPath, revision } = pins.skills[name];
   return [
     '--yes', `skills@${pins.cli}`, 'add',
     `https://github.com/${repository}/tree/${revision}/${skillPath}`,
-    '-y', '--copy', '-a', ...AGENTS,
+    '-y', '--copy', '-a', ...HARNESS_IDS.filter((h) => harnesses.includes(h)).map((h) => HARNESS_TABLE[h].skillsAgent),
   ];
 }
 
-export function manualCommand(pins, name) {
-  return `npx ${installArgs(pins, name).join(' ')}`;
+export function manualCommand(pins, name, harnesses = HARNESS_IDS) {
+  return `npx ${installArgs(pins, name, harnesses).join(' ')}`;
 }
 
 /**
@@ -74,25 +74,34 @@ function installedEntry(projectRoot, name) {
  */
 const isCurrent = (entry, revision) => entry?.ref === revision && entry.installMode === 'copy';
 
+/** The harnesses of `selected` whose copy of skill `name` is missing (the CLI writes `.claude/skills/` or `.agents/skills/`). */
+function missingCopies(projectRoot, name, selected) {
+  return selected.filter((h) => !fs.existsSync(path.join(projectRoot, HARNESS_TABLE[h].showMe.replace('show-me', name))));
+}
+
+/** The project's selection, from its project file. */
+const projectHarnesses = (projectRoot) => selectedHarnesses(readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE));
+
 /** Install `names` at their pins. Returns { installed, failed: [{ name, message, command }] }. */
-export function installSkills(projectRoot, names, { pins = loadSkillPins(), run = runNpx, dryRun = false } = {}) {
+export function installSkills(projectRoot, names, { harnesses = projectHarnesses(projectRoot), pins = loadSkillPins(), run = runNpx, dryRun = false } = {}) {
   const installed = [];
   const failed = [];
   for (const name of names) {
-    const result = dryRun ? { ok: true } : run(installArgs(pins, name), projectRoot);
+    const result = dryRun ? { ok: true } : run(installArgs(pins, name, harnesses), projectRoot);
     if (result.ok) installed.push(name);
-    else failed.push({ name, message: result.message, command: manualCommand(pins, name) });
+    else failed.push({ name, message: result.message, command: manualCommand(pins, name, harnesses) });
   }
-  return { installed, failed };
+  return { installed, failed, harnesses };
 }
 
 /**
  * Bring the project's pinned skills up to date: record a missing opt-in as `true` in
  * .adw/project.json, then install each wanted skill that is missing or at another commit.
  */
-export function syncSkills(projectRoot, { pins = loadSkillPins(), run = runNpx, dryRun = false } = {}) {
+export function syncSkills(projectRoot, { pins = loadSkillPins(), run = runNpx, dryRun = false, harnesses } = {}) {
   const file = path.join(projectRoot, PROJECT_FILE);
   const project = readJson(file, PROJECT_FILE, true);
+  harnesses ??= selectedHarnesses(project);
   const recorded = Object.keys(pins.skills).filter((name) => project.skills?.[name] === undefined);
   if (recorded.length > 0 && !dryRun) {
     project.skills = { ...project.skills, ...Object.fromEntries(recorded.map((name) => [name, true])) };
@@ -103,20 +112,23 @@ export function syncSkills(projectRoot, { pins = loadSkillPins(), run = runNpx, 
   const due = [];
   for (const [name, { revision }] of Object.entries(pins.skills)) {
     if (!wanted(project, name)) skipped.push(name);
-    else if (isCurrent(installedEntry(projectRoot, name), revision)) current.push(name);
+    else if (isCurrent(installedEntry(projectRoot, name), revision) && missingCopies(projectRoot, name, harnesses).length === 0) current.push(name);
     else due.push(name);
   }
-  return { recorded, skipped, current, ...installSkills(projectRoot, due, { pins, run, dryRun }) };
+  return { recorded, skipped, current, ...installSkills(projectRoot, due, { harnesses, pins, run, dryRun }) };
 }
 
 /** One line per wanted skill that is missing or not at its pin; for `generate` and `check`. */
-export function skillWarnings(projectRoot, project, pins = loadSkillPins()) {
+export function skillWarnings(projectRoot, project, pins = loadSkillPins(), harnesses = selectedHarnesses(project)) {
   const warnings = [];
   for (const [name, { revision }] of Object.entries(pins.skills)) {
     if (!wanted(project, name)) continue;
     const entry = installedEntry(projectRoot, name);
-    if (isCurrent(entry, revision)) continue;
-    const state = !entry?.ref
+    const missing = missingCopies(projectRoot, name, harnesses);
+    if (isCurrent(entry, revision) && missing.length === 0) continue;
+    const state = isCurrent(entry, revision)
+      ? `${name} is not installed for ${missing.join(', ')}`
+      : !entry?.ref
       ? `${name} is not installed`
       : entry.ref !== revision
         ? `${name} is installed at ${entry.ref.slice(0, 7)}, this adw version pins ${revision.slice(0, 7)}`
@@ -127,11 +139,12 @@ export function skillWarnings(projectRoot, project, pins = loadSkillPins()) {
 }
 
 /** Print what syncSkills did; a failed install is a warning with the manual command, never an error. */
-export function reportSkills({ recorded = [], installed, failed }, { dryRun = false } = {}) {
+export function reportSkills({ recorded = [], installed, failed, harnesses = HARNESS_IDS }, { dryRun = false } = {}) {
+  const dirs = [...new Set(harnesses.map((h) => path.posix.dirname(path.posix.dirname(HARNESS_TABLE[h].showMe)) + '/'))];
   for (const name of recorded) {
     console.log(`${dryRun ? 'Would record' : 'Recorded'} "skills": { "${name}": true } in .adw/project.json (set it to false to opt out).`);
   }
-  for (const name of installed) console.log(`${dryRun ? 'Would install' : 'Installed'} ${name} (pinned) into .agents/skills/ and .claude/skills/.`);
+  for (const name of installed) console.log(`${dryRun ? 'Would install' : 'Installed'} ${name} (pinned) into ${dirs.join(' and ')}.`);
   for (const { name, message, command } of failed) {
     console.warn(`Warning: ${name} could not be installed: ${message}\nInstall it yourself with:\n  ${command}`);
   }

@@ -1,6 +1,6 @@
 // Records every component version that can change a run's outcome; compare diffs these.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { configHash, harnessVersion } from './config.mjs';
 import { sha256Dir, sha256File, walk } from './fsutil.mjs';
@@ -16,7 +16,8 @@ export function buildFingerprint({ config, harness, task, verifierHash, seed = s
   const inventory = path.join(root, 'docker/tools/inventory.json');
   const inv = JSON.parse(readFileSync(inventory, 'utf8'));
   const baseImage = config.tasks[task].baseImage;
-  const skill = (p) => sha256File(path.join(seed, p, 'skills/agent-dev/SKILL.md'));
+  // A single-harness seed holds one of the three; the others stay null so fingerprints remain comparable.
+  const skill = (p) => { const f = path.join(seed, p, 'skills/agent-dev/SKILL.md'); return existsSync(f) ? sha256File(f) : null; };
   const includes = walk(path.join(seed, '.agents/includes')).sort().map(sha256File).join(':');
   return {
     adw: { version: JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version,

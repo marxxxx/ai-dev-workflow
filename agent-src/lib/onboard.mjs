@@ -7,9 +7,10 @@ import readline from 'node:readline';
 import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, DEVCONTAINER_FILE, HOST_REMOTE, argValue } from './constants.mjs';
 import { detectRepoSlug } from './identity.mjs';
 import { readJson, buildProjectConfig } from './config.mjs';
-import { STACKS, HARNESSES, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
+import { STACKS, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
+import { HARNESS_IDS, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
 import { majorHint, refresh } from './refresh.mjs';
 
@@ -181,6 +182,7 @@ export async function runInterview(prompter, { detectRepoSlug, projectRoot }) {
     };
   }
   answers.prTarget = await prompter.ask('PR target branch', 'prTarget', 'main');
+  answers.harnesses = await askHarnesses(prompter, HARNESS_IDS);
   return answers;
 }
 
@@ -193,9 +195,6 @@ export async function askContainer(prompter, projectRoot) {
   if (!yes(enabled)) return { enabled: false };
   const stack = await prompter.askChoice('Container stack', 'container.stack', STACKS, detectStack(projectRoot));
 
-  const harnessAnswer = await prompter.ask('Harnesses (claude,codex,opencode)', 'container.harnesses', HARNESSES.join(','));
-  const harnesses = parseHarnesses(harnessAnswer);
-
   // Settings for the git-ignored .adw/.env; both opt-ins default to no.
   const env = {};
   const dind = yes(await prompter.ask('Give the agent a Docker daemon (docker-in-docker Feature)? (y/N)', 'container.dind', 'n'));
@@ -204,18 +203,31 @@ export async function askContainer(prompter, projectRoot) {
   if (certs) {
     env.AGENT_CA_DIR = await prompter.ask('Absolute directory holding the certificates (blank: set it later)', 'container.caDir', '');
   }
-  return { enabled: true, stack, harnesses, dind, certs, env };
+  return { enabled: true, stack, dind, certs, env };
 }
 
-/** `claude,codex` -> ['claude', 'codex']; the literal `none` -> []; anything else throws. */
-function parseHarnesses(answer) {
-  const items = answer.split(',').map((h) => h.trim()).filter(Boolean);
-  if (items.length === 1 && items[0] === 'none') return [];
-  const bad = items.filter((h) => !HARNESSES.includes(h));
-  if (!items.length || bad.length) {
-    throw new Error(`init: answer "container.harnesses" must be a comma list of ${HARNESSES.join(', ')}, or none (got "${answer}")`);
+/** `claude-code,codex` (or a list) -> ['claude-code', 'codex']; the legacy `claude` means `claude-code`; anything else throws. */
+export function parseHarnesses(answer) {
+  const items = (Array.isArray(answer) ? answer : String(answer).split(','))
+    .map((h) => String(h).trim()).filter(Boolean)
+    .map((h) => (h === 'claude' ? 'claude-code' : h));
+  const ids = [...new Set(items)];
+  try {
+    return validateHarnesses(ids);
+  } catch {
+    throw new Error(`init: answer "harnesses" must be a comma list of ${HARNESS_IDS.join(', ')} (got ${JSON.stringify(Array.isArray(answer) ? answer.join(',') : String(answer))})`);
   }
-  return [...new Set(items)];
+}
+
+/**
+ * Which harnesses the project runs. The scripted prompter also reads the former `container.harnesses`
+ * answer when `harnesses` is absent.
+ */
+export async function askHarnesses(prompter, def) {
+  const question = `Harnesses (${HARNESS_IDS.join(',')})`;
+  if (!prompter.scripted) return parseHarnesses(await prompter.ask(question, 'harnesses', def.join(',')));
+  const answer = (await prompter.ask(question, 'harnesses', '')) || (await prompter.ask(question, 'container.harnesses', def.join(',')));
+  return parseHarnesses(answer);
 }
 
 /**
@@ -252,12 +264,12 @@ function refreshNewContainer(projectRoot, runRefresh) {
 }
 
 /** Write the container files for `config` and print what happened plus the next steps. */
-export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env }, config, { runRefresh = refresh } = {}) {
+export function setUpContainer(projectRoot, { stack, dind, certs, env }, config, { runRefresh = refresh } = {}) {
   const backend = config.ticketing?.backend || 'file';
   const { written, skipped, kept, synced, remote } = writeContainerFiles(projectRoot, {
     name: config.project?.name || path.basename(projectRoot),
     stack,
-    harnesses,
+    harnesses: selectedHarnesses(config),
     backend,
     giteaLogin: config.ticketing?.gitea?.login || '',
     dind,
@@ -282,7 +294,7 @@ export function setUpContainer(projectRoot, { stack, harnesses, dind, certs, env
              !isUsableCaDir(env.AGENT_CA_DIR)) {
     console.log(`\nWarning: AGENT_CA_DIR=${env.AGENT_CA_DIR} is not an existing absolute directory, so the certificates are not copied and the build lacks them. Fix it in .adw/.env (see .adw/README.md, section 4).`);
   }
-  console.log(`\n${nextSteps({ backend, version: packageVersion() })}`);
+  console.log(`\n${nextSteps({ backend, version: packageVersion(), harnesses: selectedHarnesses(config) })}`);
 }
 
 /**
@@ -314,9 +326,19 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
     if (fs.existsSync(dest)) {
       const ow = await active.ask('.adw/project.json exists — overwrite? (y/N)', 'overwrite', 'N');
       if (!/^y(es)?$/i.test(ow)) {
-        console.log('.adw/project.json left untouched.');
+        const existing = readExistingConfig(dest);
+        const before = selectedHarnesses(existing);
+        const harnesses = await askHarnesses(active, before);
+        if (saveHarnesses(dest, existing, harnesses)) {
+          console.log(`Saved "harnesses": [${harnesses.map((id) => `"${id}"`).join(', ')}] in .adw/project.json; run \`adw generate\` to write the selected harnesses' files (it deletes the generated files of harnesses no longer selected).`);
+          if (existing.skills?.['show-me'] !== false && harnesses.some((id) => !before.includes(id))) {
+            console.log('`adw upgrade` installs show-me for a newly selected harness.');
+          }
+        } else {
+          console.log('.adw/project.json kept as it is; only the harness selection was asked again.');
+        }
         const container = await askContainer(active, projectRoot);
-        if (container.enabled) setUpContainer(projectRoot, container, readExistingConfig(dest), { runRefresh });
+        if (container.enabled) setUpContainer(projectRoot, container, { ...existing, harnesses }, { runRefresh });
         return 0;
       }
     }
@@ -330,7 +352,7 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
 
     console.log(`\nCreated ${dest}`);
     const wanted = Object.keys(config.skills).filter((name) => config.skills[name]);
-    reportSkills(installSkills(projectRoot, wanted, runSkill ? { run: runSkill } : {}));
+    reportSkills(installSkills(projectRoot, wanted, { harnesses: selectedHarnesses(config), ...(runSkill ? { run: runSkill } : {}) }));
     if (container.enabled) {
       setUpContainer(projectRoot, container, config, { runRefresh });
       return 0;
@@ -343,6 +365,27 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
   } finally {
     active.close();
   }
+}
+
+/**
+ * Write only `harnesses` back into the existing project file, keeping its other keys and their order.
+ * Nothing is written when the selection is what the file already means (a missing key is all three). Returns whether it wrote.
+ */
+function saveHarnesses(file, existing, harnesses) {
+  if (JSON.stringify(harnesses) === JSON.stringify(selectedHarnesses(existing))) return false;
+  let obj;
+  try {
+    obj = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    obj = null;
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    console.warn(`Warning: ${file} is not readable JSON — "harnesses" was not saved; fix the file and add it.`);
+    return false;
+  }
+  obj.harnesses = harnesses;
+  fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
+  return true;
 }
 
 /** An existing .adw/project.json, read leniently: anything unreadable counts as empty. */

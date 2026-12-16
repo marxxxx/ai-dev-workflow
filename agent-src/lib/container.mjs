@@ -11,14 +11,15 @@ import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
   CERTS_DIR, CONFIG_HASH_FILE, OUTBOX_DIR, WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT,
 } from './constants.mjs';
+import { HARNESS_TABLE, HARNESS_IDS } from './harnesses.mjs';
 import { syncCerts, isUsableCaDir, ensureOutbox, ensureHostRemote } from '../container/launch.mjs';
 
 const TEMPLATE_DIR = path.join(SRC_DIR, 'container');
 const FEATURES_CONFIG = path.join(SRC_DIR, 'config', 'features.json');
 
 export const STACKS = ['node', 'dotnet', 'generic'];
-export const HARNESSES = ['claude', 'codex', 'opencode'];
-export const HARNESS_FEATURE = { claude: 'claude-code', codex: 'codex', opencode: 'opencode' };
+export const HARNESSES = HARNESS_IDS;
+export const HARNESS_FEATURE = Object.fromEntries(HARNESS_IDS.map((h) => [h, HARNESS_TABLE[h].feature]));
 export const BACKEND_FEATURE = { github: 'github-cli', gitea: 'tea', 'azure-devops': 'azure-cli', file: null };
 export const STACK_FEATURE = { node: 'node-stack', dotnet: 'dotnet-stack', generic: null };
 
@@ -244,16 +245,23 @@ const TICKETING_LOGIN = {
   'azure-devops': './adw.sh az login --use-device-code --allow-no-subscriptions',
 };
 
-/** The numbered next steps printed by `init` after a container setup, specific to `backend`. */
-export function nextSteps({ backend, version }) {
+// Per harness: the login command and the command that starts a session (for the next-steps printout).
+const HARNESS_COMMANDS = {
+  'claude-code': { login: './adw.sh claude', start: './adw.sh claude --dangerously-skip-permissions' },
+  codex: { login: './adw.sh codex login --device-auth', start: './adw.sh codex' },
+  opencode: { login: './adw.sh opencode auth login', start: './adw.sh opencode' },
+};
+
+/** The numbered next steps printed by `init` after a container setup, specific to `backend` and the selected `harnesses`. */
+export function nextSteps({ backend, version, harnesses = HARNESS_IDS }) {
   const steps = [
     `npx @strobl_dev/adw@${version} generate  (renders .claude/.codex/.opencode/.agents)`,
     'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs. The first start clones /workspace from your committed state.',
-    './adw.sh claude  (log in once; or: ./adw.sh codex login --device-auth / ./adw.sh opencode auth login)',
+    `Log in once: ${harnesses.map((h) => HARNESS_COMMANDS[h].login).join(' / ')}`,
     TICKETING_LOGIN[backend],
     'Create AGENTS.md: ./adw.sh claude, then /init (add an "End-to-end testing" section for agent-dev\'s e2e check). '
       + 'Commit it in the container and run git push host <branch> there; on the host: git fetch adw && git merge adw/<branch>',
-    'Start working: ./adw.sh claude --dangerously-skip-permissions, then ask for agent-dev on a ticket.',
+    `Start working: ${HARNESS_COMMANDS[harnesses[0]].start}, then ask for agent-dev on a ticket.`,
     'VS Code: run "Dev Containers: Reopen in Container" to work in the same container.',
   ].filter(Boolean);
   return [
