@@ -83,14 +83,21 @@ function renderOpenCodeSkill(unit, body) {
   return [{ path: path.join('.opencode', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(unit, fields, body) }];
 }
 
-function renderCodexSkill(unit, body) {
+/** The `.agents/skills/<name>/SKILL.md` that Codex and Vibe both read: one builder, so the two cannot drift. */
+function agentsSkillFile(unit, body) {
   const fields = [
     ['name', unit.manifest.name],
     ['description', unit.manifest.description],
   ];
-  const outputs = [
-    { path: path.join('.agents', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(unit, fields, body) },
-  ];
+  return { path: path.join('.agents', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(unit, fields, body) };
+}
+
+function renderVibeSkill(unit, body) {
+  return [agentsSkillFile(unit, body)];
+}
+
+function renderCodexSkill(unit, body) {
+  const outputs = [agentsSkillFile(unit, body)];
   const iface = unit.manifest.interface;
   if (!iface) {
     throw new Error(`Skill ${unit.name}: codex platform requires an "interface" descriptor in manifest.json`);
@@ -111,11 +118,16 @@ function renderCodexSkill(unit, body) {
 
 export const RENDERERS = {
   agent: { claude: renderClaudeAgent, codex: renderCodexAgent, opencode: renderOpenCodeAgent },
-  skill: { claude: renderClaudeSkill, codex: renderCodexSkill, opencode: renderOpenCodeSkill },
+  skill: { claude: renderClaudeSkill, codex: renderCodexSkill, opencode: renderOpenCodeSkill, vibe: renderVibeSkill },
 };
+
+const VIBE_DESCRIPTION_MAX = 1024;
 
 /** Deterministic smoke checks over the known field sets we emit. */
 export function smokeCheck(out, platform, unit) {
+  if (platform === 'vibe' && unit.kind === 'skill' && unit.manifest.description.length > VIBE_DESCRIPTION_MAX) {
+    throw new Error(`Skill ${unit.name}: description exceeds Vibe's ${VIBE_DESCRIPTION_MAX}-character limit (${unit.manifest.description.length})`);
+  }
   if (out.path.endsWith('.toml')) {
     if (!out.content.split('\n').some((l) => l.startsWith('name = '))) {
       throw new Error(`TOML ${out.path}: missing name field`);

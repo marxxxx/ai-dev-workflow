@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
-import { writeAll, checkAll, addOutput, partitionOutputs, removeUnselected, unselectedReason } from './pipeline.mjs';
+import { writeAll, writeSelected, checkAll, addOutput, partitionOutputs, removeUnselected, unselectedReason } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
 function writeProject(root, config) {
@@ -610,8 +610,10 @@ test('unit outputs are owned by their harness', () => {
     const outputs = renderAll(root);
     const owners = (p) => outputs.find((o) => o.path === p)?.owners;
     assert.deepEqual(owners('.claude/skills/agent-dev/SKILL.md'), ['claude-code']);
-    assert.deepEqual(owners('.agents/skills/agent-dev/SKILL.md'), ['codex']);
+    assert.deepEqual(owners('.agents/skills/agent-dev/SKILL.md'), ['codex', 'vibe']);
+    assert.deepEqual(owners('.agents/skills/agent-dev/agents/openai.yaml'), ['codex']);
     assert.deepEqual(owners('.opencode/skills/agent-dev/SKILL.md'), ['opencode']);
+    for (const name of ['adr', 'architecture']) assert.deepEqual(owners(`.agents/skills/${name}/SKILL.md`), ['codex', 'vibe']);
   } finally { cleanup(); }
 });
 
@@ -642,6 +644,29 @@ function quiet(fn) {
   console.log = () => {};
   try { return fn(); } finally { console.log = log; }
 }
+
+test('dropping codex keeps the SKILL.md vibe still reads and deletes openai.yaml', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const skill = path.join(root, '.agents/skills/agent-dev/SKILL.md');
+    const yaml = path.join(root, '.agents/skills/agent-dev/agents/openai.yaml');
+    quiet(() => writeSelected(renderAll(root), root, ['codex', 'vibe']));
+    assert.ok(fs.existsSync(skill) && fs.existsSync(yaml));
+    quiet(() => writeSelected(renderAll(root), root, ['vibe']));
+    assert.ok(fs.existsSync(skill), 'vibe still reads SKILL.md');
+    assert.ok(!fs.existsSync(yaml), 'openai.yaml is codex-only');
+  } finally { cleanup(); }
+});
+
+test('dropping vibe while codex stays deletes nothing', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    quiet(() => writeSelected(renderAll(root), root, ['codex', 'vibe']));
+    const r = quiet(() => writeSelected(renderAll(root), root, ['codex']));
+    assert.deepEqual(r.deleted, []);
+    assert.ok(fs.existsSync(path.join(root, '.agents/skills/agent-dev/SKILL.md')));
+  } finally { cleanup(); }
+});
 
 test('partitionOutputs keeps shared and selected', () => {
   const { root, cleanup } = tmpProject();
@@ -760,7 +785,7 @@ test('removeUnselected reports the owners of each deleted file', () => {
     const { unselected } = partitionOutputs(outputs, ['claude-code']);
     const r = removeUnselected(unselected, root);
     assert.deepEqual(r.owners['.opencode/skills/adr/SKILL.md'], ['opencode']);
-    assert.deepEqual(r.owners['.agents/skills/adr/SKILL.md'], ['codex']);
+    assert.deepEqual(r.owners['.agents/skills/adr/SKILL.md'], ['codex', 'vibe']);
   } finally { cleanup(); }
 });
 

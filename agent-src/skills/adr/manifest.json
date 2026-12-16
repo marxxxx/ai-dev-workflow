@@ -4,7 +4,8 @@
   "platforms": {
     "claude": {},
     "codex": {},
-    "opencode": {}
+    "opencode": {},
+    "vibe": {}
   },
   "interface": {
     "display_name": "{{project.name}} ADR",
