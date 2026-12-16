@@ -64,3 +64,17 @@ test('generated agent files and local build output are no part of the task hash'
     assert.ok(!TASK_EXCLUDE.test(p), p);
   }
 });
+
+test('a single-harness seed fingerprints: the absent harnesses are null', () => {
+  const d = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
+  try {
+    for (const [p, c] of [['.claude/skills/agent-dev/SKILL.md', 'c'], ['.agents/includes/ticketing.md', 't']]) {
+      mkdirSync(path.dirname(path.join(d, p)), { recursive: true });
+      writeFileSync(path.join(d, p), c);
+    }
+    const fp = buildFingerprint({ config: loadConfig(), harness: 'claude-code', task: 'demo-todo', seed: d, verifierHash: 'vh', exec });
+    assert.match(fp.skill.claude, /^[0-9a-f]{64}$/);
+    assert.equal(fp.skill.codex, null);
+    assert.equal(fp.skill.opencode, null);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
