@@ -13,12 +13,19 @@ const good = {
   projectJson: JSON.stringify({ agentDev: { discardPlan: true } }),
   plansLeft: [],
   hostBranches: ['1_due_dates'],
+  harnessSkills: ['.claude/skills/agent-dev/SKILL.md'],
 };
 
 test('a correct run passes every verifier-side contract check', () => {
   const c = evaluateContract(good);
   assert.ok(Object.values(c).every((v) => v === 1), JSON.stringify(c));
-  assert.equal(Object.keys(c).length, 18);
+  assert.equal(Object.keys(c).length, 19);
+});
+
+test('only_own_harness fails unless exactly one harness has the agent-dev skill', () => {
+  for (const harnessSkills of [[], ['.claude/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/SKILL.md']]) {
+    assert.equal(evaluateContract({ ...good, harnessSkills }).only_own_harness, 0);
+  }
 });
 
 test('host_pushed fails when the PR branch is not in the host outbox', () => {

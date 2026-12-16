@@ -158,17 +158,26 @@ function hasPull(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')).length > 0; } catch { return false; }
 }
 
+// Seeds the task repo as a project that runs only `harness` (generate removes the previous harness's files) and builds its image.
+function seedTask(t, harness) {
+  // init --answers needs a fresh tree: no project config, neither the current one nor a stale one of the old layout.
+  rmSync(path.join(t.seed, '.adw/project.json'), { force: true });
+  rmSync(path.join(t.seed, 'ai-project.json'), { force: true });
+  const tmp = mkdtempSync(path.join(tmpdir(), 'adw-answers-'));
+  try {
+    const answers = path.join(tmp, 'answers.json');
+    const base = JSON.parse(readFileSync(path.join(t.dir, 'environment/seed/answers.json'), 'utf8'));
+    writeFileSync(answers, JSON.stringify({ ...base, harnesses: [harness] }));
+    execFileSync('node', ['agent-src/generate.mjs', 'init', '--answers', answers, '--root', t.seed], { cwd: config.root, stdio: 'inherit', input: '' });
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  execFileSync('node', ['agent-src/generate.mjs', 'generate', '--root', t.seed], { cwd: config.root, stdio: 'inherit' });
+  t.image = buildTaskImage({ config, task: t.name });
+}
+
 async function run() {
   const selected = tasks.map(loadTask);
   if (!preflight()) process.exit(1);
   for (const t of selected) {
-    // init --answers needs a fresh tree: no project config, neither the current one nor a stale one of the old layout.
-    rmSync(path.join(t.seed, '.adw/project.json'), { force: true });
-    rmSync(path.join(t.seed, 'ai-project.json'), { force: true });
-    execFileSync('node', ['agent-src/generate.mjs', 'init', '--answers', path.join(t.dir, 'environment/seed/answers.json'), '--root', t.seed],
-      { cwd: config.root, stdio: 'inherit', input: '' });
-    execFileSync('node', ['agent-src/generate.mjs', 'generate', '--root', t.seed], { cwd: config.root, stdio: 'inherit' });
-    t.image = buildTaskImage({ config, task: t.name });
     t.calibrated = t.calibration();
     if (!t.calibrated) console.warn(`! ${t.name}: verifier not calibrated for this verifier hash: run node e2e/run.mjs calibrate --task ${t.name}`);
   }
@@ -197,6 +206,7 @@ async function run() {
     for (const harness of harnesses) {
       for (const t of selected) {
         if (aborted) break;
+        seedTask(t, harness);
         const fingerprint = buildFingerprint({ config, harness, task: t.name, verifierHash: t.hash });
         const taskJobs = path.join(jobsDir, t.name);
         mkdirSync(taskJobs, { recursive: true });
