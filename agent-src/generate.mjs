@@ -161,7 +161,7 @@ function main() {
     writeSelected(outputs, projectRoot, selected);
   }
   // Missing skills are not drift: point at them, keep the exit status.
-  for (const line of skillWarnings(projectRoot, project)) console.warn(line);
+  for (const line of skillWarnings(projectRoot, project, undefined, selected)) console.warn(line);
   for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
   for (const line of harnessFeatureWarnings(projectRoot, selected, loadFeaturesConfig().registry)) console.warn(line);
   process.exit(status);
@@ -276,7 +276,7 @@ function upgrade(projectRoot, dryRun) {
   }
   for (const rel of keepOwnLaunchers(projectRoot, outputs.map((o) => o.path), { dryRun })) console.log(keptLauncherNote(rel, dryRun));
   const { write } = writeSelected(outputs, projectRoot, selected, { dryRun });
-  reportSkills(syncSkills(projectRoot, { dryRun }), { dryRun });
+  reportSkills(syncSkills(projectRoot, { dryRun, harnesses: selected }), { dryRun });
   if (!dryRun) for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
   if (compose.status === 'migrated') printComposeFollowUps(compose, console.log);
   if (dryRun) console.log(`Dry run: would generate ${write.length} file(s); nothing was written.`);

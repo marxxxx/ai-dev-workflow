@@ -777,3 +777,19 @@ test('checkAll ignores an unselected file without the banner and an unselected m
     assert.equal(quiet(() => checkAll(write, root, { unselected: [...unselected, merged] })), 0);
   } finally { cleanup(); }
 });
+
+test('agent-dev reads its own harness\'s show-me copy', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    const body = (p) => outputs.find((o) => o.path === p).content;
+    assert.match(body(path.join('.claude', 'skills', 'agent-dev', 'SKILL.md')), /\.claude\/skills\/show-me\/SKILL\.md/);
+    for (const dir of ['.agents', '.opencode']) {
+      const p = path.join(dir, 'skills', 'agent-dev', 'SKILL.md');
+      const found = outputs.find((o) => o.path === p);
+      if (found) assert.match(found.content, /\.agents\/skills\/show-me\/SKILL\.md/);
+    }
+  } finally {
+    cleanup();
+  }
+});

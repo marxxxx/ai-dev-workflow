@@ -42,6 +42,12 @@ const [, ref] = /\\/tree\\/([0-9a-f]+)\\//.exec(args[3]) || [];
 const name = args[3].split('/').pop();
 const installMode = args.includes('--copy') ? { installMode: 'copy' } : {};
 fs.writeFileSync('skills-lock.json', JSON.stringify({ version: 1, skills: { [name]: { ref, ...installMode } } }));
+// Like the real CLI: a copy per agent (claude-code reads .claude/skills, the others .agents/skills).
+const agents = args.slice(args.indexOf('-a') + 1);
+for (const dir of new Set(agents.map((a) => (a === 'claude-code' ? '.claude' : '.agents')))) {
+  fs.mkdirSync(dir + '/skills/' + name, { recursive: true });
+  fs.writeFileSync(dir + '/skills/' + name + '/SKILL.md', 'x');
+}
 `, { mode: 0o755 });
   if (process.platform !== 'win32') return file;
   // Windows ignores shebangs; skills.mjs runs npx through cmd, which needs a .cmd wrapper.

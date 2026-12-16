@@ -10,6 +10,7 @@ import { readJson, buildProjectConfig } from './config.mjs';
 import { STACKS, HARNESSES, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
+import { selectedHarnesses } from './harnesses.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
 import { majorHint, refresh } from './refresh.mjs';
 
@@ -330,7 +331,7 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
 
     console.log(`\nCreated ${dest}`);
     const wanted = Object.keys(config.skills).filter((name) => config.skills[name]);
-    reportSkills(installSkills(projectRoot, wanted, runSkill ? { run: runSkill } : {}));
+    reportSkills(installSkills(projectRoot, wanted, { harnesses: selectedHarnesses(config), ...(runSkill ? { run: runSkill } : {}) }));
     if (container.enabled) {
       setUpContainer(projectRoot, container, config, { runRefresh });
       return 0;
