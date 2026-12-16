@@ -1,6 +1,7 @@
-// The supported harnesses in one table, and the project's selection. Leaf module: imports only Node builtins.
+// The supported harnesses in one table, and the project's selection. Leaf module: imports only Node builtins and jsonc.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseJsonc } from './jsonc.mjs';
 
 export const HARNESS_TABLE = {
   'claude-code': { platform: 'claude', feature: 'claude-code', skillsAgent: 'claude-code', showMe: '.claude/skills/show-me/SKILL.md' },
@@ -30,19 +31,19 @@ export function selectedHarnesses(project) {
   return project && 'harnesses' in project ? validateHarnesses(project.harnesses) : [...HARNESS_IDS];
 }
 
+// Mirrors DEVCONTAINER_FILE in constants.mjs (which imports this module); a test keeps them equal.
 const DEVCONTAINER = '.devcontainer/devcontainer.json';
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Notes where devcontainer.json's harness Features and the selection disagree. No harness Feature at all: nothing to compare. */
 export function harnessFeatureWarnings(projectRoot, selected, registry) {
-  let text;
+  let keys;
   try {
-    // Whole-line and block comments may mention a Feature without installing it.
-    text = fs.readFileSync(path.join(projectRoot, DEVCONTAINER), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const config = parseJsonc(fs.readFileSync(path.join(projectRoot, DEVCONTAINER), 'utf8'), DEVCONTAINER);
+    keys = Object.keys(config?.features ?? {});
   } catch {
-    return [];
+    return []; // absent or unparseable: other commands report a broken file
   }
-  const present = (feature) => new RegExp(`"${escapeRe(registry)}/${escapeRe(feature)}:[^"]*"\\s*:`).test(text);
+  const present = (feature) => keys.some((k) => k.startsWith(`${registry}/${feature}:`));
   const found = HARNESS_IDS.filter((id) => present(HARNESS_TABLE[id].feature));
   if (!found.length) return [];
   const notes = [];

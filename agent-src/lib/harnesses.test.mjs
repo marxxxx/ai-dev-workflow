@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HARNESS_TABLE, HARNESS_IDS, harnessOfPlatform, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DEVCONTAINER_FILE } from './constants.mjs';
+import { HARNESS_TABLE, HARNESS_IDS, harnessFeatureWarnings, harnessOfPlatform, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
 
 const ALL = ['claude-code', 'codex', 'opencode'];
 
@@ -29,11 +33,7 @@ test('harnessOfPlatform maps a platform to its harness id', () => {
   assert.throws(() => harnessOfPlatform('vim'));
 });
 
-test('harnessFeatureWarnings compares devcontainer.json Features with the selection', async () => {
-  const { harnessFeatureWarnings } = await import('./harnesses.mjs');
-  const fs = await import('node:fs');
-  const os = await import('node:os');
-  const path = await import('node:path');
+test('harnessFeatureWarnings compares devcontainer.json Features with the selection', () => {
   const reg = 'ghcr.io/x/y';
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-hw-'));
   const write = (text) => {
@@ -41,15 +41,30 @@ test('harnessFeatureWarnings compares devcontainer.json Features with the select
     fs.writeFileSync(path.join(root, '.devcontainer/devcontainer.json'), text);
   };
   const feats = (...ids) => `{\n"features": {\n${ids.map((i) => `"${reg}/${i}:1.0.0": {}`).join(',\n')}\n}\n}`;
-  assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
-  write(feats('claude-code', 'codex'));
-  assert.deepEqual(harnessFeatureWarnings(root, ['claude-code'], reg), [
-    'Note: .devcontainer/devcontainer.json installs the codex Feature, but "harnesses" does not select codex; remove it from devcontainer.json.']);
-  assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), [
-    'Note: "harnesses" selects opencode, but .devcontainer/devcontainer.json lacks the opencode Feature; add it.']);
-  write(feats('node-stack'));
-  assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
-  write(`{\n// "${reg}/codex:1.0.0": {}\n"features": {}\n}`);
-  assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
-  fs.rmSync(root, { recursive: true });
+  try {
+    assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
+    write(feats('claude-code', 'codex'));
+    assert.deepEqual(harnessFeatureWarnings(root, ['claude-code'], reg), [
+      'Note: .devcontainer/devcontainer.json installs the codex Feature, but "harnesses" does not select codex; remove it from devcontainer.json.']);
+    assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), [
+      'Note: "harnesses" selects opencode, but .devcontainer/devcontainer.json lacks the opencode Feature; add it.']);
+    write(feats('node-stack'));
+    assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
+    write(`{\n// "${reg}/codex:1.0.0": {}\n"features": {}\n}`);
+    assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
+    write(`{\n"postCreateCommand": "ls /*",\n"features": {"${reg}/codex:1.0.0": {}} /* c */\n}`);
+    assert.deepEqual(harnessFeatureWarnings(root, ['codex'], reg), []);
+    assert.deepEqual(harnessFeatureWarnings(root, ['claude-code', 'codex'], reg), [
+      'Note: "harnesses" selects claude-code, but .devcontainer/devcontainer.json lacks the claude-code Feature; add it.']);
+    assert.deepEqual(harnessFeatureWarnings(root, ['claude-code'], reg).length, 2);
+    write('{ not json');
+    assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the hard-coded devcontainer path mirrors DEVCONTAINER_FILE', () => {
+  assert.equal(harnessFeatureWarnings.length, 3);
+  assert.match(fs.readFileSync(new URL('./harnesses.mjs', import.meta.url), 'utf8'), new RegExp(`'${DEVCONTAINER_FILE.replace(/\./g, '\\.')}'`));
 });
