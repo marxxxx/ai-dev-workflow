@@ -240,7 +240,7 @@ test('cmdInit harnesses none is rejected', async () => {
   try {
     const answers = { ...GITHUB_ANSWERS, harnesses: 'none' };
     await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }),
-      (e) => /^init: answer "harnesses" must be a comma list of claude-code, codex, opencode \(got "none"\)/.test(e.message) && !/project\.json/.test(e.message));
+      (e) => /^init: answer "harnesses" must be a comma list of claude-code, codex, opencode, vibe \(got "none"\)/.test(e.message) && !/project\.json/.test(e.message));
   } finally {
     cleanup();
   }

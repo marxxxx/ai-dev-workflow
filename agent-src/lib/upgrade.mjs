@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BANNER_PREFIX, CUSTOM_DIR, PACKAGE_NAME, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
-import { HARNESS_IDS } from './harnesses.mjs';
+import { DEFAULT_HARNESSES } from './harnesses.mjs';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -148,13 +148,13 @@ export function cleanProjectConfig(projectRoot, { dryRun = false } = {}) {
   return { removed };
 }
 
-/** Record the selection (all harnesses) in a project.json that has none; rewrites the file only then. */
+/** Record the selection (DEFAULT_HARNESSES) in a project.json that has none; rewrites the file only then. */
 export function recordHarnesses(projectRoot, { dryRun = false } = {}) {
   const file = path.join(projectRoot, PROJECT_FILE);
   const project = readJson(file, PROJECT_FILE, false);
   if (!project || 'harnesses' in project) return { recorded: null };
-  if (!dryRun) fs.writeFileSync(file, JSON.stringify({ ...project, harnesses: [...HARNESS_IDS] }, null, 2) + '\n');
-  return { recorded: [...HARNESS_IDS] };
+  if (!dryRun) fs.writeFileSync(file, JSON.stringify({ ...project, harnesses: [...DEFAULT_HARNESSES] }, null, 2) + '\n');
+  return { recorded: [...DEFAULT_HARNESSES] };
 }
 
 /** Project-owned leftovers of the removed workflow: .adw/custom/ dirs and scaffolded e2e scripts. */

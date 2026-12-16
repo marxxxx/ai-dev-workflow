@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  STACKS, HARNESSES, detectStack, featureIds, devcontainerConfig, loadFeaturesConfig,
+  STACKS, HARNESSES, HARNESS_FEATURE, detectStack, featureIds, devcontainerConfig, loadFeaturesConfig,
   renderDevcontainerFiles, ensureLine, setEnvVar, replaceLine, writeContainerFiles, nextSteps, DIND_WARNING,
 } from './container.mjs';
 import { parseJsonc } from './jsonc.mjs';
@@ -124,6 +124,14 @@ test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, sta
     ['toolstack', 'claude-code', 'opencode', 'superpowers', 'serena', 'playwright', 'context7']);
   assert.ok(featureIds({ stack: 'node', harnesses: HARNESSES, backend: 'github' }).includes('github-cli'));
   assert.ok(featureIds({ stack: 'node', harnesses: HARNESSES, backend: 'azure-devops' }).includes('azure-cli'));
+});
+
+test('featureIds and HARNESS_FEATURE skip a harness without a Feature', () => {
+  const ids = featureIds({ stack: 'generic', harnesses: ['codex', 'vibe'], backend: 'file' });
+  assert.ok(ids.includes('codex'));
+  assert.ok(!ids.includes(null) && !ids.includes('vibe'));
+  assert.equal('vibe' in HARNESS_FEATURE, false);
+  assert.deepEqual(HARNESSES, ['claude-code', 'codex', 'opencode']);
 });
 
 test('devcontainerConfig: image mode pins the base digest and exact Feature versions', () => {

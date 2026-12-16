@@ -10,7 +10,7 @@ import { readJson, buildProjectConfig } from './config.mjs';
 import { STACKS, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
-import { HARNESS_IDS, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
+import { HARNESS_IDS, DEFAULT_HARNESSES, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
 import { majorHint, refresh } from './refresh.mjs';
 
@@ -182,7 +182,7 @@ export async function runInterview(prompter, { detectRepoSlug, projectRoot }) {
     };
   }
   answers.prTarget = await prompter.ask('PR target branch', 'prTarget', 'main');
-  answers.harnesses = await askHarnesses(prompter, HARNESS_IDS);
+  answers.harnesses = await askHarnesses(prompter, DEFAULT_HARNESSES);
   return answers;
 }
 

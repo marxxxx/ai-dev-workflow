@@ -4,15 +4,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEVCONTAINER_FILE } from './constants.mjs';
-import { HARNESS_TABLE, HARNESS_IDS, harnessFeatureWarnings, harnessOfPlatform, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
+import { HARNESS_TABLE, HARNESS_IDS, DEFAULT_HARNESSES, harnessFeatureWarnings, harnessOfPlatform, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
 
 const ALL = ['claude-code', 'codex', 'opencode'];
 
-test('the table lists the three harnesses in order', () => {
-  assert.deepEqual(HARNESS_IDS, ALL);
+test('the table lists the four harnesses in order', () => {
+  assert.deepEqual(HARNESS_IDS, [...ALL, 'vibe']);
   assert.equal(HARNESS_TABLE['claude-code'].platform, 'claude');
   assert.equal(HARNESS_TABLE['claude-code'].showMe, '.claude/skills/show-me/SKILL.md');
   assert.equal(HARNESS_TABLE.opencode.showMe, '.agents/skills/show-me/SKILL.md');
+});
+
+test('the vibe row shares the .agents show-me copy and has no Feature', () => {
+  assert.deepEqual(HARNESS_TABLE.vibe, { platform: 'vibe', feature: null, skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' });
+  assert.equal(harnessOfPlatform('vibe'), 'vibe');
+});
+
+test('a missing selection means the three default harnesses, not vibe', () => {
+  assert.deepEqual(DEFAULT_HARNESSES, ALL);
+  assert.deepEqual(selectedHarnesses({}), DEFAULT_HARNESSES);
+  assert.deepEqual(selectedHarnesses({ harnesses: ['vibe'] }), ['vibe']);
 });
 
 test('selectedHarnesses defaults to all and returns a given selection', () => {
@@ -24,7 +35,7 @@ test('selectedHarnesses defaults to all and returns a given selection', () => {
 test('validateHarnesses rejects non-arrays, empty, unknown and repeated ids', () => {
   for (const bad of ['codex', [], ['claude'], ['codex', 'codex']]) {
     assert.throws(() => validateHarnesses(bad), (e) =>
-      e.message.startsWith('.adw/project.json: "harnesses" must be') && /claude-code, codex, opencode/.test(e.message));
+      e.message.startsWith('.adw/project.json: "harnesses" must be') && /claude-code, codex, opencode, vibe/.test(e.message));
   }
 });
 
@@ -59,6 +70,20 @@ test('harnessFeatureWarnings compares devcontainer.json Features with the select
     assert.deepEqual(harnessFeatureWarnings(root, ['claude-code'], reg).length, 2);
     write('{ not json');
     assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('harnessFeatureWarnings never asks for a Feature of a harness that has none', () => {
+  const reg = 'ghcr.io/x/y';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-hw-'));
+  try {
+    fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.devcontainer/devcontainer.json'), `{"features": {"${reg}/claude-code:1.0.0": {}}}`);
+    assert.deepEqual(harnessFeatureWarnings(root, ['claude-code', 'vibe'], reg), []);
+    assert.deepEqual(harnessFeatureWarnings(root, ['vibe'], reg), [
+      'Note: .devcontainer/devcontainer.json installs the claude-code Feature, but "harnesses" does not select claude-code; remove it from devcontainer.json.']);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

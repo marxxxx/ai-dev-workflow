@@ -11,15 +11,16 @@ import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
   CERTS_DIR, CONFIG_HASH_FILE, OUTBOX_DIR, WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT,
 } from './constants.mjs';
-import { HARNESS_TABLE, HARNESS_IDS } from './harnesses.mjs';
+import { HARNESS_TABLE, HARNESS_IDS, DEFAULT_HARNESSES } from './harnesses.mjs';
 import { syncCerts, isUsableCaDir, ensureOutbox, ensureHostRemote } from '../container/launch.mjs';
 
 const TEMPLATE_DIR = path.join(SRC_DIR, 'container');
 const FEATURES_CONFIG = path.join(SRC_DIR, 'config', 'features.json');
 
 export const STACKS = ['node', 'dotnet', 'generic'];
-export const HARNESSES = HARNESS_IDS;
-export const HARNESS_FEATURE = Object.fromEntries(HARNESS_IDS.map((h) => [h, HARNESS_TABLE[h].feature]));
+/** The harnesses that have a Dev Container Feature. */
+export const HARNESSES = HARNESS_IDS.filter((h) => HARNESS_TABLE[h].feature);
+export const HARNESS_FEATURE = Object.fromEntries(HARNESSES.map((h) => [h, HARNESS_TABLE[h].feature]));
 export const BACKEND_FEATURE = { github: 'github-cli', gitea: 'tea', 'azure-devops': 'azure-cli', file: null };
 export const STACK_FEATURE = { node: 'node-stack', dotnet: 'dotnet-stack', generic: null };
 
@@ -253,7 +254,7 @@ const HARNESS_COMMANDS = {
 };
 
 /** The numbered next steps printed by `init` after a container setup, specific to `backend` and the selected `harnesses`. */
-export function nextSteps({ backend, version, harnesses = HARNESS_IDS }) {
+export function nextSteps({ backend, version, harnesses = DEFAULT_HARNESSES }) {
   const steps = [
     `npx @strobl_dev/adw@${version} generate  (renders .claude/.codex/.opencode/.agents)`,
     'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs. The first start clones /workspace from your committed state.',
