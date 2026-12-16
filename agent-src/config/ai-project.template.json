@@ -30,5 +30,6 @@
   },
   "git": {
     "prTarget": "main"
-  }
+  },
+  "harnesses": ["claude-code", "codex", "opencode"]
 }

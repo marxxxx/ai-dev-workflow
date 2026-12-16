@@ -86,6 +86,7 @@ export function buildProjectConfig(a) {
     repository: { slug: a.repoSlug },
     ticketing,
     git: { prTarget: a.prTarget },
+    ...(a.harnesses ? { harnesses: a.harnesses } : {}),
   };
 }
 
