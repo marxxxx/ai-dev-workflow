@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { HARNESSES } from '../lib/llm.mjs';
 import { LANGUAGES } from './language.mjs';
 import { PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
+import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
 
 const DEFAULTS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'defaults.json'), 'utf8'));
 const ROLES = ['answerer', 'verifier', 'review'];
@@ -26,7 +27,8 @@ function checkHarness(name, harness) {
 export function loadLocalConfig(projectRoot, { harness, model } = {}) {
   const root = resolve(projectRoot);
   const file = join(root, PROJECT_FILE);
-  const project = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')).e2e ?? {}) : {};
+  const projectFile = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  const project = projectFile.e2e ?? {};
   for (const key of Object.keys(project)) if (!(key in DEFAULTS)) throw new Error(`unknown e2e setting: ${key}`);
   const merged = merge(DEFAULTS, project);
   if (!Array.isArray(merged.secretEnv) || !merged.secretEnv.every((n) => typeof n === 'string')) throw new Error('e2e.secretEnv must be an array of strings');
@@ -39,6 +41,7 @@ export function loadLocalConfig(projectRoot, { harness, model } = {}) {
   checkHarness('agent', agent.harness);
   for (const role of ROLES) checkHarness(role, merged[role].harness);
   if (!agent.harness) throw new Error('no agent harness: pass one or set e2e.agent.harness');
+  if (!selectedHarnesses(projectFile).includes(agent.harness)) throw new Error(`harness ${agent.harness} is not in ${PROJECT_FILE} "harnesses"`);
 
   // A role without its own harness follows the agent's harness; without its own model, that CLI's default model (null).
   const roles = {};
