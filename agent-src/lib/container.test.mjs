@@ -105,6 +105,18 @@ test('nextSteps prefixes every container command with the launcher', () => {
   assert.ok(text.includes('./adw.sh opencode auth login'));
 });
 
+test('nextSteps names only the selected harnesses: login for each, start with the first', () => {
+  const steps = (harnesses) => nextSteps({ backend: 'file', version: '1', harnesses });
+  const codex = steps(['codex']);
+  assert.match(codex, /Log in once: \.\/adw\.sh codex login --device-auth\n/);
+  assert.match(codex, /Start working: \.\/adw\.sh codex, then/);
+  assert.doesNotMatch(codex.split('\n').find((l) => l.includes('Log in once')), /claude|opencode/);
+  const two = steps(['opencode', 'claude-code']);
+  assert.match(two, /Log in once: \.\/adw\.sh opencode auth login \/ \.\/adw\.sh claude\n/);
+  assert.match(two, /Start working: \.\/adw\.sh opencode, then/);
+  assert.match(steps(['claude-code']), /Start working: \.\/adw\.sh claude --dangerously-skip-permissions, then/);
+});
+
 test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, stack, dind last', () => {
   assert.deepEqual(featureIds({ stack: 'dotnet', harnesses: ['codex'], backend: 'gitea', dind: true }),
     ['toolstack', 'codex', 'superpowers', 'serena', 'playwright', 'context7', 'tea', 'dotnet-stack', 'docker-in-docker']);
@@ -302,7 +314,7 @@ test('nextSteps names the Dev Container files to commit and the VS Code command'
 
 test('nextSteps commits before the first start (the container clones the committed state) and brings AGENTS.md back to the host', () => {
   const text = nextSteps({ backend: 'github', version: '1' });
-  const order = ['generate', 'Commit .devcontainer/', './adw.sh claude  (log in', 'Create AGENTS.md', 'git push host', 'git fetch adw', 'Start working'];
+  const order = ['generate', 'Commit .devcontainer/', 'Log in once: ./adw.sh claude', 'Create AGENTS.md', 'git push host', 'git fetch adw', 'Start working'];
   const at = order.map((s) => text.indexOf(s));
   assert.ok(at.every((i) => i >= 0), `${JSON.stringify(at)}\n${text}`);
   assert.deepEqual([...at].sort((a, b) => a - b), at, text);

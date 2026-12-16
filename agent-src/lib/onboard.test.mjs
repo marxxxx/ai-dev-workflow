@@ -239,7 +239,8 @@ test('cmdInit harnesses none is rejected', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
     const answers = { ...GITHUB_ANSWERS, harnesses: 'none' };
-    await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }), /claude-code, codex, opencode/);
+    await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }),
+      (e) => /^init: answer "harnesses" must be a comma list of claude-code, codex, opencode \(got "none"\)/.test(e.message) && !/project\.json/.test(e.message));
   } finally {
     cleanup();
   }
@@ -284,6 +285,42 @@ test('cmdInit still reads the former container.harnesses answer and maps claude 
 test('parseHarnesses accepts a list, dedupes and maps claude', () => {
   assert.deepEqual(parseHarnesses(['claude', 'codex', 'codex']), ['claude-code', 'codex']);
   assert.throws(() => parseHarnesses('none'), /claude-code, codex, opencode/);
+});
+
+test('cmdInit with declined overwrite says the selection was saved, not that the file is untouched', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const dest = path.join(root, PROJECT_FILE);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, JSON.stringify({ ...buildProjectConfig(GITEA_ANSWERS), harnesses: ['claude-code'] }, null, 2) + '\n');
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter({ overwrite: 'N', harnesses: 'claude-code,codex' }) }), 0);
+    out.restore();
+    assert.doesNotMatch(out.text(), /project\.json left untouched/);
+    assert.match(out.text(), /Saved "harnesses": \["claude-code", "codex"\] in \.adw\/project\.json; run `adw generate`/);
+    assert.match(out.text(), /deletes the generated files of harnesses no longer selected/);
+    assert.match(out.text(), /`adw upgrade` installs show-me/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit with declined overwrite and an unchanged selection saves nothing and says so', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const dest = path.join(root, PROJECT_FILE);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, '{"keep":true}');
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter({ overwrite: 'N' }) }), 0);
+    out.restore();
+    assert.doesNotMatch(out.text(), /Saved "harnesses"/);
+    assert.match(out.text(), /project\.json kept as it is/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
 });
 
 test('cmdInit with declined overwrite writes only harnesses back, appended when new', async () => {

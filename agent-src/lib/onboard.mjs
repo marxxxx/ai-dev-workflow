@@ -211,7 +211,12 @@ export function parseHarnesses(answer) {
   const items = (Array.isArray(answer) ? answer : String(answer).split(','))
     .map((h) => String(h).trim()).filter(Boolean)
     .map((h) => (h === 'claude' ? 'claude-code' : h));
-  return validateHarnesses([...new Set(items)]);
+  const ids = [...new Set(items)];
+  try {
+    return validateHarnesses(ids);
+  } catch {
+    throw new Error(`init: answer "harnesses" must be a comma list of ${HARNESS_IDS.join(', ')} (got ${JSON.stringify(Array.isArray(answer) ? answer.join(',') : String(answer))})`);
+  }
 }
 
 /**
@@ -289,7 +294,7 @@ export function setUpContainer(projectRoot, { stack, dind, certs, env }, config,
              !isUsableCaDir(env.AGENT_CA_DIR)) {
     console.log(`\nWarning: AGENT_CA_DIR=${env.AGENT_CA_DIR} is not an existing absolute directory, so the certificates are not copied and the build lacks them. Fix it in .adw/.env (see .adw/README.md, section 4).`);
   }
-  console.log(`\n${nextSteps({ backend, version: packageVersion() })}`);
+  console.log(`\n${nextSteps({ backend, version: packageVersion(), harnesses: selectedHarnesses(config) })}`);
 }
 
 /**
@@ -321,10 +326,17 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
     if (fs.existsSync(dest)) {
       const ow = await active.ask('.adw/project.json exists — overwrite? (y/N)', 'overwrite', 'N');
       if (!/^y(es)?$/i.test(ow)) {
-        console.log('.adw/project.json left untouched.');
         const existing = readExistingConfig(dest);
-        const harnesses = await askHarnesses(active, selectedHarnesses(existing));
-        saveHarnesses(dest, existing, harnesses);
+        const before = selectedHarnesses(existing);
+        const harnesses = await askHarnesses(active, before);
+        if (saveHarnesses(dest, existing, harnesses)) {
+          console.log(`Saved "harnesses": [${harnesses.map((id) => `"${id}"`).join(', ')}] in .adw/project.json; run \`adw generate\` to write the selected harnesses' files (it deletes the generated files of harnesses no longer selected).`);
+          if (existing.skills?.['show-me'] !== false && harnesses.some((id) => !before.includes(id))) {
+            console.log('`adw upgrade` installs show-me for a newly selected harness.');
+          }
+        } else {
+          console.log('.adw/project.json kept as it is; only the harness selection was asked again.');
+        }
         const container = await askContainer(active, projectRoot);
         if (container.enabled) setUpContainer(projectRoot, container, { ...existing, harnesses }, { runRefresh });
         return 0;
@@ -357,10 +369,10 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
 
 /**
  * Write only `harnesses` back into the existing project file, keeping its other keys and their order.
- * Nothing is written when the selection is what the file already means (a missing key is all three).
+ * Nothing is written when the selection is what the file already means (a missing key is all three). Returns whether it wrote.
  */
 function saveHarnesses(file, existing, harnesses) {
-  if (JSON.stringify(harnesses) === JSON.stringify(selectedHarnesses(existing))) return;
+  if (JSON.stringify(harnesses) === JSON.stringify(selectedHarnesses(existing))) return false;
   let obj;
   try {
     obj = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -369,10 +381,11 @@ function saveHarnesses(file, existing, harnesses) {
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     console.warn(`Warning: ${file} is not readable JSON — "harnesses" was not saved; fix the file and add it.`);
-    return;
+    return false;
   }
   obj.harnesses = harnesses;
   fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
+  return true;
 }
 
 /** An existing .adw/project.json, read leniently: anything unreadable counts as empty. */
