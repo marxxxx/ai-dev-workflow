@@ -214,6 +214,24 @@ test('installArgs passes only the selected agents', () => {
   assert.ok(!manualCommand(PINS, 'show-me', ['claude-code']).includes('codex'));
 });
 
+test('installArgs passes each skills agent once: vibe installs through codex', () => {
+  const agents = (h) => { const args = installArgs(PINS, 'show-me', h); return args.slice(args.indexOf('-a')); };
+  assert.deepEqual(agents(['codex', 'vibe']), ['-a', 'codex']);
+  assert.deepEqual(agents(['vibe']), ['-a', 'codex']);
+  assert.deepEqual(agents(['claude-code', 'vibe']), ['-a', 'claude-code', 'codex']);
+});
+
+test('skillWarnings is quiet for a vibe project with the .agents copy and a current lock', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeLock(root, { 'show-me': 'a'.repeat(40) });
+    writeCopy(root, '.agents/skills/show-me/SKILL.md');
+    assert.deepEqual(skillWarnings(root, { skills: { 'show-me': true }, harnesses: ['vibe'] }, PINS), []);
+  } finally {
+    cleanup();
+  }
+});
+
 test('syncSkills reinstalls when a selected harness lacks its copy', () => {
   const { root, cleanup } = makeTmpRoot();
   try {

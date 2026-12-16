@@ -19,7 +19,8 @@ export function loadSkillPins() {
 }
 
 /**
- * `npx` arguments that install `name` at its pinned commit for the given harnesses. `--copy`: on
+ * `npx` arguments that install `name` at its pinned commit for the given harnesses, each skills agent once
+ * (vibe installs through codex's `.agents/skills/`). `--copy`: on
  * Windows the CLI links .claude/skills/<name> with a junction to an absolute host path, which is
  * broken inside the dev container (and anywhere else the project is mounted or cloned).
  */
@@ -28,7 +29,7 @@ export function installArgs(pins, name, harnesses = DEFAULT_HARNESSES) {
   return [
     '--yes', `skills@${pins.cli}`, 'add',
     `https://github.com/${repository}/tree/${revision}/${skillPath}`,
-    '-y', '--copy', '-a', ...HARNESS_IDS.filter((h) => harnesses.includes(h)).map((h) => HARNESS_TABLE[h].skillsAgent),
+    '-y', '--copy', '-a', ...new Set(HARNESS_IDS.filter((h) => harnesses.includes(h)).map((h) => HARNESS_TABLE[h].skillsAgent)),
   ];
 }
 
