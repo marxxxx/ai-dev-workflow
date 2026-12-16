@@ -272,7 +272,7 @@ function upgrade(projectRoot, dryRun) {
   for (const rel of findCustomLeftovers(projectRoot)) {
     console.warn(`Note: ${rel} belongs to the removed workflow; it is project-owned, so review and delete it yourself.`);
   }
-  if (deleted.length === 0 && removed.length === 0) console.log('Nothing obsolete found.');
+  if (deleted.length === 0 && removed.length === 0 && !recorded) console.log('Nothing obsolete found.');
   // The old compose files and launchers go only now that the outputs rendered, right before they are written.
   for (const rel of compose.deleted) {
     fs.rmSync(path.join(projectRoot, rel), { force: true });

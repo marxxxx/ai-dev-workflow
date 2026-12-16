@@ -276,10 +276,12 @@ test('upgrade records the harness selection in .adw/project.json', () => {
     const line = 'Recorded "harnesses": ["claude-code", "codex", "opencode"] in .adw/project.json; remove a harness there and run generate to drop its files.';
     const dry = runCli(['upgrade', '--dry-run', '--root', root]);
     assert.ok(dry.stdout.includes(line.replace('Recorded', 'Would record')), dry.stdout);
+    assert.doesNotMatch(dry.stdout, /Nothing obsolete found/);
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).harnesses, undefined);
     const { status, stdout, stderr } = runCli(['upgrade', '--root', root]);
     assert.equal(status, 0, stderr);
     assert.ok(stdout.includes(line), stdout);
+    assert.doesNotMatch(stdout, /Nothing obsolete found/);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).harnesses, ['claude-code', 'codex', 'opencode']);
   } finally {
     cleanup();

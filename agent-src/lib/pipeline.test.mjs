@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
-import { writeAll, checkAll, addOutput, partitionOutputs, removeUnselected } from './pipeline.mjs';
+import { writeAll, checkAll, addOutput, partitionOutputs, removeUnselected, unselectedReason } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
 function writeProject(root, config) {
@@ -764,6 +764,11 @@ test('removeUnselected reports the owners of each deleted file', () => {
   } finally { cleanup(); }
 });
 
+test('unselectedReason names one owner with "is" and several with "are"', () => {
+  assert.equal(unselectedReason(['codex']), 'harness codex is not selected');
+  assert.equal(unselectedReason(['codex', 'vibe']), 'harnesses codex, vibe are not selected');
+});
+
 test('checkAll ignores an unselected file without the banner and an unselected merged file', () => {
   const { root, cleanup } = tmpProject();
   try {
@@ -773,7 +778,7 @@ test('checkAll ignores an unselected file without the banner and an unselected m
     for (const o of unselected) fs.writeFileSync(path.join(root, o.path), 'hand written\n');
     const merged = { path: '.mcp.json', content: '{}', owners: ['claude-code'], merged: true };
     fs.writeFileSync(path.join(root, '.mcp.json'), '{"mcpServers":{"ado":{}}}');
-    // the merged leftover even carries the package banner text: it must still be ignored
+    // a merged leftover (here with a selected owner) is ignored by checkAll, whatever it holds
     assert.equal(quiet(() => checkAll(write, root, { unselected: [...unselected, merged] })), 0);
   } finally { cleanup(); }
 });
@@ -787,7 +792,8 @@ test('agent-dev reads its own harness\'s show-me copy', () => {
     for (const dir of ['.agents', '.opencode']) {
       const p = path.join(dir, 'skills', 'agent-dev', 'SKILL.md');
       const found = outputs.find((o) => o.path === p);
-      if (found) assert.match(found.content, /\.agents\/skills\/show-me\/SKILL\.md/);
+      assert.ok(found, `${p} is rendered`);
+      assert.match(found.content, /\.agents\/skills\/show-me\/SKILL\.md/);
     }
   } finally {
     cleanup();

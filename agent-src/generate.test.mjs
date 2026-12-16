@@ -220,7 +220,7 @@ test('generate with harnesses ["claude-code"] removes codex and opencode outputs
     fs.writeFileSync(path.join(root, PROJECT_FILE), JSON.stringify({ ...MINIMAL_PROJECT, harnesses: ['claude-code'] }));
     const r = runCli(['generate', '--root', root]);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /Deleted \.opencode\/.* \(harness opencode not selected\)/);
+    assert.match(r.stdout, /Deleted \.opencode\/.* \(harness opencode is not selected\)/);
     assert.ok(!fs.existsSync(path.join(root, '.opencode')));
     assert.ok(!fs.existsSync(path.join(root, '.agents/skills')));
     assert.ok(fs.existsSync(path.join(root, '.claude')));
@@ -253,7 +253,7 @@ test('upgrade --dry-run on a claude-only project lists the deletions and deletes
     fs.writeFileSync(path.join(root, PROJECT_FILE), JSON.stringify({ ...MINIMAL_PROJECT, harnesses: ['claude-code'] }));
     const r = runCli(['upgrade', '--dry-run', '--root', root]);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /Would delete \.opencode\/skills\/adr\/SKILL\.md \(harness opencode not selected\)/);
+    assert.match(r.stdout, /Would delete \.opencode\/skills\/adr\/SKILL\.md \(harness opencode is not selected\)/);
     assert.ok(fs.existsSync(path.join(root, '.opencode/skills/adr/SKILL.md')));
   } finally { cleanup(); }
 });

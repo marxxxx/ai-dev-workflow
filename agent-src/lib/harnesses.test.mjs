@@ -47,7 +47,7 @@ test('harnessFeatureWarnings compares devcontainer.json Features with the select
     assert.deepEqual(harnessFeatureWarnings(root, ['claude-code'], reg), [
       'Note: .devcontainer/devcontainer.json installs the codex Feature, but "harnesses" does not select codex; remove it from devcontainer.json.']);
     assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), [
-      'Note: "harnesses" selects opencode, but .devcontainer/devcontainer.json lacks the opencode Feature; add it.']);
+      'Note: "harnesses" selects opencode, but .devcontainer/devcontainer.json lacks the opencode Feature; add it, or remove opencode from "harnesses".']);
     write(feats('node-stack'));
     assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
     write(`{\n// "${reg}/codex:1.0.0": {}\n"features": {}\n}`);
@@ -55,7 +55,7 @@ test('harnessFeatureWarnings compares devcontainer.json Features with the select
     write(`{\n"postCreateCommand": "ls /*",\n"features": {"${reg}/codex:1.0.0": {}} /* c */\n}`);
     assert.deepEqual(harnessFeatureWarnings(root, ['codex'], reg), []);
     assert.deepEqual(harnessFeatureWarnings(root, ['claude-code', 'codex'], reg), [
-      'Note: "harnesses" selects claude-code, but .devcontainer/devcontainer.json lacks the claude-code Feature; add it.']);
+      'Note: "harnesses" selects claude-code, but .devcontainer/devcontainer.json lacks the claude-code Feature; add it, or remove claude-code from "harnesses".']);
     assert.deepEqual(harnessFeatureWarnings(root, ['claude-code'], reg).length, 2);
     write('{ not json');
     assert.deepEqual(harnessFeatureWarnings(root, ALL, reg), []);
@@ -65,6 +65,13 @@ test('harnessFeatureWarnings compares devcontainer.json Features with the select
 });
 
 test('the hard-coded devcontainer path mirrors DEVCONTAINER_FILE', () => {
-  assert.equal(harnessFeatureWarnings.length, 3);
-  assert.match(fs.readFileSync(new URL('./harnesses.mjs', import.meta.url), 'utf8'), new RegExp(`'${DEVCONTAINER_FILE.replace(/\./g, '\\.')}'`));
+  const reg = 'ghcr.io/x/y';
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-hw-'));
+  try {
+    fs.mkdirSync(path.dirname(path.join(root, DEVCONTAINER_FILE)), { recursive: true });
+    fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), `{"features": {"${reg}/codex:1.0.0": {}}}`);
+    assert.equal(harnessFeatureWarnings(root, ['claude-code'], reg).length, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

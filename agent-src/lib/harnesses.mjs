@@ -51,7 +51,7 @@ export function harnessFeatureWarnings(projectRoot, selected, registry) {
     notes.push(`Note: ${DEVCONTAINER} installs the ${HARNESS_TABLE[id].feature} Feature, but "harnesses" does not select ${id}; remove it from devcontainer.json.`);
   }
   for (const id of selected.filter((h) => !found.includes(h))) {
-    notes.push(`Note: "harnesses" selects ${id}, but ${DEVCONTAINER} lacks the ${HARNESS_TABLE[id].feature} Feature; add it.`);
+    notes.push(`Note: "harnesses" selects ${id}, but ${DEVCONTAINER} lacks the ${HARNESS_TABLE[id].feature} Feature; add it, or remove ${id} from "harnesses".`);
   }
   return notes;
 }
