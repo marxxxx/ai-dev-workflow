@@ -52,7 +52,7 @@ agent-src/
   .adw/custom/<agents|skills>/<name>/   # PROJECT-owned, optional: body.md (override) / append.md (extend)
   .devcontainer/devcontainer.json       # PROJECT-owned, written once by `init`; adw only ever moves its own version pins in it (`upgrade`, `./adw.sh rebuild`)
   adw.sh, adw.ps1, .adw/launch.mjs      # GENERATED launchers over the pinned devcontainer CLI (DO NOT EDIT banner, checked by `check`)
-  .agents/skills/show-me/, .claude/skills/show-me/, skills-lock.json   # PROJECT-owned, written by `npx skills`
+  .agents/skills/show-me/, .claude/skills/show-me/, skills-lock.json   # PROJECT-owned, written by `npx skills`; .claude/ copy for Claude Code, .agents/ copy for Codex/OpenCode, only for selected harnesses
 ```
 
 ## Portability: two config files + the ticketing include
@@ -150,7 +150,9 @@ The selected ticketing variant is emitted once to `ticketing.includePath`
 (`.agents/includes/ticketing.md`), and the cost include to `.agents/includes/cost.md`; all three
 harnesses read those same files at runtime.
 
-| Source unit | → Claude | → Codex | → OpenCode |
+Only the harnesses in `.adw/project.json` `harnesses` (default: all three) are written; `generate` deletes the generated files of the others. `.agents/includes/` and the launchers belong to none and are always written.
+
+| Source unit | → Claude (`claude-code`) | → Codex (`codex`) | → OpenCode (`opencode`) |
 |---|---|---|---|
 | `skills/agent-dev` | `.claude/skills/agent-dev/SKILL.md` | `.agents/skills/agent-dev/SKILL.md` + `…/agents/openai.yaml` | `.opencode/skills/agent-dev/SKILL.md` |
 | `skills/adr` | `.claude/skills/adr/SKILL.md` | `.agents/skills/adr/SKILL.md` + `…/agents/openai.yaml` | `.opencode/skills/adr/SKILL.md` |

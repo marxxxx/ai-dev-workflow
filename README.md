@@ -26,7 +26,7 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | `docs/adr/` (or your project's ADR folder) | **you** — [architecture decision records](#architecture-decisions-adrs), written by the `adr` skill, for example when an `agent-dev` run makes an architecture decision | yes |
 | `docs/architecture/` | **you** — [architecture diagrams](#architecture-diagrams), written and kept current by the `architecture` skill | yes |
 | `.agents/skills/show-me/`, `.claude/skills/show-me/`, `skills-lock.json` | third-party [show-me](#reviewing-specs-and-plans-with-show-me) skill, installed by `init`/`upgrade` with `npx skills` at the commit this adw version pins; never rendered or checked | yes |
-| `.claude/`, `.codex/`, `.opencode/`, `.agents/` | generated output | yes (review diffs on update) |
+| `.claude/`, `.codex/`, `.opencode/`, `.agents/` | generated output for the harnesses in `harnesses` of `.adw/project.json` (default: all three); `.agents/includes/` is shared | yes (review diffs on update) |
 | `.mcp.json` | merged (azure-devops backend only) — the shared `ado` server entry; other servers preserved | yes |
 | `.codex/config.toml` | merged (azure-devops backend only) — the Codex project-local `ado` MCP server entry; other Codex settings preserved | yes |
 
@@ -38,7 +38,7 @@ updates with it. See [`agent-src/README.md`](agent-src/README.md) for how the so
 `npx` runs the bin straight from npm — nothing is installed into the repo:
 
 ```bash
-# 1. run the guided onboarding — writes .adw/project.json, prints the recommended tooling
+# 1. run the guided onboarding — asks which harnesses you use, writes .adw/project.json, prints the recommended tooling
 npx @strobl_dev/adw@0.46.0 init
 
 # 2. (the interview sets project identity, repository, and ticketing.backend.
@@ -85,10 +85,10 @@ and logged in — see [Gitea backend setup](docs/gitea-backend-setup.md).
 
 | Command | Effect |
 |---|---|
-| `generate` (default) | Render all platform files to the project root |
-| `check` | Render in memory and diff against disk; exit 1 on drift (CI / pre-commit gate) |
+| `generate` (default) | Render the platform files of the selected harnesses to the project root and delete the generated files of the others (only files with the generator's banner). Warns when `.devcontainer/devcontainer.json` installs a harness Feature you did not select, or lacks one you did. |
+| `check` | Render in memory and diff against disk; exit 1 on drift, including generated files of an unselected harness still on disk (CI / pre-commit gate) |
 | `upgrade` | The command for every version bump. First moves the files of the pre-v0.40 layout into `.adw/` and deletes the old launchers (the generator writes `adw.sh` / `adw.ps1`), listing each, then moves a Docker Compose container setup to a Dev Container. Deletes the files the pre-v0.23 workflow generated and strips obsolete keys from `.adw/project.json`, then `generate`s, then installs or updates the pinned [show-me](#reviewing-specs-and-plans-with-show-me) skill (unless `"skills": { "show-me": false }`). Only deletes files carrying the generator's banner for a removed unit; other skills and subagents are never touched. A failed skill install is a warning with the manual command, never an error. `--dry-run` lists the changes without writing anything. See [Updating](#updating). |
-| `init` | Interactive onboarding: prompts for project name, repository, ticketing backend (for azure-devops, the org/project and process template, pre-filling the state mapping; for gitea, the `tea` login profile), asks whether to install the [show-me](#reviewing-specs-and-plans-with-show-me) skill (default yes; runs `npx skills add`), then writes `.adw/project.json`. It prints the [tooling](#tooling) for you to install, and points you to create `AGENTS.md` with your coding agent's native `/init`. Falls back to a template scaffold when stdin is not a TTY. Never overwrites without confirmation. |
+| `init` | Interactive onboarding: prompts for project name, repository, the harnesses you use (`claude-code`, `codex`, `opencode`; default all), ticketing backend (for azure-devops, the org/project and process template, pre-filling the state mapping; for gitea, the `tea` login profile), asks whether to install the [show-me](#reviewing-specs-and-plans-with-show-me) skill (default yes; runs `npx skills add`), then writes `.adw/project.json`. It prints the [tooling](#tooling) for you to install, and points you to create `AGENTS.md` with your coding agent's native `/init`. Falls back to a template scaffold when stdin is not a TTY. Never overwrites without confirmation. |
 | `e2e` | `adw e2e <base-commit\|.> <ticket> [harness]`: replay `agent-dev` on one of your tickets in a throwaway clone and score the result. See [E2E on your project](#e2e-on-your-project). |
 
 All commands accept `--root <dir>` to target a project root other than the current directory.
@@ -298,6 +298,8 @@ and records the `skills` opt-in. Run
 
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
+
+**Upgrading to v0.47.** `.adw/project.json` gets a `harnesses` list, and adw writes files only for the harnesses in it. `upgrade` records all three (`"harnesses": ["claude-code", "codex", "opencode"]`). To use fewer, remove the others from the list and run `generate`: it deletes their generated files. show-me is installed only for the harnesses you keep. `generate` warns when `.devcontainer/devcontainer.json` installs the Feature of a harness you dropped, or lacks one you kept; adw never edits that file, so remove or add the Feature yourself.
 
 **Upgrading to v0.46.** The project now lives in a Docker volume inside the container instead of a bind mount of your folder, which is much faster on Windows and macOS. `upgrade` switches your project (and git-ignores `.adw/outbox`). Commit your host work first: the next `./adw.sh` recreates the container and clones `/workspace` from your committed state. Uncommitted changes and git-ignored files are not carried in. Your work reaches the host with `git push host <branch>` in the container and `git fetch adw` on the host (`.adw/README.md` explains it). `./adw.sh` now needs a `.git` in the project root. The per-`node_modules` volumes are no longer used; remove the old ones with `docker volume rm $(docker volume ls -q --filter name=adw-nm-)`.
 
