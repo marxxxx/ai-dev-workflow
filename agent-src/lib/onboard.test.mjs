@@ -182,7 +182,7 @@ test('cmdInit with container.dind y adds the docker-in-docker Feature, prints th
 test('cmdInit container.harnesses selects the harness Features; a node stack has no node_modules mask, only the outbox', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude,opencode', dind: 'n', certs: 'n' } };
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude-code,opencode', dind: 'n', certs: 'n' } };
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
     const text = readDevcontainer(root);
     assert.deepEqual(harnessFeatures(text), ['claude-code', 'opencode']);
@@ -249,7 +249,7 @@ test('cmdInit container.harnesses none writes no harness Feature', async () => {
 test('cmdInit container.harnesses with an unknown harness throws', async () => {
   const { root, cleanup } = makeTmpRoot();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', harnesses: 'claude,vim' } };
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'generic', harnesses: 'claude-code,vim' } };
     await assert.rejects(cmdInit(root, { prompter: createScriptedPrompter(answers) }), /init: answer "container\.harnesses"/);
   } finally {
     cleanup();
@@ -484,7 +484,7 @@ test('init with a container writes container.updates latest and refreshes the ne
   const { root, cleanup } = makeTmpRoot();
   const log = captureLog();
   try {
-    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude' } };
+    const answers = { ...GITHUB_ANSWERS, container: { enabled: 'y', stack: 'node', harnesses: 'claude-code' } };
     const runRefresh = (r) => refresh(r, { run: harnessRun, log: () => {} });
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, { updates: 'latest' });

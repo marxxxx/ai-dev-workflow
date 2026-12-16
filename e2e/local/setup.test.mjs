@@ -42,7 +42,7 @@ test('stepProjectConfig: nothing to do with an .adw/project.json or without a pr
 test("stepContainerFiles: offers init's container questions when devcontainer.json is missing", async () => {
   const root = tmp();
   putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
-  const prompter = createScriptedPrompter({ setup: { container: 'y' }, container: { enabled: 'y', stack: 'node', harnesses: 'claude' } });
+  const prompter = createScriptedPrompter({ setup: { container: 'y' }, container: { enabled: 'y', stack: 'node', harnesses: 'claude-code' } });
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
   assert.ok(existsSync(path.join(root, DEVCONTAINER_FILE)));
   assert.match(readFileSync(path.join(root, '.gitignore'), 'utf8'), /\.adw\/\.env/);

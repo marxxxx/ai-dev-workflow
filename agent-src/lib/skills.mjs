@@ -10,8 +10,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { SRC_DIR, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
+import { HARNESS_TABLE } from './harnesses.mjs';
 
-const AGENTS = ['claude-code', 'codex', 'opencode'];
+const AGENTS = Object.values(HARNESS_TABLE).map((h) => h.skillsAgent);
 const LOCK_FILE = 'skills-lock.json';
 
 export function loadSkillPins() {

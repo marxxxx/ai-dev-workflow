@@ -11,14 +11,15 @@ import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
   CERTS_DIR, CONFIG_HASH_FILE, OUTBOX_DIR, WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT,
 } from './constants.mjs';
+import { HARNESS_TABLE, HARNESS_IDS } from './harnesses.mjs';
 import { syncCerts, isUsableCaDir, ensureOutbox, ensureHostRemote } from '../container/launch.mjs';
 
 const TEMPLATE_DIR = path.join(SRC_DIR, 'container');
 const FEATURES_CONFIG = path.join(SRC_DIR, 'config', 'features.json');
 
 export const STACKS = ['node', 'dotnet', 'generic'];
-export const HARNESSES = ['claude', 'codex', 'opencode'];
-export const HARNESS_FEATURE = { claude: 'claude-code', codex: 'codex', opencode: 'opencode' };
+export const HARNESSES = HARNESS_IDS;
+export const HARNESS_FEATURE = Object.fromEntries(HARNESS_IDS.map((h) => [h, HARNESS_TABLE[h].feature]));
 export const BACKEND_FEATURE = { github: 'github-cli', gitea: 'tea', 'azure-devops': 'azure-cli', file: null };
 export const STACK_FEATURE = { node: 'node-stack', dotnet: 'dotnet-stack', generic: null };
 

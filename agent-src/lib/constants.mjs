@@ -1,8 +1,9 @@
-// Shared constants + tiny CLI-arg primitive. Leaf module — imports nothing from the package.
+// Shared constants + tiny CLI-arg primitive. Leaf module — imports only the leaf harnesses.mjs.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HARNESS_TABLE } from './harnesses.mjs';
 
 // SRC_DIR is the package payload root (agent-src/): it holds the unit sources (agents/,
 // skills/, includes/) and the config/ dir. This module lives in agent-src/lib/, so resolve
@@ -19,7 +20,7 @@ export const BANNER_PREFIX = 'DO NOT EDIT — generated from ';
 export function bannerText(customSource) {
   return `${BANNER_PREFIX}${PACKAGE_SPEC}${customSource ? ` + ${customSource}` : ''}`;
 }
-export const KNOWN_PLATFORMS = ['claude', 'codex', 'opencode'];
+export const KNOWN_PLATFORMS = Object.values(HARNESS_TABLE).map((h) => h.platform);
 
 // Project-owned, committed files and dirs under the project root. All forward-slash relative paths,
 // used as path.join(root, X). Everything adw keeps in a consuming project lives in ADW_DIR.

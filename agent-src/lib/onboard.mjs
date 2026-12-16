@@ -193,7 +193,7 @@ export async function askContainer(prompter, projectRoot) {
   if (!yes(enabled)) return { enabled: false };
   const stack = await prompter.askChoice('Container stack', 'container.stack', STACKS, detectStack(projectRoot));
 
-  const harnessAnswer = await prompter.ask('Harnesses (claude,codex,opencode)', 'container.harnesses', HARNESSES.join(','));
+  const harnessAnswer = await prompter.ask('Harnesses (claude-code,codex,opencode)', 'container.harnesses', HARNESSES.join(','));
   const harnesses = parseHarnesses(harnessAnswer);
 
   // Settings for the git-ignored .adw/.env; both opt-ins default to no.
@@ -207,7 +207,7 @@ export async function askContainer(prompter, projectRoot) {
   return { enabled: true, stack, harnesses, dind, certs, env };
 }
 
-/** `claude,codex` -> ['claude', 'codex']; the literal `none` -> []; anything else throws. */
+/** `claude-code,codex` -> ['claude-code', 'codex']; the literal `none` -> []; anything else throws. */
 function parseHarnesses(answer) {
   const items = answer.split(',').map((h) => h.trim()).filter(Boolean);
   if (items.length === 1 && items[0] === 'none') return [];

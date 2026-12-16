@@ -108,7 +108,7 @@ test('nextSteps prefixes every container command with the launcher', () => {
 test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, stack, dind last', () => {
   assert.deepEqual(featureIds({ stack: 'dotnet', harnesses: ['codex'], backend: 'gitea', dind: true }),
     ['toolstack', 'codex', 'superpowers', 'serena', 'playwright', 'context7', 'tea', 'dotnet-stack', 'docker-in-docker']);
-  assert.deepEqual(featureIds({ stack: 'generic', harnesses: ['opencode', 'claude'], backend: 'file' }),
+  assert.deepEqual(featureIds({ stack: 'generic', harnesses: ['opencode', 'claude-code'], backend: 'file' }),
     ['toolstack', 'claude-code', 'opencode', 'superpowers', 'serena', 'playwright', 'context7']);
   assert.ok(featureIds({ stack: 'node', harnesses: HARNESSES, backend: 'github' }).includes('github-cli'));
   assert.ok(featureIds({ stack: 'node', harnesses: HARNESSES, backend: 'azure-devops' }).includes('azure-cli'));
