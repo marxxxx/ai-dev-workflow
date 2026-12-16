@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ISOLATE, COMMIT } from '../lib/bundle.mjs';
-import { renderAll, writeAll } from '../../agent-src/lib/pipeline.mjs';
+import { renderAll, writeSelected } from '../../agent-src/lib/pipeline.mjs';
+import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
 import { removeObsoleteOutputs } from '../../agent-src/lib/upgrade.mjs';
 import { e2eSectionOf } from './contract.mjs';
 import { PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
@@ -86,7 +87,7 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   removeObsoleteOutputs(work);
   const log = console.log;
   console.log = () => {};
-  try { writeAll(outputs, work); } finally { console.log = log; }
+  try { writeSelected(outputs, work, selectedHarnesses(JSON.parse(readFileSync(path.join(work, PROJECT_FILE), 'utf8')))); } finally { console.log = log; }
 
   // A base commit older than the project's AGENTS.md section gets the working tree's, so the verifier can run the app.
   const agentsFile = path.join(work, 'AGENTS.md');

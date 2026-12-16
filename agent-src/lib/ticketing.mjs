@@ -53,7 +53,7 @@ export function renderMcpJson(config, projectRoot) {
     command: 'npx',
     args: ['-y', ADO_MCP_PACKAGE, org, '-d', 'core', 'work', 'work-items'],
   };
-  return { path: '.mcp.json', content: JSON.stringify(doc, null, 2) + '\n' };
+  return { path: '.mcp.json', content: JSON.stringify(doc, null, 2) + '\n', merged: true };
 }
 
 const CODEX_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers.ado';
@@ -113,5 +113,6 @@ export function renderCodexAdoMcpToml(config, projectRoot) {
   return {
     path: path.join('.codex', 'config.toml'),
     content: mergeCodexAdoMcpBlock(existing, org),
+    merged: true,
   };
 }

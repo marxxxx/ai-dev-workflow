@@ -43,10 +43,11 @@ import { pathToFileURL } from 'node:url';
 import { argValue, CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, LAUNCHERS, PROJECT_FILE, README_FILE } from './lib/constants.mjs';
 import { assertCurrentLayout, migrateLayout } from './lib/layout.mjs';
 import { cmdInit } from './lib/onboard.mjs';
-import { renderAll, writeAll, checkAll } from './lib/pipeline.mjs';
+import { renderAll, partitionOutputs, writeSelected, checkAll } from './lib/pipeline.mjs';
 import { removeObsoleteOutputs, cleanProjectConfig, findCustomLeftovers } from './lib/upgrade.mjs';
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
+import { selectedHarnesses } from './lib/harnesses.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
 import { migrateWorkspaceVolume } from './lib/workspace-volume.mjs';
 import { majorHint, readUpdateMode, refresh } from './lib/refresh.mjs';
@@ -125,10 +126,12 @@ function main() {
   }
   let project;
   let mode;
+  let selected;
   try {
     assertCurrentLayout(projectRoot);
     project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
     ({ mode } = readUpdateMode(project));
+    selected = selectedHarnesses(project);
   } catch (err) {
     console.error(err.message);
     process.exit(1);
@@ -149,7 +152,13 @@ function main() {
       process.exit(1);
     }
   }
-  const status = command === 'check' ? checkAll(outputs, projectRoot) : (writeAll(outputs, projectRoot), 0);
+  let status = 0;
+  if (command === 'check') {
+    const { write, unselected } = partitionOutputs(outputs, selected);
+    status = checkAll(write, projectRoot, { unselected });
+  } else {
+    writeSelected(outputs, projectRoot, selected);
+  }
   // Missing skills are not drift: point at them, keep the exit status.
   for (const line of skillWarnings(projectRoot, project)) console.warn(line);
   for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
@@ -211,8 +220,11 @@ function upgrade(projectRoot, dryRun) {
     return 1;
   }
   let mode;
+  let selected;
   try {
-    ({ mode } = readUpdateMode(readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false)));
+    const project = readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false);
+    ({ mode } = readUpdateMode(project));
+    selected = selectedHarnesses(project);
   } catch (err) {
     console.error(err.message);
     return 1;
@@ -261,11 +273,11 @@ function upgrade(projectRoot, dryRun) {
     console.log(`Deleted ${rel}${rel.startsWith('.adw/') ? '' : ' (the launchers are generated now)'}`);
   }
   for (const rel of keepOwnLaunchers(projectRoot, outputs.map((o) => o.path), { dryRun })) console.log(keptLauncherNote(rel, dryRun));
-  if (!dryRun) writeAll(outputs, projectRoot);
+  const { write } = writeSelected(outputs, projectRoot, selected, { dryRun });
   reportSkills(syncSkills(projectRoot, { dryRun }), { dryRun });
   if (!dryRun) for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
   if (compose.status === 'migrated') printComposeFollowUps(compose, console.log);
-  if (dryRun) console.log(`Dry run: would generate ${outputs.length} file(s); nothing was written.`);
+  if (dryRun) console.log(`Dry run: would generate ${write.length} file(s); nothing was written.`);
   return 0;
 }
 

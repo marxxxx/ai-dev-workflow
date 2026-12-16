@@ -635,3 +635,100 @@ test('addOutput merges owners of identical content in table order and rejects di
   assert.deepEqual(outputs[0].owners, ['codex', 'opencode']);
   assert.throws(() => addOutput(outputs, byPath, { path: 'a', content: 'y', owners: ['codex'] }), /Duplicate output path declared/);
 });
+
+import { partitionOutputs, removeUnselected } from './pipeline.mjs';
+
+function quiet(fn) {
+  const log = console.log;
+  console.log = () => {};
+  try { return fn(); } finally { console.log = log; }
+}
+
+test('partitionOutputs keeps shared and selected', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    const { write, unselected } = partitionOutputs(outputs, ['claude-code']);
+    assert.ok(write.some((o) => o.owners.length === 0));
+    assert.ok(write.some((o) => o.owners.includes('claude-code')));
+    assert.ok(unselected.length > 0);
+    assert.ok(unselected.every((o) => o.owners.length > 0 && !o.owners.includes('claude-code')));
+    assert.equal(write.length + unselected.length, outputs.length);
+  } finally { cleanup(); }
+});
+
+test('removeUnselected deletes banner files and emptied dirs', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const show = path.join(root, '.agents/skills/show-me/SKILL.md');
+    fs.mkdirSync(path.dirname(show), { recursive: true });
+    fs.writeFileSync(show, 'fake');
+    const { unselected } = partitionOutputs(outputs, ['claude-code']);
+    const r = removeUnselected(unselected, root);
+    assert.ok(r.deleted.length > 0);
+    assert.deepEqual(r.kept, []);
+    assert.ok(!fs.existsSync(path.join(root, '.opencode')));
+    assert.ok(!fs.existsSync(path.join(root, '.agents/skills/agent-dev')));
+    assert.ok(fs.existsSync(path.join(root, '.agents/includes')));
+    assert.ok(fs.existsSync(show));
+    assert.ok(fs.existsSync(root));
+  } finally { cleanup(); }
+});
+
+test('removeUnselected keeps a file without the banner', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { unselected } = partitionOutputs(outputs, ['claude-code']);
+    // a banner naming another package is not ours either
+    const other = unselected.find((o) => o.path === '.opencode/skills/agent-dev/SKILL.md');
+    fs.writeFileSync(path.join(root, other.path), 'DO NOT EDIT — generated from other-pkg@1.0.0\n');
+    assert.ok(removeUnselected([other], root).kept.includes(other.path));
+    const unit = unselected.find((o) => o.path === '.opencode/skills/adr/SKILL.md');
+    fs.writeFileSync(path.join(root, unit.path), 'hand edited\n');
+    fs.writeFileSync(path.join(root, '.opencode/skills/foo.md'), 'mine\n');
+    const r = removeUnselected(unselected, root);
+    assert.ok(r.kept.includes(unit.path));
+    assert.ok(fs.existsSync(path.join(root, '.opencode/skills/foo.md')));
+    assert.ok(fs.existsSync(path.join(root, unit.path)));
+  } finally { cleanup(); }
+});
+
+test('removeUnselected never touches merged files', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, {
+      project: { name: 'ADO' },
+      repository: { slug: 'ado' },
+      ticketing: { backend: 'azure-devops', azureDevOps: { organization: 'acme', project: 'P', workItemTypes: { story: 'User Story', bug: 'Bug', task: 'Task' } } },
+      git: { prTarget: 'main' },
+      harnesses: ['claude-code'],
+    });
+    fs.mkdirSync(path.join(root, '.codex'));
+    const toml = '[mcp_servers.ado]\ncommand = "npx"\n';
+    fs.writeFileSync(path.join(root, '.codex/config.toml'), toml);
+    const { unselected } = partitionOutputs(renderAll(root), ['claude-code']);
+    const r = removeUnselected(unselected, root);
+    assert.deepEqual(r.merged, ['.codex/config.toml']);
+    assert.equal(fs.readFileSync(path.join(root, '.codex/config.toml'), 'utf8'), toml);
+  } finally { cleanup(); }
+});
+
+test('checkAll reports unselected leftovers', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { write, unselected } = partitionOutputs(outputs, ['claude-code']);
+    const err = console.error;
+    const lines = [];
+    console.error = (l) => lines.push(l);
+    let code;
+    try { code = quiet(() => checkAll(write, root, { unselected })); } finally { console.error = err; }
+    assert.equal(code, 1);
+    assert.ok(lines.some((l) => l.includes('[unselected] .opencode/')));
+  } finally { cleanup(); }
+});

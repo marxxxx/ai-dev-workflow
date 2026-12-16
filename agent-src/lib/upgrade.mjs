@@ -87,6 +87,11 @@ function hasBanner(content, source) {
   return new RegExp(`${BANNER_PREFIX}(${escapeRe(source)}(;| \\+)|${escapeRe(PACKAGE_NAME)}@)`).test(content);
 }
 
+/** Whether `content` carries the banner of this package, at any version. */
+export function hasPackageBanner(content) {
+  return new RegExp(`${BANNER_PREFIX}${escapeRe(PACKAGE_NAME)}@`).test(content);
+}
+
 /**
  * Delete the obsolete generated files that carry their banner, then the unit dirs left empty.
  * Returns { deleted, kept } as project-relative paths; `kept` are same-named files adw did not write.

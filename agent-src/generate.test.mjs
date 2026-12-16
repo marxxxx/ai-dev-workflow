@@ -209,3 +209,39 @@ test('buildGlobalTokens exposes the gitea login and renders statuses as labels',
   assert.equal(tokens['status.new'], 'status:new');
   assert.equal(tokens['status.in-progress'], 'status:in-progress');
 });
+
+import { runCli, tmpProject, MINIMAL_PROJECT } from './test-helpers.mjs';
+
+test('generate with harnesses ["claude-code"] removes codex and opencode outputs', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    assert.equal(runCli(['generate', '--root', root]).status, 0);
+    assert.ok(fs.existsSync(path.join(root, '.opencode')));
+    fs.writeFileSync(path.join(root, PROJECT_FILE), JSON.stringify({ ...MINIMAL_PROJECT, harnesses: ['claude-code'] }));
+    const r = runCli(['generate', '--root', root]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Deleted \.opencode\/.* \(harness codex, opencode not selected\)/);
+    assert.ok(!fs.existsSync(path.join(root, '.opencode')));
+    assert.ok(!fs.existsSync(path.join(root, '.agents/skills')));
+    assert.ok(fs.existsSync(path.join(root, '.claude')));
+    assert.equal(runCli(['check', '--root', root]).status, 0);
+  } finally { cleanup(); }
+});
+
+test('check exits 1 on an invalid harnesses value', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, harnesses: ['nope'] });
+  try {
+    const r = runCli(['check', '--root', root]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /claude-code, codex, opencode/);
+  } finally { cleanup(); }
+});
+
+test('check passes on a claude-only project after generate', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, harnesses: ['claude-code'] });
+  try {
+    assert.equal(runCli(['generate', '--root', root]).status, 0);
+    const r = runCli(['check', '--root', root]);
+    assert.equal(r.status, 0, r.stderr);
+  } finally { cleanup(); }
+});
