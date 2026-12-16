@@ -9,7 +9,24 @@ import { substituteManifestStrings, resolveBody } from './tokens.mjs';
 import { renderTicketingInclude, renderMcpJson, renderCodexAdoMcpToml } from './ticketing.mjs';
 import { renderCostInclude } from './cost.mjs';
 import { renderLaunchers } from './launchers.mjs';
+import { HARNESS_IDS, harnessOfPlatform } from './harnesses.mjs';
 import { RENDERERS, smokeCheck } from './renderers.mjs';
+
+/**
+ * Add an output, tagged with `owners` (harness ids; [] = shared). The single place that enforces unique
+ * paths: a path declared twice with identical content becomes one output owned by the union (table order).
+ */
+export function addOutput(outputs, byPath, out) {
+  const existing = byPath.get(out.path);
+  if (!existing) {
+    const added = { ...out, owners: HARNESS_IDS.filter((h) => (out.owners || []).includes(h)) };
+    byPath.set(out.path, added);
+    outputs.push(added);
+    return;
+  }
+  if (existing.content !== out.content) throw new Error(`Duplicate output path declared: ${out.path}`);
+  existing.owners = HARNESS_IDS.filter((h) => existing.owners.includes(h) || (out.owners || []).includes(h));
+}
 
 export function renderAll(projectRoot) {
   const config = loadConfig(projectRoot);
@@ -23,8 +40,8 @@ export function renderAll(projectRoot) {
   const units = loadUnits(projectRoot);
   for (const unit of units) substituteManifestStrings(unit, globalTokens);
 
-  const outputs = []; // { path, content }
-  const seenPaths = new Set();
+  const outputs = []; // { path, content, owners }
+  const byPath = new Map();
 
   // The resolved ticketing include — referenced at runtime by every body.
   const ticketing = renderTicketingInclude(config, globalTokens);
@@ -32,8 +49,7 @@ export function renderAll(projectRoot) {
     if (/\{\{.*?\}\}/.test(ticketing.content)) {
       throw new Error(`Ticketing include: unresolved placeholder in ${ticketing.path}`);
     }
-    seenPaths.add(ticketing.path);
-    outputs.push(ticketing);
+    addOutput(outputs, byPath, ticketing);
   }
 
   // The resolved cost include — agent-dev's single source of truth for the ccusage cost total.
@@ -42,25 +58,19 @@ export function renderAll(projectRoot) {
     if (/\{\{.*?\}\}/.test(cost.content)) {
       throw new Error(`Cost include: unresolved placeholder in ${cost.path}`);
     }
-    seenPaths.add(cost.path);
-    outputs.push(cost);
+    addOutput(outputs, byPath, cost);
   }
 
   // The azure-devops backend also owns the `ado` entry in .mcp.json (non-destructive merge).
   const mcp = renderMcpJson(config, projectRoot);
   if (mcp) {
-    seenPaths.add(mcp.path);
-    outputs.push(mcp);
+    addOutput(outputs, byPath, { ...mcp, owners: ['claude-code'] });
   }
 
   // The azure-devops backend also owns the Codex project-local `ado` MCP server config.
   const codexAdoMcp = renderCodexAdoMcpToml(config, projectRoot);
   if (codexAdoMcp) {
-    if (seenPaths.has(codexAdoMcp.path)) {
-      throw new Error(`Duplicate output path declared: ${codexAdoMcp.path}`);
-    }
-    seenPaths.add(codexAdoMcp.path);
-    outputs.push(codexAdoMcp);
+    addOutput(outputs, byPath, { ...codexAdoMcp, owners: ['codex'] });
   }
 
   for (const unit of units) {
@@ -85,19 +95,13 @@ export function renderAll(projectRoot) {
         if (/\{\{.*?\}\}/.test(out.content)) {
           throw new Error(`Unit ${unit.kind}/${unit.name} (${platform}): unresolved placeholder in ${out.path}`);
         }
-        if (seenPaths.has(out.path)) {
-          throw new Error(`Duplicate output path declared: ${out.path}`);
-        }
-        seenPaths.add(out.path);
         smokeCheck(out, platform, unit);
-        outputs.push(out);
+        addOutput(outputs, byPath, { ...out, owners: [harnessOfPlatform(platform)] });
       }
     }
   }
   for (const out of renderLaunchers(projectRoot)) {
-    if (seenPaths.has(out.path)) throw new Error(`Duplicate output path declared: ${out.path}`);
-    seenPaths.add(out.path);
-    outputs.push(out);
+    addOutput(outputs, byPath, out);
   }
   return outputs;
 }

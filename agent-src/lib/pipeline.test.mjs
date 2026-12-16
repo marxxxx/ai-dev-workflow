@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
-import { writeAll, checkAll } from './pipeline.mjs';
+import { writeAll, checkAll, addOutput } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
 function writeProject(root, config) {
@@ -574,4 +574,64 @@ test('generate writes the launchers and check reports a stale one', () => {
       assert.equal(checkAll(renderAll(root), root), 1);
     } finally { console.log = log; console.error = err; }
   } finally { cleanup(); }
+});
+
+const ADO_CONFIG = {
+  project: { name: 'ADO' },
+  repository: { slug: 'ado' },
+  ticketing: {
+    backend: 'azure-devops',
+    azureDevOps: {
+      organization: 'acme', project: 'widgets', featureType: 'Issue', bugType: 'Issue',
+      processTemplate: 'basic', stateMapping: {},
+    },
+  },
+  git: { prTarget: 'main' },
+};
+
+test('renderAll owners: includes and launchers are shared', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+    fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{}');
+    const outputs = renderAll(root);
+    for (const p of ['.agents/includes/ticketing.md', LAUNCHERS.sh, LAUNCHERS.ps1, LAUNCHERS.mjs]) {
+      const out = outputs.find((o) => o.path === p);
+      assert.ok(out, `${p} should be produced`);
+      assert.deepEqual(out.owners, [], p);
+    }
+    assert.ok(outputs.every((o) => Array.isArray(o.owners)));
+  } finally { cleanup(); }
+});
+
+test('unit outputs are owned by their harness', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    const owners = (p) => outputs.find((o) => o.path === p)?.owners;
+    assert.deepEqual(owners('.claude/skills/agent-dev/SKILL.md'), ['claude-code']);
+    assert.deepEqual(owners('.agents/skills/agent-dev/SKILL.md'), ['codex']);
+    assert.deepEqual(owners('.opencode/skills/agent-dev/SKILL.md'), ['opencode']);
+  } finally { cleanup(); }
+});
+
+test('azure-devops merged files are owned by claude-code and codex', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    const outputs = renderAll(root);
+    assert.deepEqual(outputs.find((o) => o.path === '.mcp.json').owners, ['claude-code']);
+    assert.deepEqual(outputs.find((o) => o.path === path.join('.codex', 'config.toml')).owners, ['codex']);
+  } finally { cleanup(); }
+});
+
+test('addOutput merges owners of identical content in table order and rejects differing content', () => {
+  const outputs = [];
+  const byPath = new Map();
+  addOutput(outputs, byPath, { path: 'a', content: 'x', owners: ['opencode'] });
+  addOutput(outputs, byPath, { path: 'a', content: 'x', owners: ['codex'] });
+  addOutput(outputs, byPath, { path: 'a', content: 'x', owners: ['codex'] });
+  assert.equal(outputs.length, 1);
+  assert.deepEqual(outputs[0].owners, ['codex', 'opencode']);
+  assert.throws(() => addOutput(outputs, byPath, { path: 'a', content: 'y', owners: ['codex'] }), /Duplicate output path declared/);
 });
