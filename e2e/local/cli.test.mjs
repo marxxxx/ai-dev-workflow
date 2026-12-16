@@ -708,6 +708,16 @@ test('base "." runs on a snapshot of the working tree: HEAD is the base commit, 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('the sandbox is created for the agent harness of the run', async () => {
+  const root = project();
+  try {
+    const s = stubs(root, { createSandbox: (a) => { s.seen.sandbox = a; return stubs(root).deps.createSandbox(a); } });
+    s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x' };
+    assert.equal(await runE2e(opts(root, { harness: 'codex' }), s.deps), 0);
+    assert.equal(s.seen.sandbox.agentHarness, 'codex');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('base ".": a clean working tree is HEAD, without a worktree key; a failed snapshot is a preflight problem', async () => {
   const root = project();
   try {
