@@ -134,31 +134,51 @@ export function renderVibeAdoMcpBlock(org) {
 }
 
 /**
- * Replace adw's managed `[[mcp_servers]]` block in a Vibe config, keeping every other line, and append it.
- * A user's own `[[mcp_servers]]` table named `ado` is kept and reported as `foreignAdo`.
+ * Put adw's managed `[[mcp_servers]]` block into a Vibe config, keeping every other line: replaced in place
+ * (lines after it belong to that array element in TOML), appended when missing. A user's own `[[mcp_servers]]`
+ * table named `ado` is kept and reported as `foreignAdo`. When the file defines `mcp_servers` statically (an
+ * inline array, a plain or dotted table), appending would make it invalid TOML: the file is returned unchanged
+ * with `staticServers`.
  */
 export function mergeVibeAdoMcpBlock(existingContent, org) {
+  const block = renderVibeAdoMcpBlock(org);
   const kept = [];
   let skippingManaged = false;
-  let afterManaged = false;
+  let replaced = false;
   let inServer = false;
+  let topLevel = true;
+  let seenArray = false;
   let foreignAdo = false;
+  let staticServers = false;
   for (const line of normalizeLF(existingContent || '').split('\n')) {
-    if (line.trim() === VIBE_ADO_BEGIN) { skippingManaged = true; continue; }
-    if (skippingManaged) {
-      if (line.trim() === VIBE_ADO_END) { skippingManaged = false; afterManaged = true; }
+    if (line.trim() === VIBE_ADO_BEGIN) {
+      skippingManaged = true;
+      seenArray = true;
+      if (!replaced) kept.push(...block.split('\n'));
+      replaced = true;
       continue;
     }
-    // Drop the blank line that separated the removed block from what follows, so blank lines do not pile up.
-    if (afterManaged && line.trim() === '' && (kept.length === 0 || kept.at(-1).trim() === '')) { afterManaged = false; continue; }
-    afterManaged = false;
-    if (/^\s*\[/.test(line)) inServer = /^\s*\[\[\s*mcp_servers\s*\]\]\s*(?:#.*)?$/.test(line);
-    else if (inServer && /^\s*name\s*=\s*["']ado["']\s*(?:#.*)?$/.test(line)) foreignAdo = true;
+    if (skippingManaged) {
+      if (line.trim() === VIBE_ADO_END) { skippingManaged = false; inServer = false; topLevel = false; }
+      continue;
+    }
+    if (/^\s*\[/.test(line)) {
+      topLevel = false;
+      inServer = /^\s*\[\[\s*mcp_servers\s*\]\]\s*(?:#.*)?$/.test(line);
+      if (inServer) seenArray = true;
+      else if (/^\s*\[\s*mcp_servers\s*\]/.test(line) || (!seenArray && /^\s*\[\s*mcp_servers\s*\./.test(line))) staticServers = true;
+    } else if (topLevel && /^\s*mcp_servers\s*[.=]/.test(line)) {
+      staticServers = true;
+    } else if (inServer && /^\s*name\s*=\s*["']ado["']\s*(?:#.*)?$/.test(line)) {
+      foreignAdo = true;
+    }
     kept.push(line);
   }
+  if (staticServers) return { content: existingContent, foreignAdo: false, staticServers: true };
+  if (replaced) return { content: kept.join('\n'), foreignAdo, staticServers: false };
   let prefix = kept.join('\n').replace(/\s+$/u, '');
   if (prefix.length > 0) prefix += '\n\n';
-  return { content: `${prefix}${renderVibeAdoMcpBlock(org)}\n`, foreignAdo };
+  return { content: `${prefix}${block}\n`, foreignAdo, staticServers: false };
 }
 
 export function renderVibeAdoMcpToml(config, projectRoot) {
@@ -169,9 +189,11 @@ export function renderVibeAdoMcpToml(config, projectRoot) {
   }
   const configPath = path.join(projectRoot, VIBE_CONFIG);
   const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
-  const { content, foreignAdo } = mergeVibeAdoMcpBlock(existing, org);
+  const { content, foreignAdo, staticServers } = mergeVibeAdoMcpBlock(existing, org);
   const out = { path: VIBE_CONFIG, content, merged: true };
-  if (foreignAdo) {
+  if (staticServers) {
+    out.note = `Note: .vibe/config.toml defines mcp_servers without [[mcp_servers]] tables, so adw cannot add its "ado" server; write your servers as [[mcp_servers]] tables and run generate again.`;
+  } else if (foreignAdo) {
     out.note = `Note: .vibe/config.toml defines an "ado" MCP server outside adw's managed block; remove yours so Vibe loads only adw's.`;
   }
   return out;

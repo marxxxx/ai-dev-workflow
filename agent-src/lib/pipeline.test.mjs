@@ -622,8 +622,40 @@ test('Vibe ado block keeps the user\'s config and replaces only its own block', 
     fs.mkdirSync(path.join(root, '.vibe'));
     fs.writeFileSync(path.join(root, VIBE_TOML), `${user}\n\n${old}\n\n[tools.bash]\npermission = "ask"\n`);
     const out = renderAll(root).find((o) => o.path === VIBE_TOML);
-    assert.equal(out.content, `${user}\n\n[tools.bash]\npermission = "ask"\n\n${VIBE_BLOCK}\n`);
+    assert.equal(out.content, `${user}\n\n${VIBE_BLOCK}\n\n[tools.bash]\npermission = "ask"\n`, 'replaced in place');
     assert.equal(out.note, undefined);
+  } finally { cleanup(); }
+});
+
+test('Vibe ado block replaced in place keeps lines the user appended to adw\'s server', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    const old = VIBE_BLOCK.replace('"acme"', '"old-org"');
+    const tail = '[mcp_servers.env]\nAZURE_DEVOPS_PAT = "x"\n\n[[mcp_servers]]\nname = "gh"\ntransport = "stdio"\ncommand = "gh-mcp"\n';
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.writeFileSync(path.join(root, VIBE_TOML), `${old}\n${tail}`);
+    assert.equal(renderAll(root).find((o) => o.path === VIBE_TOML).content, `${VIBE_BLOCK}\n${tail}`);
+  } finally { cleanup(); }
+});
+
+test('a static mcp_servers definition is left alone and reported, never made invalid TOML', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    fs.mkdirSync(path.join(root, '.vibe'));
+    for (const user of [
+      'active_model = "x"\nmcp_servers = [{ name = "gh", transport = "stdio", command = "gh-mcp" }]\n',
+      '[mcp_servers.gh]\ntransport = "stdio"\n',
+      '[mcp_servers]\n',
+    ]) {
+      fs.writeFileSync(path.join(root, VIBE_TOML), user);
+      const out = renderAll(root).find((o) => o.path === VIBE_TOML);
+      assert.equal(out.content, user, user);
+      assert.match(out.note, /\.vibe\/config\.toml defines mcp_servers without \[\[mcp_servers\]\] tables/);
+    }
+    fs.writeFileSync(path.join(root, VIBE_TOML), '[agents]\nmcp_servers = ["a"]\n');
+    assert.equal(renderAll(root).find((o) => o.path === VIBE_TOML).note, undefined, 'a key of another table');
   } finally { cleanup(); }
 });
 
