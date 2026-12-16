@@ -1,4 +1,4 @@
-// Ticketing outputs: the resolved include fragment + the azure-devops .mcp.json merge.
+// Ticketing outputs: the resolved include fragment + the azure-devops ado MCP merges (.mcp.json, .codex/config.toml, .vibe/config.toml).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,4 +115,64 @@ export function renderCodexAdoMcpToml(config, projectRoot) {
     content: mergeCodexAdoMcpBlock(existing, org),
     merged: true,
   };
+}
+
+export const VIBE_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers ado';
+const VIBE_ADO_END = '# END ai-dev-workflow managed mcp_servers ado';
+const VIBE_CONFIG = path.join('.vibe', 'config.toml');
+
+export function renderVibeAdoMcpBlock(org) {
+  return [
+    VIBE_ADO_BEGIN,
+    '[[mcp_servers]]',
+    'name = "ado"',
+    'transport = "stdio"',
+    'command = "npx"',
+    `args = [${['-y', ADO_MCP_PACKAGE, org, '-d', 'core', 'work', 'work-items'].map(dq).join(', ')}]`,
+    VIBE_ADO_END,
+  ].join('\n');
+}
+
+/**
+ * Replace adw's managed `[[mcp_servers]]` block in a Vibe config, keeping every other line, and append it.
+ * A user's own `[[mcp_servers]]` table named `ado` is kept and reported as `foreignAdo`.
+ */
+export function mergeVibeAdoMcpBlock(existingContent, org) {
+  const kept = [];
+  let skippingManaged = false;
+  let afterManaged = false;
+  let inServer = false;
+  let foreignAdo = false;
+  for (const line of normalizeLF(existingContent || '').split('\n')) {
+    if (line.trim() === VIBE_ADO_BEGIN) { skippingManaged = true; continue; }
+    if (skippingManaged) {
+      if (line.trim() === VIBE_ADO_END) { skippingManaged = false; afterManaged = true; }
+      continue;
+    }
+    // Drop the blank line that separated the removed block from what follows, so blank lines do not pile up.
+    if (afterManaged && line.trim() === '' && (kept.length === 0 || kept.at(-1).trim() === '')) { afterManaged = false; continue; }
+    afterManaged = false;
+    if (/^\s*\[/.test(line)) inServer = /^\s*\[\[\s*mcp_servers\s*\]\]\s*(?:#.*)?$/.test(line);
+    else if (inServer && /^\s*name\s*=\s*["']ado["']\s*(?:#.*)?$/.test(line)) foreignAdo = true;
+    kept.push(line);
+  }
+  let prefix = kept.join('\n').replace(/\s+$/u, '');
+  if (prefix.length > 0) prefix += '\n\n';
+  return { content: `${prefix}${renderVibeAdoMcpBlock(org)}\n`, foreignAdo };
+}
+
+export function renderVibeAdoMcpToml(config, projectRoot) {
+  if (config.ticketing?.backend !== 'azure-devops') return null;
+  const org = config.ticketing?.azureDevOps?.organization;
+  if (!org) {
+    throw new Error('ticketing.azureDevOps.organization is required for the azure-devops backend');
+  }
+  const configPath = path.join(projectRoot, VIBE_CONFIG);
+  const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
+  const { content, foreignAdo } = mergeVibeAdoMcpBlock(existing, org);
+  const out = { path: VIBE_CONFIG, content, merged: true };
+  if (foreignAdo) {
+    out.note = `Note: .vibe/config.toml defines an "ado" MCP server outside adw's managed block; remove yours so Vibe loads only adw's.`;
+  }
+  return out;
 }
