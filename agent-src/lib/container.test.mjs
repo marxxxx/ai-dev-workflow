@@ -117,6 +117,18 @@ test('nextSteps names only the selected harnesses: login for each, start with th
   assert.match(steps(['claude-code']), /Start working: \.\/adw\.sh claude --dangerously-skip-permissions, then/);
 });
 
+test('nextSteps sends vibe to the host and keeps the container steps for the others', () => {
+  const both = nextSteps({ backend: 'file', version: '1.0.0', harnesses: ['codex', 'vibe'] });
+  assert.match(both, /Log in once: \.\/adw\.sh codex login --device-auth\n/);
+  assert.match(both, /Start working: \.\/adw\.sh codex, then/);
+  assert.match(both, /Mistral Vibe is not in the Dev Container yet: run vibe on the host in the project folder, trust the folder, and install superpowers \(README, "Using Mistral Vibe"\)\./);
+  assert.doesNotMatch(both, /undefined/);
+  const vibe = nextSteps({ backend: 'file', version: '1.0.0', harnesses: ['vibe'] });
+  assert.doesNotMatch(vibe, /Log in once/);
+  assert.match(vibe, /Start working: vibe on the host, then ask for agent-dev on a ticket\./);
+  assert.doesNotMatch(vibe, /undefined/);
+});
+
 test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, stack, dind last', () => {
   assert.deepEqual(featureIds({ stack: 'dotnet', harnesses: ['codex'], backend: 'gitea', dind: true }),
     ['toolstack', 'codex', 'superpowers', 'serena', 'playwright', 'context7', 'tea', 'dotnet-stack', 'docker-in-docker']);

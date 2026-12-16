@@ -352,6 +352,22 @@ test('cmdInit container with harnesses codex writes only the codex Feature', asy
   }
 });
 
+test('cmdInit container with harnesses codex and vibe writes only the codex Feature', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const answers = { ...GITHUB_ANSWERS, harnesses: 'codex,vibe', container: { enabled: 'y', stack: 'generic' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    const text = readDevcontainer(root);
+    assert.deepEqual(harnessFeatures(text), ['codex']);
+    assert.doesNotMatch(text, /\/null:|vibe/);
+    assert.match(out.text(), /Mistral Vibe is not in the Dev Container yet/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
 test('cmdInit with an existing devcontainer.json reports it untouched', async () => {
   const { root, cleanup } = makeTmpRoot();
   const out = captureLog();

@@ -255,14 +255,21 @@ const HARNESS_COMMANDS = {
 
 /** The numbered next steps printed by `init` after a container setup, specific to `backend` and the selected `harnesses`. */
 export function nextSteps({ backend, version, harnesses = DEFAULT_HARNESSES }) {
+  // Harnesses without a Feature (vibe) have no command in the container.
+  const inContainer = harnesses.filter((h) => HARNESS_COMMANDS[h]);
   const steps = [
     `npx @strobl_dev/adw@${version} generate  (renders .claude/.codex/.opencode/.agents)`,
     'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs. The first start clones /workspace from your committed state.',
-    `Log in once: ${harnesses.map((h) => HARNESS_COMMANDS[h].login).join(' / ')}`,
+    inContainer.length ? `Log in once: ${inContainer.map((h) => HARNESS_COMMANDS[h].login).join(' / ')}` : null,
     TICKETING_LOGIN[backend],
     'Create AGENTS.md: ./adw.sh claude, then /init (add an "End-to-end testing" section for agent-dev\'s e2e check). '
       + 'Commit it in the container and run git push host <branch> there; on the host: git fetch adw && git merge adw/<branch>',
-    `Start working: ${HARNESS_COMMANDS[harnesses[0]].start}, then ask for agent-dev on a ticket.`,
+    harnesses.includes('vibe')
+      ? 'Mistral Vibe is not in the Dev Container yet: run vibe on the host in the project folder, trust the folder, and install superpowers (README, "Using Mistral Vibe").'
+      : null,
+    inContainer.length
+      ? `Start working: ${HARNESS_COMMANDS[inContainer[0]].start}, then ask for agent-dev on a ticket.`
+      : 'Start working: vibe on the host, then ask for agent-dev on a ticket.',
     'VS Code: run "Dev Containers: Reopen in Container" to work in the same container.',
   ].filter(Boolean);
   return [
