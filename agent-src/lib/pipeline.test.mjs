@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
-import { writeAll, checkAll, addOutput } from './pipeline.mjs';
+import { writeAll, checkAll, addOutput, partitionOutputs, removeUnselected } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
 function writeProject(root, config) {
@@ -636,7 +636,6 @@ test('addOutput merges owners of identical content in table order and rejects di
   assert.throws(() => addOutput(outputs, byPath, { path: 'a', content: 'y', owners: ['codex'] }), /Duplicate output path declared/);
 });
 
-import { partitionOutputs, removeUnselected } from './pipeline.mjs';
 
 function quiet(fn) {
   const log = console.log;
@@ -708,7 +707,7 @@ test('removeUnselected never touches merged files', () => {
       harnesses: ['claude-code'],
     });
     fs.mkdirSync(path.join(root, '.codex'));
-    const toml = '[mcp_servers.ado]\ncommand = "npx"\n';
+    const toml = '# BEGIN ai-dev-workflow managed mcp_servers.ado\n[mcp_servers.ado]\ncommand = "npx"\n# END ai-dev-workflow managed mcp_servers.ado\n';
     fs.writeFileSync(path.join(root, '.codex/config.toml'), toml);
     const { unselected } = partitionOutputs(renderAll(root), ['claude-code']);
     const r = removeUnselected(unselected, root);
@@ -730,5 +729,51 @@ test('checkAll reports unselected leftovers', () => {
     try { code = quiet(() => checkAll(write, root, { unselected })); } finally { console.error = err; }
     assert.equal(code, 1);
     assert.ok(lines.some((l) => l.includes('[unselected] .opencode/')));
+  } finally { cleanup(); }
+});
+
+test('removeUnselected lists a merged file only while it holds the ado entry', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, {
+      project: { name: 'ADO' },
+      repository: { slug: 'ado' },
+      ticketing: { backend: 'azure-devops', azureDevOps: { organization: 'acme', project: 'P', workItemTypes: { story: 'User Story', bug: 'Bug', task: 'Task' } } },
+      git: { prTarget: 'main' },
+      harnesses: ['opencode'],
+    });
+    const { unselected } = partitionOutputs(renderAll(root), ['opencode']);
+    fs.mkdirSync(path.join(root, '.codex'));
+    fs.writeFileSync(path.join(root, '.codex/config.toml'), '[other]\nx = 1\n');
+    fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { other: {} } }));
+    assert.deepEqual(removeUnselected(unselected, root).merged, []);
+    fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { ado: {} } }));
+    assert.deepEqual(removeUnselected(unselected, root).merged, ['.mcp.json']);
+  } finally { cleanup(); }
+});
+
+test('removeUnselected reports the owners of each deleted file', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { unselected } = partitionOutputs(outputs, ['claude-code']);
+    const r = removeUnselected(unselected, root);
+    assert.deepEqual(r.owners['.opencode/skills/adr/SKILL.md'], ['opencode']);
+    assert.deepEqual(r.owners['.agents/skills/adr/SKILL.md'], ['codex']);
+  } finally { cleanup(); }
+});
+
+test('checkAll ignores an unselected file without the banner and an unselected merged file', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    quiet(() => writeAll(outputs, root));
+    const { write, unselected } = partitionOutputs(outputs, ['claude-code']);
+    for (const o of unselected) fs.writeFileSync(path.join(root, o.path), 'hand written\n');
+    const merged = { path: '.mcp.json', content: '{}', owners: ['claude-code'], merged: true };
+    fs.writeFileSync(path.join(root, '.mcp.json'), '{"mcpServers":{"ado":{}}}');
+    // the merged leftover even carries the package banner text: it must still be ignored
+    assert.equal(quiet(() => checkAll(write, root, { unselected: [...unselected, merged] })), 0);
   } finally { cleanup(); }
 });

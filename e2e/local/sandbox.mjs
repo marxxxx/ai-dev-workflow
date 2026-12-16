@@ -85,9 +85,10 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   // Same steps as `upgrade`: an older base commit's stale generated files go, the current ones are written.
   const outputs = renderAll(work);
   removeObsoleteOutputs(work);
-  const log = console.log;
+  const { log, warn } = console;
   console.log = () => {};
-  try { writeSelected(outputs, work, selectedHarnesses(JSON.parse(readFileSync(path.join(work, PROJECT_FILE), 'utf8')))); } finally { console.log = log; }
+  console.warn = () => {};
+  try { writeSelected(outputs, work, selectedHarnesses(JSON.parse(readFileSync(path.join(work, PROJECT_FILE), 'utf8')))); } finally { console.log = log; console.warn = warn; }
 
   // A base commit older than the project's AGENTS.md section gets the working tree's, so the verifier can run the app.
   const agentsFile = path.join(work, 'AGENTS.md');

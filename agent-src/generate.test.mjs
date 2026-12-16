@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildGlobalTokens } from './generate.mjs';
+import { runCli, tmpProject, MINIMAL_PROJECT } from './test-helpers.mjs';
 
 const WORKFLOW = {
   states: [
@@ -210,7 +211,6 @@ test('buildGlobalTokens exposes the gitea login and renders statuses as labels',
   assert.equal(tokens['status.in-progress'], 'status:in-progress');
 });
 
-import { runCli, tmpProject, MINIMAL_PROJECT } from './test-helpers.mjs';
 
 test('generate with harnesses ["claude-code"] removes codex and opencode outputs', () => {
   const { root, cleanup } = tmpProject();
@@ -220,7 +220,7 @@ test('generate with harnesses ["claude-code"] removes codex and opencode outputs
     fs.writeFileSync(path.join(root, PROJECT_FILE), JSON.stringify({ ...MINIMAL_PROJECT, harnesses: ['claude-code'] }));
     const r = runCli(['generate', '--root', root]);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /Deleted \.opencode\/.* \(harness codex, opencode not selected\)/);
+    assert.match(r.stdout, /Deleted \.opencode\/.* \(harness opencode not selected\)/);
     assert.ok(!fs.existsSync(path.join(root, '.opencode')));
     assert.ok(!fs.existsSync(path.join(root, '.agents/skills')));
     assert.ok(fs.existsSync(path.join(root, '.claude')));
@@ -243,5 +243,17 @@ test('check passes on a claude-only project after generate', () => {
     assert.equal(runCli(['generate', '--root', root]).status, 0);
     const r = runCli(['check', '--root', root]);
     assert.equal(r.status, 0, r.stderr);
+  } finally { cleanup(); }
+});
+
+test('upgrade --dry-run on a claude-only project lists the deletions and deletes nothing', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    assert.equal(runCli(['generate', '--root', root]).status, 0);
+    fs.writeFileSync(path.join(root, PROJECT_FILE), JSON.stringify({ ...MINIMAL_PROJECT, harnesses: ['claude-code'] }));
+    const r = runCli(['upgrade', '--dry-run', '--root', root]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Would delete \.opencode\/skills\/adr\/SKILL\.md \(harness opencode not selected\)/);
+    assert.ok(fs.existsSync(path.join(root, '.opencode/skills/adr/SKILL.md')));
   } finally { cleanup(); }
 });

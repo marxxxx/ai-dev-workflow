@@ -56,7 +56,7 @@ export function renderMcpJson(config, projectRoot) {
   return { path: '.mcp.json', content: JSON.stringify(doc, null, 2) + '\n', merged: true };
 }
 
-const CODEX_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers.ado';
+export const CODEX_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers.ado';
 const CODEX_ADO_END = '# END ai-dev-workflow managed mcp_servers.ado';
 
 export function renderCodexAdoMcpBlock(org) {
