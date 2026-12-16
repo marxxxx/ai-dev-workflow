@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR } from './constants.mjs';
 import {
-  obsoleteOutputs, removeObsoleteOutputs, pruneProjectConfig, cleanProjectConfig, findCustomLeftovers,
+  obsoleteOutputs, removeObsoleteOutputs, pruneProjectConfig, cleanProjectConfig, findCustomLeftovers, recordHarnesses,
 } from './upgrade.mjs';
 import { makeTmpRoot, tmpProject, MINIMAL_PROJECT } from '../test-helpers.mjs';
 
@@ -238,5 +238,41 @@ test('findCustomLeftovers names project-owned leftovers of the removed units', (
     assert.deepEqual(found, [`${CUSTOM_DIR}/agents/developer`, `${CUSTOM_DIR}/skills/dev-cycle`, 'scripts/e2e-up']);
   } finally {
     cleanup();
+  }
+});
+
+test('recordHarnesses records all three harnesses when the key is missing, keeping the other keys', () => {
+  const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
+  try {
+    const file = path.join(root, PROJECT_FILE);
+    const dry = recordHarnesses(root, { dryRun: true });
+    assert.deepEqual(dry.recorded, ['claude-code', 'codex', 'opencode']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), MINIMAL_PROJECT, 'dry run must not write');
+
+    assert.deepEqual(recordHarnesses(root).recorded, ['claude-code', 'codex', 'opencode']);
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(config.harnesses, ['claude-code', 'codex', 'opencode']);
+    assert.deepEqual({ ...config, harnesses: undefined }, { ...MINIMAL_PROJECT, harnesses: undefined });
+    assert.equal(recordHarnesses(root).recorded, null, 'recorded once');
+  } finally {
+    cleanup();
+  }
+});
+
+test('recordHarnesses leaves an existing value alone and ignores a missing project file', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, harnesses: ['codex'] });
+  try {
+    const file = path.join(root, PROJECT_FILE);
+    const before = fs.readFileSync(file, 'utf8');
+    assert.equal(recordHarnesses(root).recorded, null);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  } finally {
+    cleanup();
+  }
+  const empty = makeTmpRoot();
+  try {
+    assert.equal(recordHarnesses(empty.root).recorded, null);
+  } finally {
+    empty.cleanup();
   }
 });
