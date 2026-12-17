@@ -38,6 +38,7 @@ const serena = {
     },
     env: { SERENA_HOME: '${home}/.cache/ai-dev-workflow/serena' },
     codex: { tool_timeout_sec: 300 },
+    vibe: { tool_timeout_sec: 300 },
   },
 };
 // The static Codex marketplace must exist: Codex fails while a configured local source is missing.
@@ -154,6 +155,7 @@ function fakeVibeMcp(home, env, sub, rest) {
     if (option === '--transport') entry.transport = options[++i];
     else if (option === '--command') entry.command = options[++i];
     else if (option.startsWith('--arg=')) (entry.args ??= []).push(option.slice('--arg='.length));
+    else if (option === '--tool-timeout-sec') entry.tool_timeout_sec = Number(options[++i]);
     else if (option === '--env') {
       const [key, ...value] = options[++i].split('=');
       entryEnv[key] = value.join('=');
@@ -327,7 +329,10 @@ test('desiredServers: vibe starts the server through adw-mcp-env, which passes w
     transport: 'stdio', command: MCP_ENV_WRAPPER,
     args: ['/opt/uv/bin/serena', 'start-mcp-server', '--project', '/work', '--enable-web-dashboard', 'false', '--context', 'ide'],
     env: { SERENA_HOME: '/home/dev/.cache/ai-dev-workflow/serena', ADW_MCP_ENV_VARS: NETWORK_ENV.join(',') },
+    tool_timeout_sec: 300,
   });
+  assert.equal(desiredServers([serena], 'codex', ctx).serena.tool_timeout_sec, 300, 'the same timeout as Codex');
+  assert.equal(desiredServers([context7], 'vibe', ctx).context7.tool_timeout_sec, undefined, 'Vibe\'s default without one');
   const dotnet = { id: 'serena', mcp: { ...serena.mcp, envVars: ['DOTNET_ROOT', 'HTTP_PROXY'] } };
   const codex = desiredServers([dotnet], 'codex', ctx).serena;
   assert.equal(desiredServers([dotnet], 'vibe', ctx).serena.env.ADW_MCP_ENV_VARS, codex.env_vars.join(','), 'the same names as Codex');
@@ -423,6 +428,22 @@ test('mcpCommands: vibe adds with one --arg= per argument and --env per variable
   // An argument that starts with - stays an argument.
   const playwrightDef = desiredServers([playwright], 'vibe', ctx).playwright;
   assert.ok(mcpCommands('vibe', { kind: 'add', name: 'playwright', def: playwrightDef })[0].includes('--arg=--headless'));
+  const serenaDef = desiredServers([serena], 'vibe', ctx).serena;
+  const serenaAdd = mcpCommands('vibe', { kind: 'add', name: 'serena', def: serenaDef })[0];
+  assert.deepEqual(serenaAdd.slice(serenaAdd.indexOf('--tool-timeout-sec'), serenaAdd.indexOf('--tool-timeout-sec') + 2), ['--tool-timeout-sec', '300']);
+});
+
+test('readMarkers: mcp.vibe may only set Vibe\'s tool timeout, as a positive number', t => {
+  const dir = temp(t, 'adw-markers-vibe-');
+  const marker = (id, vibe) => ({ id, mcp: { name: id, command: '/x', vibe } });
+  writeFileSync(path.join(dir, 'a.json'), JSON.stringify(marker('a', { tool_timeout_sec: 300 })));
+  writeFileSync(path.join(dir, 'b.json'), JSON.stringify(marker('b', { tool_timeout_sec: '300' })));
+  writeFileSync(path.join(dir, 'c.json'), JSON.stringify(marker('c', { prompt: 'x' })));
+  writeFileSync(path.join(dir, 'd.json'), JSON.stringify(marker('d', [])));
+  const warnings = [];
+  assert.deepEqual(readMarkers(dir, warning => warnings.push(warning)).map(m => m.id), ['a']);
+  assert.equal(warnings.length, 3);
+  assert.match(warnings.join('\n'), /b\.json: mcp\.vibe/);
 });
 
 test('withCodexServerExtras writes env_vars and returns the same object when nothing changes', () => {
@@ -1010,6 +1031,7 @@ test('configure: vibe gets every server once, and an unchanged second start runs
     ['vibe mcp add context7', 'vibe mcp add playwright', 'vibe mcp add serena']);
   const serenaEntry = readVibeServers(home).serena;
   assert.equal(serenaEntry.command, MCP_ENV_WRAPPER);
+  assert.equal(serenaEntry.tool_timeout_sec, 300);
   assert.deepEqual(serenaEntry.args.slice(-2), ['--context', 'ide']);
   const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
   assert.deepEqual(Object.keys(managed.mcp), ['vibe']);

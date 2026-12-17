@@ -4,7 +4,8 @@
 # own env, and does not expand references there. adw-configure registers Vibe's servers through this
 # wrapper with ADW_MCP_ENV_VARS (comma-separated names) in that env: each named variable that the harness
 # has (its environment at start, /proc/$PPID/environ) and the server's own env lacks is passed on. So the
-# values, secrets among them, never land in a config file.
+# values, secrets among them, never land in a config file. This assumes the harness starts the server as
+# its direct child, which Vibe 3.2.4 (vibe, vibe-acp) does; from another parent the variables come from that one.
 set -uo pipefail
 
 if [[ -n "${ADW_MCP_ENV_VARS:-}" && -r "/proc/$PPID/environ" ]]; then

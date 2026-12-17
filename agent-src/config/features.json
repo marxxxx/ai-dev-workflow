@@ -15,10 +15,10 @@
     "node-stack": "1.0.1",
     "opencode": "1.0.2",
     "playwright": "1.0.0",
-    "serena": "1.0.3",
+    "serena": "1.0.4",
     "superpowers": "1.0.1",
     "tea": "1.0.0",
-    "toolstack": "1.0.16"
+    "toolstack": "1.0.17"
   },
   "harnesses": {
     "claude-code": {

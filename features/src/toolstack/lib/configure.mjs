@@ -43,6 +43,9 @@ export const MCP_ENV_WRAPPER = '/usr/local/share/adw/bin/adw-mcp-env';
 const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+// The Vibe-only server keys a marker may set (mcp.vibe), and their `vibe mcp add` flags.
+const VIBE_FLAGS = { tool_timeout_sec: '--tool-timeout-sec' };
+
 const isStrings = value => Array.isArray(value) && value.every(item => typeof item === 'string');
 const isEmpty = value => value === undefined
   || (Array.isArray(value) ? value.length === 0 : isObject(value) && Object.keys(value).length === 0);
@@ -70,6 +73,11 @@ function markerProblem(marker) {
     return 'mcp.harnessArgs must map harnesses to strings';
   }
   if (mcp.codex !== undefined && !isObject(mcp.codex)) return 'mcp.codex must be an object';
+  // Each key becomes a `vibe mcp add` flag (VIBE_FLAGS).
+  if (mcp.vibe !== undefined && !(isObject(mcp.vibe) && Object.entries(mcp.vibe)
+    .every(([key, value]) => Object.hasOwn(VIBE_FLAGS, key) && typeof value === 'number' && value > 0))) {
+    return `mcp.vibe may only set ${Object.keys(VIBE_FLAGS).join(', ')} (positive numbers)`;
+  }
   return null;
 }
 
@@ -121,6 +129,7 @@ export function desiredServers(markers, harness, { workspace, home }) {
     } else if (harness === 'vibe') {
       servers[mcp.name] = {
         transport: 'stdio', command: MCP_ENV_WRAPPER, args: [command, ...args], env: { ...env, ADW_MCP_ENV_VARS: passed.join(',') },
+        ...(mcp.vibe ?? {}),
       };
     } else {
       throw new Error(`unknown harness ${harness}`);
@@ -188,8 +197,9 @@ export function mcpCommands(harness, action) {
     const remove = ['vibe', 'mcp', 'remove', name];
     if (kind === 'remove') return [remove];
     const env = Object.entries(def.env ?? {}).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
+    const flags = Object.entries(VIBE_FLAGS).filter(([key]) => def[key] !== undefined).flatMap(([key, flag]) => [flag, String(def[key])]);
     const add = ['vibe', 'mcp', 'add', name, '--transport', def.transport, '--command', def.command,
-      ...(def.args ?? []).map(arg => `--arg=${arg}`), ...env];
+      ...(def.args ?? []).map(arg => `--arg=${arg}`), ...flags, ...env];
     return kind === 'replace' ? [remove, add] : [add];
   }
   throw new Error(`unknown harness ${harness}`);
