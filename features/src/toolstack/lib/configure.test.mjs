@@ -1130,14 +1130,31 @@ test('adw-configure passes VIBE_HOME on: --register-only without vibe on PATH fa
 const MCP_ENV = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'adw-mcp-env');
 
 // As Vibe starts a stdio server: from a parent that has the variables, with a cleared environment.
-function viaParent(t, parentEnv, serverEnv, argv) {
-  const out = path.join(temp(t, 'adw-mcp-env-'), 'env');
+// unreadable: the parent is a copy of bash the user may only execute, so the kernel makes it non-dumpable and
+// its /proc/<pid>/environ root's.
+function viaParent(t, parentEnv, serverEnv, argv, { unreadable = false } = {}) {
+  const dir = temp(t, 'adw-mcp-env-');
+  const out = path.join(dir, 'env');
+  let bash = 'bash';
+  if (unreadable) {
+    bash = path.join(dir, 'bash');
+    fs.copyFileSync(spawnSync('bash', ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout.trim(), bash);
+    chmodSync(bash, 0o111);
+  }
   // `; true` keeps bash the parent instead of letting it exec env.
   const script = 'env -i "$@" > "$OUT"; true';
-  const result = spawnSync('bash', ['-c', script, 'bash', ...Object.entries(serverEnv).map(([key, value]) => `${key}=${value}`), MCP_ENV, ...argv], {
+  const result = spawnSync(bash, ['-c', script, 'bash', ...Object.entries(serverEnv).map(([key, value]) => `${key}=${value}`), MCP_ENV, ...argv], {
     encoding: 'utf8', env: { ...parentEnv, OUT: out },
   });
   return { ...result, stdout: existsSync(out) ? readFileSync(out, 'utf8') : '' };
+}
+
+// The variables a server sees (bash sets PWD and SHLVL itself).
+function serverEnv(stdout) {
+  const env = Object.fromEntries(stdout.split('\0').filter(Boolean).map(entry => [entry.split('=')[0], entry.slice(entry.indexOf('=') + 1)]));
+  delete env.PWD;
+  delete env.SHLVL;
+  return env;
 }
 
 test('adw-mcp-env passes the named variables of its parent on, keeps the server\'s own, and execs the command', t => {
@@ -1145,15 +1162,44 @@ test('adw-mcp-env passes the named variables of its parent on, keeps the server\
   const server = { PATH: '/usr/bin:/bin', BAZ: 'own', ADW_MCP_ENV_VARS: 'FOO,BAZ,MISSING,CONTEXT7_API_KEY' };
   const r = viaParent(t, parent, server, ['/usr/bin/env', '-0']);
   assert.equal(r.status, 0, r.stderr);
-  const env = Object.fromEntries(r.stdout.split('\0').filter(Boolean).map(entry => [entry.split('=')[0], entry.slice(entry.indexOf('=') + 1)]));
-  // bash sets PWD and SHLVL itself.
-  delete env.PWD;
-  delete env.SHLVL;
-  assert.deepEqual(env, { PATH: '/usr/bin:/bin', BAZ: 'own', FOO: 'bar\nwith a newline', CONTEXT7_API_KEY: 'k=v' });
+  assert.deepEqual(serverEnv(r.stdout), { PATH: '/usr/bin:/bin', BAZ: 'own', FOO: 'bar\nwith a newline', CONTEXT7_API_KEY: 'k=v' });
 });
 
 test('adw-mcp-env without names only execs; arguments starting with - stay arguments', t => {
   const r = viaParent(t, { PATH: process.env.PATH, FOO: 'bar' }, { PATH: '/usr/bin:/bin' }, ['/bin/echo', '-n', '--headless']);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '--headless');
+});
+
+test('adw-mcp-env: an unreadable parent environment is reported once on stderr, and the command still runs', t => {
+  const parent = { PATH: process.env.PATH, FOO: 'bar' };
+  const r = viaParent(t, parent, { PATH: '/usr/bin:/bin', ADW_MCP_ENV_VARS: 'FOO' }, ['/usr/bin/env', '-0'], { unreadable: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^adw-mcp-env: cannot read \/proc\/\d+\/environ; variables not passed\n$/);
+  assert.deepEqual(serverEnv(r.stdout), { PATH: '/usr/bin:/bin' });
+  // Without names it has nothing to pass, so nothing to report.
+  const quiet = viaParent(t, parent, { PATH: '/usr/bin:/bin' }, ['/bin/echo', 'ok'], { unreadable: true });
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.equal(quiet.stderr, '');
+  assert.equal(quiet.stdout, 'ok\n');
+});
+
+test('adw-mcp-env skips invalid names in ADW_MCP_ENV_VARS and passes the valid ones', t => {
+  const dir = temp(t, 'adw-mcp-env-names-');
+  const parent = { PATH: process.env.PATH, FOO: 'foo', BAR: 'bar', 'A-B': 'dash' };
+  const names = ['FOO', '', '1BAD', 'A-B', 'BAR BAZ', `$(touch ${dir}/pwned)`, 'x[$(touch ${dir}/pwned2)]', 'BAR'].join(',');
+  const r = viaParent(t, parent, { PATH: '/usr/bin:/bin', ADW_MCP_ENV_VARS: names }, ['/usr/bin/env', '-0']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.deepEqual(serverEnv(r.stdout), { PATH: '/usr/bin:/bin', FOO: 'foo', BAR: 'bar' });
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test('adw-mcp-env: only a variable of the server\'s own environment counts as set, never one of the wrapper\'s', t => {
+  const requested = ['name', 'entry', 'names', 'wanted', 'IFS'];
+  const parent = { PATH: process.env.PATH, ...Object.fromEntries(requested.map(name => [name, `parent-${name}`])) };
+  const r = viaParent(t, parent, { PATH: '/usr/bin:/bin', ADW_MCP_ENV_VARS: requested.join(',') }, ['/usr/bin/env', '-0']);
+  assert.equal(r.status, 0, r.stderr);
+  const env = serverEnv(r.stdout);
+  for (const name of requested) assert.equal(env[name], `parent-${name}`, name);
 });

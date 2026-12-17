@@ -16,7 +16,8 @@ are set, else into `~/.claude.json`, `~/.claude/`, `~/.codex/` and `~/.vibe/`. F
 dir, `CLAUDE_CONFIG_DIR=<dir> adw-configure --register-only` (or `CODEX_HOME=<dir>`, `VIBE_HOME=<dir>`) registers there
 too, without the startup hooks.
 Vibe does not pass its environment to an MCP server, so adw registers Vibe's servers through `adw-mcp-env`, which
-hands them the variables named in `ADW_MCP_ENV_VARS` (API keys, proxy, CA bundle) from Vibe's environment.
+hands them the variables named in `ADW_MCP_ENV_VARS` (API keys, proxy, CA bundle) from Vibe's environment as it was
+started; a variable exported later inside Vibe does not reach them.
 adw owns the MCP server names it registers while their Feature is installed: a change to what adw set in such an entry
 is replaced on the next start, and removing the Feature removes the entry. A server you added yourself under the same
 name stays yours (adw warns and leaves it), unless it equals adw's own, which adw then takes over. When adw changes
