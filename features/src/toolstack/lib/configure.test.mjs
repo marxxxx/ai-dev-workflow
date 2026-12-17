@@ -3,14 +3,20 @@ import fs, {
   chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { syncBuiltinESMExports } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import {
-  NETWORK_ENV, configure, defHash, desiredServers, managedKey, mcpCommands, planMcp, readMarkers, rootRefusal, withCodexServerExtras,
+  MCP_ENV_WRAPPER, NETWORK_ENV, configure, defHash, desiredServers, managedKey, mcpCommands, planMcp, readMarkers, rootRefusal,
+  withCodexServerExtras,
 } from './configure.mjs';
-import { claudeConfigFile, readCodexConfig, readOpenCodeConfig, writeCodexConfig } from './harness-config.mjs';
+import {
+  claudeConfigFile, readCodexConfig, readOpenCodeConfig, readVibeConfig, readVibeServers, vibeConfigFile, writeCodexConfig,
+} from './harness-config.mjs';
+
+const { stringify: stringifyToml } = createRequire(import.meta.url)('smol-toml');
 
 const ctx = { workspace: '/work', home: '/home/dev' };
 const playwright = {
@@ -27,7 +33,9 @@ const serena = {
   mcp: {
     name: 'serena', command: '/opt/uv/bin/serena',
     args: ['start-mcp-server', '--project', '${workspace}', '--enable-web-dashboard', 'false'],
-    harnessArgs: { claude: ['--context', 'claude-code'], codex: ['--context', 'codex'], opencode: ['--context', 'ide-assistant'] },
+    harnessArgs: {
+      claude: ['--context', 'claude-code'], codex: ['--context', 'codex'], opencode: ['--context', 'ide-assistant'], vibe: ['--context', 'ide'],
+    },
     env: { SERENA_HOME: '${home}/.cache/ai-dev-workflow/serena' },
     codex: { tool_timeout_sec: 300 },
   },
@@ -56,9 +64,11 @@ function writeMarkers(dir, markers) {
   for (const marker of markers) writeFileSync(path.join(dir, `${marker.id}.json`), JSON.stringify(marker));
 }
 
-// Behaves as the harness CLIs do (established against claude, codex and opencode 2.4.4): claude
-// add-json is no upsert, codex mcp add replaces the whole entry, opencode mcp add upserts into the
-// global config and has no remove. env: the CLAUDE_CONFIG_DIR / CODEX_HOME the CLIs run with.
+// Behaves as the harness CLIs do (established against claude, codex, opencode 2.4.4 and vibe 3.2.4):
+// claude add-json is no upsert, codex mcp add replaces the whole entry, opencode mcp add upserts into
+// the global config and has no remove, vibe mcp add of an equal entry is a no-op and of another one
+// under the same name fails, vibe mcp remove of an unknown name succeeds. env: the CLAUDE_CONFIG_DIR /
+// CODEX_HOME / VIBE_HOME the CLIs run with.
 function fakeHarnesses(home, env = {}) {
   const calls = [];
   const claudeFile = claudeConfigFile(home, env);
@@ -109,6 +119,8 @@ function fakeHarnesses(home, env = {}) {
       value.mcp.servers[name] = { type: 'local', command: tail.slice(index + 1), ...(Object.keys(environment).length ? { environment } : {}) };
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, JSON.stringify(value, null, 2));
+    } else if (bin === 'vibe') {
+      return fakeVibeMcp(home, env, sub, rest);
     }
     return { status: 0, stdout: '', stderr: '' };
   };
@@ -116,6 +128,46 @@ function fakeHarnesses(home, env = {}) {
 }
 
 const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+
+// vibe mcp add NAME --transport stdio --command C --arg=A … --env K=V …, written as Vibe 3.2.4 does.
+function fakeVibeMcp(home, env, sub, rest) {
+  const file = vibeConfigFile(home, env);
+  const config = readVibeConfig(home, env);
+  const servers = config.mcp_servers ?? [];
+  const write = () => {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, stringifyToml({ ...config, mcp_servers: servers }));
+  };
+  const [name, ...options] = rest;
+  const index = servers.findIndex(server => server.name === name);
+  if (sub === 'remove') {
+    if (index < 0) return ok(`MCP server \`${name}\` is not configured in the user config.`);
+    servers.splice(index, 1);
+    write();
+    return ok(`Removed MCP server \`${name}\`.`);
+  }
+  assert.equal(sub, 'add');
+  const entry = { name };
+  const entryEnv = {};
+  for (let i = 0; i < options.length; i += 1) {
+    const option = options[i];
+    if (option === '--transport') entry.transport = options[++i];
+    else if (option === '--command') entry.command = options[++i];
+    else if (option.startsWith('--arg=')) (entry.args ??= []).push(option.slice('--arg='.length));
+    else if (option === '--env') {
+      const [key, ...value] = options[++i].split('=');
+      entryEnv[key] = value.join('=');
+    } else assert.fail(`unexpected vibe mcp add option ${option}`);
+  }
+  if (Object.keys(entryEnv).length) entry.env = entryEnv;
+  if (index >= 0) {
+    if (isDeepStrictEqual(servers[index], entry)) return ok(`MCP server \`${name}\` is already configured.`);
+    return fail(`vibe mcp: mcp_catalog/add failed: [invalid_params] MCP server name \`${name}\` is already configured.`);
+  }
+  servers.push(entry);
+  write();
+  return ok(`Added MCP server \`${name}\`.`);
+}
 const fail = stderr => ({ status: 1, stdout: '', stderr });
 
 // claude plugin, as probed with Claude Code 2.1.339: marketplace add is idempotent (and repoints a
@@ -239,13 +291,14 @@ test('readMarkers sorts by id and skips an invalid marker with a warning', t => 
 test('desiredServers: env var names become placeholders, never values', () => {
   process.env.CONTEXT7_API_KEY = 'secret-value';
   try {
-    for (const h of ['claude', 'codex', 'opencode']) {
+    for (const h of ['claude', 'codex', 'opencode', 'vibe']) {
       assert.ok(!JSON.stringify(desiredServers([context7], h, ctx)).includes('secret-value'));
     }
     assert.equal(desiredServers([context7], 'claude', ctx).context7.env.CONTEXT7_API_KEY, '${CONTEXT7_API_KEY:-}');
     assert.equal(desiredServers([context7], 'opencode', ctx).context7.environment.CONTEXT7_API_KEY, '{env:CONTEXT7_API_KEY}');
     assert.deepEqual(desiredServers([context7], 'codex', ctx).context7.env_vars.slice(0, 1), ['CONTEXT7_API_KEY']);
     assert.deepEqual(desiredServers([context7], 'codex', ctx).context7.env_vars.slice(1), NETWORK_ENV);
+    assert.equal(desiredServers([context7], 'vibe', ctx).context7.env.ADW_MCP_ENV_VARS, ['CONTEXT7_API_KEY', ...NETWORK_ENV].join(','));
   } finally {
     delete process.env.CONTEXT7_API_KEY;
   }
@@ -267,6 +320,18 @@ test('desiredServers substitutes ${workspace} and appends harnessArgs', () => {
     environment: { SERENA_HOME: '/home/dev/.cache/ai-dev-workflow/serena' },
   });
   assert.deepEqual(desiredServers([{ id: 'superpowers', plugin: {} }], 'claude', ctx), {});
+});
+
+test('desiredServers: vibe starts the server through adw-mcp-env, which passes what Codex gets by name', () => {
+  assert.deepEqual(desiredServers([serena], 'vibe', ctx).serena, {
+    transport: 'stdio', command: MCP_ENV_WRAPPER,
+    args: ['/opt/uv/bin/serena', 'start-mcp-server', '--project', '/work', '--enable-web-dashboard', 'false', '--context', 'ide'],
+    env: { SERENA_HOME: '/home/dev/.cache/ai-dev-workflow/serena', ADW_MCP_ENV_VARS: NETWORK_ENV.join(',') },
+  });
+  const dotnet = { id: 'serena', mcp: { ...serena.mcp, envVars: ['DOTNET_ROOT', 'HTTP_PROXY'] } };
+  const codex = desiredServers([dotnet], 'codex', ctx).serena;
+  assert.equal(desiredServers([dotnet], 'vibe', ctx).serena.env.ADW_MCP_ENV_VARS, codex.env_vars.join(','), 'the same names as Codex');
+  assert.deepEqual(desiredServers([playwright], 'vibe', ctx).playwright.args, [playwright.mcp.command, ...playwright.mcp.args]);
 });
 
 test('defHash ignores key order', () => {
@@ -345,6 +410,19 @@ test('mcpCommands: codex and opencode', () => {
   ]);
   // OpenCode 2.4.4 has no `mcp remove`: configure edits the global config instead.
   assert.deepEqual(mcpCommands('opencode', { kind: 'remove', name: 'context7' }), []);
+});
+
+test('mcpCommands: vibe adds with one --arg= per argument and --env per variable; replace removes first', () => {
+  const vibe = desiredServers([context7], 'vibe', ctx).context7;
+  const add = ['vibe', 'mcp', 'add', 'context7', '--transport', 'stdio', '--command', vibe.command,
+    ...vibe.args.map(arg => `--arg=${arg}`), ...Object.entries(vibe.env).flatMap(([key, value]) => ['--env', `${key}=${value}`])];
+  assert.deepEqual(mcpCommands('vibe', { kind: 'add', name: 'context7', def: vibe }), [add]);
+  assert.deepEqual(add.slice(8, 10), ['--arg=/x/context7-mcp', '--env']);
+  assert.deepEqual(mcpCommands('vibe', { kind: 'replace', name: 'context7', def: vibe }), [['vibe', 'mcp', 'remove', 'context7'], add]);
+  assert.deepEqual(mcpCommands('vibe', { kind: 'remove', name: 'context7' }), [['vibe', 'mcp', 'remove', 'context7']]);
+  // An argument that starts with - stays an argument.
+  const playwrightDef = desiredServers([playwright], 'vibe', ctx).playwright;
+  assert.ok(mcpCommands('vibe', { kind: 'add', name: 'playwright', def: playwrightDef })[0].includes('--arg=--headless'));
 });
 
 test('withCodexServerExtras writes env_vars and returns the same object when nothing changes', () => {
@@ -777,6 +855,9 @@ test('managedKey: the default config dir keeps the harness name, another one is 
   assert.equal(managedKey('codex', home, { CODEX_HOME: '/home/dev/.codex' }), 'codex', 'the default dir named explicitly');
   assert.equal(managedKey('codex', home, { CODEX_HOME: '/home/dev/.codex/' }), 'codex');
   assert.equal(managedKey('opencode', home, { CLAUDE_CONFIG_DIR: '/x', CODEX_HOME: '/y' }), 'opencode');
+  assert.equal(managedKey('vibe', '/h', { VIBE_HOME: '/x' }), 'vibe@/x');
+  assert.equal(managedKey('vibe', '/h', {}), 'vibe');
+  assert.equal(managedKey('vibe', '/h', { VIBE_HOME: '/h/.vibe' }), 'vibe');
 });
 
 test('configure with CLAUDE_CONFIG_DIR and CODEX_HOME registers there, keeps its own record, and leaves the default dirs alone', t => {
@@ -914,4 +995,143 @@ test('configure registerOnly fails when CLAUDE_CONFIG_DIR or CODEX_HOME is set b
   assert.deepEqual(start.failed, []);
   const unset = configure({ ...options, registerOnly: true, run: fake.run });
   assert.deepEqual(unset.failed, []);
+});
+
+const vibeNames = home => Object.keys(readVibeServers(home)).sort();
+
+test('configure: vibe gets every server once, and an unchanged second start runs no command', t => {
+  const { home, state, fake, options } = setup(t, { harnesses: ['vibe'] });
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.changed, true);
+  assert.deepEqual(vibeNames(home), ['context7', 'playwright', 'serena']);
+  assert.deepEqual(fake.calls.map(argv => argv.slice(0, 4).join(' ')).sort(),
+    ['vibe mcp add context7', 'vibe mcp add playwright', 'vibe mcp add serena']);
+  const serenaEntry = readVibeServers(home).serena;
+  assert.equal(serenaEntry.command, MCP_ENV_WRAPPER);
+  assert.deepEqual(serenaEntry.args.slice(-2), ['--context', 'ide']);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.deepEqual(Object.keys(managed.mcp), ['vibe']);
+  assert.equal(managed.mcp.vibe.serena, defHash(desiredServers([serena], 'vibe', { workspace: '/work', home }).serena));
+  const files = [path.join(state, 'managed.json'), vibeConfigFile(home)];
+  files.forEach(backdate);
+  const mtimes = files.map(file => statSync(file).mtimeMs);
+  fake.calls.length = 0;
+  assert.deepEqual(configure(options), { changed: false, warnings: [], failed: [] });
+  assert.deepEqual(fake.calls, []);
+  assert.deepEqual(files.map(file => statSync(file).mtimeMs), mtimes);
+});
+
+test('configure: a changed server is removed and added again in vibe, a dropped Feature removed, the user\'s own kept', t => {
+  const { home, markersDir, fake, options } = setup(t, { harnesses: ['vibe'] });
+  configure(options);
+  const file = vibeConfigFile(home);
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\n[[mcp_servers]]\nname = "mine"\ntransport = "stdio"\ncommand = "/mine"\n`);
+  const changed = { id: 'playwright', mcp: { ...playwright.mcp, args: [...playwright.mcp.args, '--new'] } };
+  writeMarkers(markersDir, [changed, serena]);
+  fake.calls.length = 0;
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(fake.calls.map(argv => argv.slice(0, 4).join(' ')),
+    ['vibe mcp remove playwright', 'vibe mcp add playwright', 'vibe mcp remove context7']);
+  assert.deepEqual(vibeNames(home), ['mine', 'playwright', 'serena']);
+  assert.deepEqual(readVibeServers(home).playwright.args.at(-1), '--new');
+});
+
+test('configure: a vibe server of the user with a managed name is never touched', t => {
+  const { home, fake, options } = setup(t, { harnesses: ['vibe'], markers: [playwright] });
+  const file = vibeConfigFile(home);
+  mkdirSync(path.dirname(file));
+  const mine = '[[mcp_servers]]\nname = "playwright"\ntransport = "stdio"\ncommand = "mine"\n';
+  writeFileSync(file, mine);
+  const r = configure(options);
+  assert.deepEqual(fake.calls, []);
+  assert.deepEqual(r.failed, []);
+  assert.match(r.warnings.join('\n'), /vibe: MCP server playwright exists and is not managed by adw; left as is/);
+  assert.equal(readFileSync(file, 'utf8'), mine);
+});
+
+test('configure: an invalid ~/.vibe/config.toml fails vibe only and names the file', t => {
+  const { home, state, fake, options } = setup(t, { harnesses: ['claude', 'vibe'] });
+  mkdirSync(path.join(home, '.vibe'));
+  writeFileSync(vibeConfigFile(home), '[[mcp_servers]\n');
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^vibe: ~\/\.vibe\/config\.toml is not valid TOML/);
+  assert.ok(!fake.calls.some(argv => argv[0] === 'vibe'));
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.equal(managed.mcp.vibe, undefined);
+  assert.deepEqual(Object.keys(managed.mcp.claude).sort(), ['context7', 'playwright', 'serena']);
+});
+
+test('configure with VIBE_HOME registers there under its own record and leaves ~/.vibe alone', t => {
+  const { root, home, state, options } = setup(t, { harnesses: ['vibe'], markers: [playwright] });
+  configure(options);
+  const before = readFileSync(vibeConfigFile(home), 'utf8');
+  const vibeHome = path.join(root, 'vibe-acp-home');
+  const env = { VIBE_HOME: vibeHome };
+  const fake = fakeHarnesses(home, env);
+  const logs = [];
+  const r = configure({ ...options, env, registerOnly: true, run: fake.run, log: message => logs.push(message) });
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(Object.keys(readVibeServers(home, env)), ['playwright']);
+  assert.equal(readFileSync(vibeConfigFile(home), 'utf8'), before);
+  assert.match(logs.join('\n'), new RegExp(`vibe@${vibeHome}: add MCP server playwright`));
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.deepEqual(Object.keys(managed.mcp).sort(), ['vibe', `vibe@${vibeHome}`]);
+  fake.calls.length = 0;
+  assert.equal(configure({ ...options, env, registerOnly: true, run: fake.run }).changed, false);
+  assert.deepEqual(fake.calls, []);
+});
+
+test('configure registerOnly fails when VIBE_HOME is set but vibe is missing; a start only skips it', t => {
+  const { root, fake, options } = setup(t, { harnesses: ['claude'], markers: [playwright] });
+  const env = { VIBE_HOME: path.join(root, 'vibe-acp-home') };
+  const r = configure({ ...options, env, registerOnly: true });
+  assert.deepEqual(r.failed, [`VIBE_HOME is set (${env.VIBE_HOME}), but vibe is not on PATH; nothing was registered there`]);
+  assert.deepEqual(configure({ ...options, env, run: fake.run }).failed, []);
+});
+
+test('adw-configure passes VIBE_HOME on: --register-only without vibe on PATH fails naming it', t => {
+  const root = temp(t, 'adw-configure-bin-vibe-');
+  const state = path.join(root, 'state');
+  mkdirSync(state);
+  const result = spawnSync(process.execPath, [BIN, '--register-only'], {
+    encoding: 'utf8',
+    env: { HOME: root, PATH: path.join(root, 'empty-bin'), ADW_STATE: state, ADW_WORKSPACE: root, VIBE_HOME: path.join(root, 'v') },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /VIBE_HOME is set .*, but vibe is not on PATH/);
+});
+
+const MCP_ENV = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'adw-mcp-env');
+
+// As Vibe starts a stdio server: from a parent that has the variables, with a cleared environment.
+function viaParent(t, parentEnv, serverEnv, argv) {
+  const out = path.join(temp(t, 'adw-mcp-env-'), 'env');
+  // `; true` keeps bash the parent instead of letting it exec env.
+  const script = 'env -i "$@" > "$OUT"; true';
+  const result = spawnSync('bash', ['-c', script, 'bash', ...Object.entries(serverEnv).map(([key, value]) => `${key}=${value}`), MCP_ENV, ...argv], {
+    encoding: 'utf8', env: { ...parentEnv, OUT: out },
+  });
+  return { ...result, stdout: existsSync(out) ? readFileSync(out, 'utf8') : '' };
+}
+
+test('adw-mcp-env passes the named variables of its parent on, keeps the server\'s own, and execs the command', t => {
+  const parent = { PATH: process.env.PATH, FOO: 'bar\nwith a newline', BAZ: 'parent', OTHER: 'x', CONTEXT7_API_KEY: 'k=v' };
+  const server = { PATH: '/usr/bin:/bin', BAZ: 'own', ADW_MCP_ENV_VARS: 'FOO,BAZ,MISSING,CONTEXT7_API_KEY' };
+  const r = viaParent(t, parent, server, ['/usr/bin/env', '-0']);
+  assert.equal(r.status, 0, r.stderr);
+  const env = Object.fromEntries(r.stdout.split('\0').filter(Boolean).map(entry => [entry.split('=')[0], entry.slice(entry.indexOf('=') + 1)]));
+  // bash sets PWD and SHLVL itself.
+  delete env.PWD;
+  delete env.SHLVL;
+  assert.deepEqual(env, { PATH: '/usr/bin:/bin', BAZ: 'own', FOO: 'bar\nwith a newline', CONTEXT7_API_KEY: 'k=v' });
+});
+
+test('adw-mcp-env without names only execs; arguments starting with - stay arguments', t => {
+  const r = viaParent(t, { PATH: process.env.PATH, FOO: 'bar' }, { PATH: '/usr/bin:/bin' }, ['/bin/echo', '-n', '--headless']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '--headless');
 });

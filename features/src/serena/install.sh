@@ -77,7 +77,9 @@ const dotnet = process.argv[2] === "true";
 const marker = { id: "serena", mcp: {
   name: "serena", command: "/opt/uv/bin/serena",
   args: ["start-mcp-server", "--project", "${workspace}", "--enable-web-dashboard", "false"],
-  harnessArgs: { claude: ["--context", "claude-code"], codex: ["--context", "codex"], opencode: ["--context", "ide-assistant"] },
+  harnessArgs: {
+    claude: ["--context", "claude-code"], codex: ["--context", "codex"], opencode: ["--context", "ide-assistant"], vibe: ["--context", "ide"],
+  },
   env: { SERENA_HOME: "${home}/.cache/ai-dev-workflow/serena" },
   envVars: dotnet ? ["ArtifactsPath", "NUGET_PACKAGES", "DOTNET_ROOT", "DOTNET_CLI_TELEMETRY_OPTOUT"] : [],
   codex: { tool_timeout_sec: 300 },

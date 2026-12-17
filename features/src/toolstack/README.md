@@ -5,16 +5,18 @@ The harness and MCP Features install after it.
 
 Installs:
 
-- `/usr/local/share/adw/`: `entrypoint.sh`, `bin/adw-configure` (runs on every start), `lib/`, `features.d/`,
+- `/usr/local/share/adw/`: `entrypoint.sh`, `bin/adw-configure` (runs on every start), `bin/adw-mcp-env`, `lib/`, `features.d/`,
   `startup.d/` (hooks, run in name order by `adw-configure`), `harness/`, `pins/<id>.env`, `remote-user`, `owned-mounts`,
   `state-dirs`.
 - `/opt/agent-tools/toolstack/`: `ccusage` and the parsers `adw-configure` needs, linked into
   `/opt/agent-tools/node_modules/.bin` (on `PATH`).
 
-`adw-configure` registers the MCP servers and plugins into `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` when they are set,
-else into `~/.claude.json`, `~/.claude/` and `~/.codex/`. For a harness started with another config dir,
-`CLAUDE_CONFIG_DIR=<dir> adw-configure --register-only` (or `CODEX_HOME=<dir>`) registers there too, without the startup
-hooks.
+`adw-configure` registers the MCP servers and plugins into `$CLAUDE_CONFIG_DIR`, `$CODEX_HOME` and `$VIBE_HOME` when they
+are set, else into `~/.claude.json`, `~/.claude/`, `~/.codex/` and `~/.vibe/`. For a harness started with another config
+dir, `CLAUDE_CONFIG_DIR=<dir> adw-configure --register-only` (or `CODEX_HOME=<dir>`, `VIBE_HOME=<dir>`) registers there
+too, without the startup hooks.
+Vibe does not pass its environment to an MCP server, so adw registers Vibe's servers through `adw-mcp-env`, which
+hands them the variables named in `ADW_MCP_ENV_VARS` (API keys, proxy, CA bundle) from Vibe's environment.
 adw owns the MCP server names it registers while their Feature is installed: a change to what adw set in such an entry
 is replaced on the next start, and removing the Feature removes the entry. A server you added yourself under the same
 name stays yours (adw warns and leaves it), unless it equals adw's own, which adw then takes over. When adw changes
@@ -26,7 +28,7 @@ whose user is root), it refuses: files it wrote as root would lock that user out
 
 State volume `adw-state-${devcontainerId}` at `/var/lib/adw/state` keeps the harness logins and settings across
 rebuilds. The home directory links into it (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`,
-`~/.local/share/opencode`, `~/.azure`, `~/.config/gh`, `~/.config/tea`).
+`~/.local/share/opencode`, `~/.vibe`, `~/.azure`, `~/.config/gh`, `~/.config/tea`).
 
 The root entrypoint creates every directory listed in `state-dirs` (relative to `/var/lib/adw/state`) that the state
 volume lacks, so a Feature added to a project with an existing volume finds its directories. It keeps the state tree,

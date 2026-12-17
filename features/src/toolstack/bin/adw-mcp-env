@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Starts an MCP server with variables of the harness that started it: adw-mcp-env COMMAND [ARG...].
+# Vibe starts its stdio MCP servers with only HOME, LOGNAME, PATH, SHELL, TERM and USER plus the server's
+# own env, and does not expand references there. adw-configure registers Vibe's servers through this
+# wrapper with ADW_MCP_ENV_VARS (comma-separated names) in that env: each named variable that the harness
+# has (its environment at start, /proc/$PPID/environ) and the server's own env lacks is passed on. So the
+# values, secrets among them, never land in a config file.
+set -uo pipefail
+
+if [[ -n "${ADW_MCP_ENV_VARS:-}" && -r "/proc/$PPID/environ" ]]; then
+  declare -A wanted=()
+  IFS=, read -ra names <<< "$ADW_MCP_ENV_VARS"
+  for name in "${names[@]}"; do
+    [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && wanted[$name]=1
+  done
+  while IFS= read -r -d '' entry; do
+    name="${entry%%=*}"
+    [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n "${wanted[$name]:-}" && -z "${!name+set}" ]] || continue
+    export "$name=${entry#*=}"
+  done < "/proc/$PPID/environ"
+fi
+unset ADW_MCP_ENV_VARS
+(( $# )) || { echo 'usage: adw-mcp-env COMMAND [ARG...]' >&2; exit 2; }
+exec "$@"

@@ -44,8 +44,8 @@
     "hash": "sha256:7ebc56b415d5e18673c9d70943f3212ee5fc99ee100bc96c36efcf1b301120ac"
   },
   "serena": {
-    "version": "1.0.2",
-    "hash": "sha256:c66dff02b3d067bb5f0964a6bb193fd1d5ec3e45c4b4ddb81662e05ff5a3771a"
+    "version": "1.0.3",
+    "hash": "sha256:4d31526317e46a90280abe506244508a0d7c76f1a78c2eab9b91e6c384fca410"
   },
   "superpowers": {
     "version": "1.0.1",
@@ -56,7 +56,7 @@
     "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
   },
   "toolstack": {
-    "version": "1.0.14",
-    "hash": "sha256:6838ff273c3b0144415acf05e8261fade50e86525b798b022360bc38c4241bed"
+    "version": "1.0.16",
+    "hash": "sha256:5f6d1c619614b0b6fa260a97879eabf497ea0fc02d6e3d1710317d7af09f1722"
   }
 }

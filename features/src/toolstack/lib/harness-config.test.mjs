@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   HarnessConfigError, claudeConfigFile, codexConfigFile, editOpenCodeConfig, readClaudeServers, readCodexConfig, readOpenCodeConfig,
-  writeCodexConfig,
+  readVibeConfig, readVibeServers, vibeConfigFile, writeCodexConfig,
 } from './harness-config.mjs';
 
 function tempHome(t) {
@@ -104,4 +104,46 @@ test('editOpenCodeConfig keeps comments', () => {
   assert.match(removed, /"mine"/);
   const added = editOpenCodeConfig('', ['plugins'], ['/opt/superpowers']);
   assert.deepEqual(JSON.parse(added), { plugins: ['/opt/superpowers'] });
+});
+
+test('vibeConfigFile honors VIBE_HOME as Vibe does', () => {
+  assert.equal(vibeConfigFile('/h', {}), '/h/.vibe/config.toml');
+  assert.equal(vibeConfigFile('/h'), '/h/.vibe/config.toml');
+  assert.equal(vibeConfigFile('/h', { VIBE_HOME: '' }), '/h/.vibe/config.toml');
+  assert.equal(vibeConfigFile('/h', { VIBE_HOME: '/x' }), '/x/config.toml');
+});
+
+test('readVibeServers keys the mcp_servers array by name; missing is empty', t => {
+  const home = tempHome(t);
+  assert.deepEqual(readVibeServers(home), {});
+  assert.deepEqual(readVibeConfig(home), {});
+  mkdirSync(path.join(home, '.vibe'));
+  writeFileSync(path.join(home, '.vibe', 'config.toml'),
+    'active_model = "m"\n\n[[mcp_servers]]\nname = "a"\ntransport = "stdio"\ncommand = "c"\nargs = []\n');
+  assert.deepEqual(readVibeServers(home), { a: { transport: 'stdio', command: 'c', args: [] } });
+  assert.equal(readVibeConfig(home).active_model, 'm');
+  writeFileSync(path.join(home, '.vibe', 'config.toml'), 'mcp_servers = []\n');
+  assert.deepEqual(readVibeServers(home), {});
+});
+
+test('readVibeServers: invalid TOML or a non-array mcp_servers throws HarnessConfigError naming ~/.vibe/config.toml', t => {
+  const home = tempHome(t);
+  mkdirSync(path.join(home, '.vibe'));
+  writeFileSync(path.join(home, '.vibe', 'config.toml'), '[[mcp_servers]\nname = ');
+  assert.throws(() => readVibeServers(home), error => error instanceof HarnessConfigError && /~\/\.vibe\/config\.toml/.test(error.message));
+  writeFileSync(path.join(home, '.vibe', 'config.toml'), '[mcp_servers]\na = 1\n');
+  assert.throws(() => readVibeServers(home),
+    error => error instanceof HarnessConfigError && /~\/\.vibe\/config\.toml mcp_servers/.test(error.message));
+});
+
+test('readVibeServers with VIBE_HOME reads that directory and names its file', t => {
+  const home = tempHome(t);
+  const vibeHome = path.join(tempHome(t), 'vibe-acp-home');
+  mkdirSync(vibeHome);
+  writeFileSync(path.join(vibeHome, 'config.toml'), '[[mcp_servers]]\nname = "p"\ntransport = "stdio"\ncommand = "/x"\n');
+  assert.deepEqual(readVibeServers(home, { VIBE_HOME: vibeHome }), { p: { transport: 'stdio', command: '/x' } });
+  assert.deepEqual(readVibeServers(home), {});
+  writeFileSync(path.join(vibeHome, 'config.toml'), '[broken');
+  assert.throws(() => readVibeServers(home, { VIBE_HOME: vibeHome }),
+    error => error instanceof HarnessConfigError && error.message.startsWith(`${vibeHome}/config.toml is not valid TOML`));
 });

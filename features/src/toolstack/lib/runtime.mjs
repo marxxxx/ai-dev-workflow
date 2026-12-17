@@ -6,7 +6,9 @@ import path from 'node:path';
 
 export const LEGACY_HOME = '/var/lib/adw/legacy-home';
 // The harness and CLI homes the toolstack Feature links into the state volume.
-export const HOME_ENTRIES = ['.claude', '.claude.json', '.codex', '.config/opencode', '.local/share/opencode', '.azure', '.config/gh', '.config/tea'];
+export const HOME_ENTRIES = [
+  '.claude', '.claude.json', '.codex', '.config/opencode', '.local/share/opencode', '.vibe', '.azure', '.config/gh', '.config/tea',
+];
 
 // Logins live in a file (the container has no keyring), the workspace is trusted, and Codex never
 // updates itself: the version comes from the Feature. The same object comes back when nothing changes.

@@ -280,4 +280,5 @@ test('HOME_ENTRIES names exactly the homes install.sh links into the state volum
   const dirs = install.match(/^paths=\(([^)]*)\)$/m)[1].trim().split(/\s+/);
   const files = [...install.matchAll(/^ln -s "\$STATE\/home\/([^"$]+)" "\$REMOTE_HOME\/\1"$/gm)].map(match => match[1]);
   assert.deepEqual([...dirs, ...files].sort(), [...HOME_ENTRIES].sort());
+  assert.ok(HOME_ENTRIES.includes('.vibe'), 'Vibe\'s home (logins in .vibe/.env) survives a rebuild');
 });
