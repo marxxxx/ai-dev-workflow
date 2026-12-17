@@ -77,7 +77,7 @@ function sh(workspace, script, label = script) {
   return ok(exec(workspace, script), label);
 }
 
-// Shared with the all-three Feature scenario: exits 0 once OpenCode lists brainstorming.
+// Shared with the all-harnesses Feature scenario: exits 0 once OpenCode lists brainstorming.
 const OPENCODE_SKILLS = readFileSync(new URL('../../features/test/_global/opencode-skills.cjs', import.meta.url), 'utf8');
 // Shared with the Feature scenarios: trusts the current folder, without which claude mcp list checks no server.
 const CLAUDE_TRUST = readFileSync(new URL('../../features/test/_global/claude-trust-cwd.cjs', import.meta.url), 'utf8');

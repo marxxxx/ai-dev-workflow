@@ -1,7 +1,7 @@
 // Exits 0 once OpenCode lists the Superpowers skill brainstorming, 1 otherwise. Ported from the old
 // docker/verify-agent-config.sh: the plugin registers its skills asynchronously, so a running server (on the
 // global config adw-configure wrote) is asked until brainstorming shows up. A free port each run; a server that
-// exits fails at once. Shared by all-three.sh (run from the scenario folder in the container) and
+// exits fails at once. Shared by all-harnesses.sh (run from the scenario folder in the container) and
 // docker/tests/devcontainer-smoke.mjs (passed to `node -e` through devcontainer exec).
 const { spawn, spawnSync } = require('node:child_process');
 

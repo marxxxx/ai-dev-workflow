@@ -80,26 +80,31 @@ export function codexConfigFile(home, env = {}) {
   return path.join(env.CODEX_HOME ? path.resolve(env.CODEX_HOME) : path.join(home, '.codex'), 'config.toml');
 }
 
+// Vibe's home: config.toml, trusted_folders.toml and plugins/ live there.
+export function vibeHome(home, env = {}) {
+  return env.VIBE_HOME ? path.resolve(env.VIBE_HOME) : path.join(home, '.vibe');
+}
+
 export function vibeConfigFile(home, env = {}) {
-  return path.join(env.VIBE_HOME ? path.resolve(env.VIBE_HOME) : path.join(home, '.vibe'), 'config.toml');
+  return path.join(vibeHome(home, env), 'config.toml');
 }
 
 // ~/… for a file below home, else the full path.
-function label(home, file) {
+export function homeLabel(home, file) {
   const relative = path.relative(home, file);
   return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? `~/${relative}` : file;
 }
 
 export function readClaudeServers(home, env = {}) {
   const file = claudeConfigFile(home, env);
-  const name = label(home, file);
+  const name = homeLabel(home, file);
   const config = expectObject(readJson(file, name) ?? {}, name);
   return expectObject(config.mcpServers ?? {}, `${name} mcpServers`);
 }
 
 export function readCodexConfig(home, env = {}) {
   const file = codexConfigFile(home, env);
-  return readToml(file, label(home, file));
+  return readToml(file, homeLabel(home, file));
 }
 
 export function writeCodexConfig(home, value, env = {}) {
@@ -108,13 +113,13 @@ export function writeCodexConfig(home, value, env = {}) {
 
 export function readVibeConfig(home, env = {}) {
   const file = vibeConfigFile(home, env);
-  return readToml(file, label(home, file));
+  return readToml(file, homeLabel(home, file));
 }
 
 // Vibe keeps its MCP servers as an array of tables ([[mcp_servers]]); keyed by name here, without it.
 export function readVibeServers(home, env = {}) {
   const file = vibeConfigFile(home, env);
-  const name = label(home, file);
+  const name = homeLabel(home, file);
   const servers = readToml(file, name).mcp_servers ?? [];
   if (!Array.isArray(servers)) throw new HarnessConfigError(`${name} mcp_servers must be an array of tables ([[mcp_servers]])`);
   const byName = {};

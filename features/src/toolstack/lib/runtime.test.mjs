@@ -6,7 +6,10 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { HOME_ENTRIES, codexBaseConfig, gitDirOutside, importLegacyHome, resolveWorkspace, runStartupHooks } from './runtime.mjs';
+import { HarnessConfigError } from './harness-config.mjs';
+import {
+  HOME_ENTRIES, codexBaseConfig, gitDirOutside, importLegacyHome, resolveWorkspace, runStartupHooks, vibeTrustedFolders,
+} from './runtime.mjs';
 
 function temp(t, prefix) {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
@@ -31,6 +34,37 @@ test('codexBaseConfig trusts the workspace and disables the update check', () =>
   });
   assert.deepEqual(config.projects['/workspace'], { note: 'mine' });
   assert.equal(codexBaseConfig(next, { workspace: '/workspace' }), next);
+});
+
+test('vibeTrustedFolders adds the workspace to trusted and keeps every other entry in its order', () => {
+  const workspace = '/workspace';
+  assert.equal(vibeTrustedFolders('', { workspace }), 'trusted = ["/workspace"]\nuntrusted = []\n');
+  // As `vibe mcp add` leaves it when the file was missing.
+  assert.equal(vibeTrustedFolders('trusted = []\nuntrusted = []\n', { workspace }), 'trusted = ["/workspace"]\nuntrusted = []\n');
+  // As Vibe writes it: one value per line.
+  const vibe = 'trusted = [\n    "/z",\n    "/a",\n]\nuntrusted = [\n    "/b",\n]\n';
+  assert.equal(vibeTrustedFolders(vibe, { workspace }), 'trusted = ["/z", "/a", "/workspace"]\nuntrusted = ["/b"]\n');
+  // Other keys (Vibe writes none) stay.
+  assert.equal(vibeTrustedFolders('note = "mine"\n', { workspace }), 'trusted = ["/workspace"]\nuntrusted = []\nnote = "mine"\n');
+  // A path TOML has to escape survives the round trip.
+  assert.equal(vibeTrustedFolders('trusted = []\n', { workspace: '/a "b"\\c' }), 'trusted = ["/a \\"b\\"\\\\c"]\nuntrusted = []\n');
+});
+
+test('vibeTrustedFolders: an already trusted workspace is no change; an untrusted one moves to trusted, as Vibe moves it', () => {
+  assert.equal(vibeTrustedFolders('trusted = ["/a", "/workspace"]\n', { workspace: '/workspace' }), null);
+  assert.equal(vibeTrustedFolders('trusted = [\n    "/workspace",\n]\nuntrusted = []\n', { workspace: '/workspace' }), null);
+  assert.equal(vibeTrustedFolders('trusted = ["/a"]\nuntrusted = ["/b", "/workspace"]\n', { workspace: '/workspace' }),
+    'trusted = ["/a", "/workspace"]\nuntrusted = ["/b"]\n');
+});
+
+test('vibeTrustedFolders: invalid TOML, or lists that are not paths, throw a HarnessConfigError naming the file', () => {
+  const workspace = '/workspace';
+  assert.throws(() => vibeTrustedFolders('trusted = [\n', { workspace }),
+    error => error instanceof HarnessConfigError && /^~\/\.vibe\/trusted_folders\.toml is not valid TOML/.test(error.message));
+  assert.throws(() => vibeTrustedFolders('trusted = "/workspace"\n', { workspace }),
+    error => error instanceof HarnessConfigError && /^~\/\.vibe\/trusted_folders\.toml must hold two lists of paths/.test(error.message));
+  assert.throws(() => vibeTrustedFolders('untrusted = [1]\n', { workspace, label: '/logs/vibe/trusted_folders.toml' }),
+    error => error instanceof HarnessConfigError && /^\/logs\/vibe\/trusted_folders\.toml must hold two lists of paths/.test(error.message));
 });
 
 test('resolveWorkspace: ADW_WORKSPACE, then git toplevel, then cwd', () => {

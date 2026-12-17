@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs, {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync,
+  utimesSync, writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
@@ -1104,6 +1105,113 @@ test('configure with VIBE_HOME registers there under its own record and leaves ~
   assert.deepEqual(Object.keys(managed.mcp).sort(), ['vibe', `vibe@${vibeHome}`]);
   fake.calls.length = 0;
   assert.equal(configure({ ...options, env, registerOnly: true, run: fake.run }).changed, false);
+  assert.deepEqual(fake.calls, []);
+});
+
+const vibeLink = (home, env = {}) => path.join(env.VIBE_HOME ?? path.join(home, '.vibe'), 'plugins', 'superpowers');
+const trustFile = (home, env = {}) => path.join(env.VIBE_HOME ?? path.join(home, '.vibe'), 'trusted_folders.toml');
+
+test('configure: superpowers is a managed link in vibe, written once, and removed with the Feature', t => {
+  const { home, state, markersDir, fake, options } = setup(t, { harnesses: ['vibe'], markers: [superpowers] });
+  const r = configure(options);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.warnings, []);
+  const link = vibeLink(home);
+  assert.ok(lstatSync(link).isSymbolicLink());
+  assert.equal(readlinkSync(link), '/opt/superpowers');
+  assert.deepEqual(fake.calls, []);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.deepEqual(managed.plugins.vibe, { superpowers: superpowers.plugin });
+  // A second start changes nothing.
+  const files = [path.join(state, 'managed.json'), trustFile(home)];
+  files.forEach(backdate);
+  const mtimes = files.map(file => statSync(file).mtimeMs);
+  const linkTime = lstatSync(link).ctimeMs;
+  assert.deepEqual(configure(options), { changed: false, warnings: [], failed: [] });
+  assert.deepEqual(files.map(file => statSync(file).mtimeMs), mtimes);
+  assert.equal(lstatSync(link).ctimeMs, linkTime);
+  // The superpowers Feature dropped: the managed link goes.
+  writeMarkers(markersDir, []);
+  const dropped = configure(options);
+  assert.deepEqual(dropped.failed, []);
+  assert.equal(dropped.changed, true);
+  assert.throws(() => lstatSync(link), { code: 'ENOENT' });
+  assert.equal(JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8')).plugins.vibe, undefined);
+});
+
+test('configure: a directory, or a link elsewhere, at ~/.vibe/plugins/superpowers is the user\'s and left as is', t => {
+  const warning = 'vibe: ~/.vibe/plugins/superpowers exists and is not managed by adw; left as is';
+  for (const kind of ['directory', 'link']) {
+    const { home, state, markersDir, options } = setup(t, { harnesses: ['vibe'], markers: [superpowers] });
+    const link = vibeLink(home);
+    mkdirSync(path.dirname(link), { recursive: true });
+    if (kind === 'directory') {
+      mkdirSync(link);
+      writeFileSync(path.join(link, 'mine.md'), 'mine');
+    } else {
+      symlinkSync('/home/me/src/superpowers', link);
+    }
+    const r = configure(options);
+    assert.deepEqual(r.failed, [], kind);
+    assert.deepEqual(r.warnings, [warning], kind);
+    if (kind === 'directory') assert.equal(readFileSync(path.join(link, 'mine.md'), 'utf8'), 'mine');
+    else assert.equal(readlinkSync(link), '/home/me/src/superpowers');
+    // Nothing was registered, so nothing was recorded.
+    assert.ok(!existsSync(path.join(state, 'managed.json')), kind);
+    // Nor is it removed once the Feature is dropped.
+    writeMarkers(markersDir, []);
+    assert.deepEqual(configure(options).warnings, [], kind);
+    assert.ok(kind === 'directory' ? lstatSync(link).isDirectory() : readlinkSync(link) === '/home/me/src/superpowers', kind);
+  }
+});
+
+test('configure: vibe trusts the workspace in trusted_folders.toml, keeps the user\'s entries, and writes only on a difference', t => {
+  const { home, options } = setup(t, { harnesses: ['vibe'], markers: [] });
+  const file = trustFile(home);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, 'trusted = [\n    "/home/dev/src",\n]\nuntrusted = [\n    "/tmp/x",\n]\n');
+  assert.deepEqual(configure(options), { changed: true, warnings: [], failed: [] });
+  assert.equal(readFileSync(file, 'utf8'), 'trusted = ["/home/dev/src", "/work"]\nuntrusted = ["/tmp/x"]\n');
+  backdate(file);
+  const mtime = statSync(file).mtimeMs;
+  assert.deepEqual(configure(options), { changed: false, warnings: [], failed: [] });
+  assert.equal(statSync(file).mtimeMs, mtime);
+});
+
+test('configure: an invalid trusted_folders.toml fails vibe only, names the file, and skips Vibe\'s other steps', t => {
+  const { home, state, fake, options } = setup(t, { harnesses: ['claude', 'vibe'], markers: [playwright, superpowers] });
+  const file = trustFile(home);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, 'trusted = [\n');
+  const r = configure(options);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^vibe: ~\/\.vibe\/trusted_folders\.toml is not valid TOML/);
+  assert.equal(readFileSync(file, 'utf8'), 'trusted = [\n');
+  assert.ok(!fake.calls.some(argv => argv[0] === 'vibe'));
+  assert.ok(!existsSync(vibeLink(home)));
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.equal(managed.mcp.vibe, undefined);
+  assert.equal(managed.plugins.vibe, undefined);
+  assert.deepEqual(Object.keys(managed.mcp.claude), ['playwright']);
+  assert.ok(managed.plugins.claude.superpowers);
+});
+
+test('configure registerOnly with VIBE_HOME trusts the workspace and links superpowers there, ~/.vibe stays as it is', t => {
+  const { root, home, state, options } = setup(t, { harnesses: ['vibe'], markers: [playwright, superpowers] });
+  configure(options);
+  const before = readFileSync(trustFile(home), 'utf8');
+  const env = { VIBE_HOME: path.join(root, 'vibe-acp-home') };
+  const fake = fakeHarnesses(home, env);
+  const r = configure({ ...options, env, registerOnly: true, run: fake.run });
+  assert.deepEqual(r.failed, []);
+  assert.equal(readFileSync(trustFile(home, env), 'utf8'), 'trusted = ["/work"]\nuntrusted = []\n');
+  assert.equal(readlinkSync(vibeLink(home, env)), '/opt/superpowers');
+  assert.equal(readFileSync(trustFile(home), 'utf8'), before);
+  const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+  assert.deepEqual(managed.plugins[`vibe@${env.VIBE_HOME}`], { superpowers: superpowers.plugin });
+  assert.deepEqual(managed.plugins.vibe, { superpowers: superpowers.plugin });
+  fake.calls.length = 0;
+  assert.deepEqual(configure({ ...options, env, registerOnly: true, run: fake.run }), { changed: false, warnings: [], failed: [] });
   assert.deepEqual(fake.calls, []);
 });
 

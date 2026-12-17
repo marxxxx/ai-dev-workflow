@@ -1,8 +1,13 @@
 // The runtime setup adw-configure took over from the old image's launcher and entrypoint: the
-// Codex base config, the workspace, the one-time import of the old home volume, startup hooks
-// and the Git check.
+// Codex base config, Vibe's workspace trust, the workspace, the one-time import of the old home
+// volume, startup hooks and the Git check.
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { HarnessConfigError } from './harness-config.mjs';
+
+// In the container, node_modules next to lib/ links to the toolstack npm tree.
+const { parse: parseToml, stringify: stringifyToml } = createRequire(import.meta.url)('smol-toml');
 
 export const LEGACY_HOME = '/var/lib/adw/legacy-home';
 // The harness and CLI homes the toolstack Feature links into the state volume.
@@ -22,6 +27,25 @@ export function codexBaseConfig(config, { workspace }) {
     check_for_update_on_startup: false,
     projects: { ...config.projects, [workspace]: { ...project, trust_level: 'trusted' } },
   };
+}
+
+// Vibe trusts a folder listed in `trusted` of $VIBE_HOME/trusted_folders.toml: only there does it load the
+// project's skills and AGENTS.md without asking. The workspace is added to `trusted`, and taken out of
+// `untrusted` as Vibe's own "trust" moves it; every other entry keeps its place. null when nothing changes.
+// label names the file in an error.
+export function vibeTrustedFolders(text, { workspace, label = '~/.vibe/trusted_folders.toml' }) {
+  let value;
+  try { value = text.trim() ? parseToml(text) : {}; }
+  catch (error) { throw new HarnessConfigError(`${label} is not valid TOML: ${error.message}`); }
+  const { trusted = [], untrusted = [], ...rest } = value;
+  const paths = list => Array.isArray(list) && list.every(entry => typeof entry === 'string');
+  if (!paths(trusted) || !paths(untrusted)) throw new HarnessConfigError(`${label} must hold two lists of paths (trusted, untrusted)`);
+  if (trusted.includes(workspace) && !untrusted.includes(workspace)) return null;
+  const tomlString = entry => stringifyToml({ entry }).slice('entry = '.length, -1);
+  const array = list => `[${list.map(tomlString).join(', ')}]`;
+  const nextTrusted = trusted.includes(workspace) ? trusted : [...trusted, workspace];
+  const others = Object.keys(rest).length ? stringifyToml(rest) : '';
+  return `trusted = ${array(nextTrusted)}\nuntrusted = ${array(untrusted.filter(entry => entry !== workspace))}\n${others}`;
 }
 
 export function resolveWorkspace({ env, run, cwd }) {

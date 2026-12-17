@@ -2,8 +2,9 @@
 // installed harness through the harness's own CLI. The Features drop markers into features.d;
 // managed.json in the state volume records what adw registered, so only those entries are ever
 // replaced or removed, and nothing is written when nothing differs. It also does the rest of the
-// runtime setup (runtime.mjs): legacy-home import, Codex base config, startup hooks, advisories;
-// registerOnly (`adw-configure --register-only`) does the registration and the Codex base config only.
+// runtime setup (runtime.mjs): legacy-home import, Codex base config, Vibe's workspace trust, startup hooks,
+// advisories; registerOnly (`adw-configure --register-only`) does the registration, the Codex base config and
+// Vibe's workspace trust only.
 //
 // Claude, Codex and Vibe register into the config dir their CLIs use: $CLAUDE_CONFIG_DIR, $CODEX_HOME
 // and $VIBE_HOME when set (a Harbor ACP target gets its own), else ~/.claude.json, ~/.codex and ~/.vibe.
@@ -12,18 +13,20 @@
 // So a run in one dir never reconciles against another dir's record, and a server the user added
 // under a managed name in that dir stays theirs.
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, isObject, readClaudeServers,
-  readCodexConfig, readOpenCodeConfig, readVibeServers, vibeConfigFile, writeCodexConfig,
+  HarnessConfigError, atomicWrite, claudeConfigFile, codexConfigFile, deepSort, editOpenCodeConfig, homeLabel, isObject,
+  readClaudeServers, readCodexConfig, readOpenCodeConfig, readVibeServers, vibeConfigFile, vibeHome, writeCodexConfig,
 } from './harness-config.mjs';
 import {
   CODEX_MARKETPLACE_NAME, claudeMarketplaces, codexMarketplaceRemove, installedPlugins, planPlugins, pluginCommands,
-  pluginProblem, staleCodexMarketplace, withOpenCodePlugin,
+  pluginProblem, staleCodexMarketplace, vibePluginLink, vibePluginLinks, withOpenCodePlugin,
 } from './plugins.mjs';
-import { HOME_ENTRIES, LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks } from './runtime.mjs';
+import {
+  HOME_ENTRIES, LEGACY_HOME, codexBaseConfig, gitDirOutside, importLegacyHome, runStartupHooks, vibeTrustedFolders,
+} from './runtime.mjs';
 
 export const MARKERS_DIR = '/usr/local/share/adw/features.d';
 export const STARTUP_DIR = '/usr/local/share/adw/startup.d';
@@ -295,9 +298,11 @@ function loadManaged(file) {
   return { ...value, version: 1, mcp: isObject(value.mcp) ? value.mcp : {}, plugins: isObject(value.plugins) ? value.plugins : {} };
 }
 
-// The configured marketplace sources the plan needs; a stale Codex marketplace is removed first.
+// The configured marketplace sources the plan needs (for Vibe: what plugins/ holds); a stale Codex
+// marketplace is removed first.
 function pluginMarketplaces(harness, { key, home, env, markers, run, log }) {
   if (harness === 'claude') return { marketplaces: claudeMarketplaces(run), changed: false };
+  if (harness === 'vibe') return { marketplaces: vibePluginLinks(home, env), changed: false };
   if (harness !== 'codex') return { marketplaces: {}, changed: false };
   const source = readCodexConfig(home, env).marketplaces?.[CODEX_MARKETPLACE_NAME]?.source;
   if (!staleCodexMarketplace(source, markers, existsSync)) {
@@ -311,12 +316,13 @@ function pluginMarketplaces(harness, { key, home, env, markers, run, log }) {
 
 // Reconciles the plugins of one harness; managed.plugins[key] follows each action that succeeded.
 function reconcilePlugins(harness, { key, home, env, markers, managed, run, log, warnings }) {
-  // Vibe gets no plugins yet.
-  if (harness === 'vibe') return false;
   const before = managed.plugins[key] ?? {};
   if (!markers.some(marker => marker.plugin) && isEmpty(before)) return false;
   const { marketplaces, changed } = pluginMarketplaces(harness, { key, home, env, markers, run, log });
-  const plan = planPlugins({ harness, markers, managed: before, installed: installedPlugins(harness, run, home, env), marketplaces });
+  const linkLabel = name => homeLabel(home, vibePluginLink(home, env, name));
+  const plan = planPlugins({
+    harness, markers, managed: before, installed: installedPlugins(harness, run, home, env), marketplaces, linkLabel,
+  });
   warnings.push(...plan.warnings);
   const progress = { ...before };
   managed.plugins[key] = progress;
@@ -327,6 +333,13 @@ function reconcilePlugins(harness, { key, home, env, markers, managed, run, log,
       const { file, text } = readOpenCodeConfig(home);
       const next = withOpenCodePlugin(text, action.plugin.path, action.kind !== 'uninstall', `~/.config/opencode/${path.basename(file)}`);
       if (next !== text) atomicWrite(file, next);
+    } else if (harness === 'vibe') {
+      const link = vibePluginLink(home, env, name);
+      if (action.kind !== 'install') unlinkSync(link);
+      if (action.kind !== 'uninstall') {
+        mkdirSync(path.dirname(link), { recursive: true });
+        symlinkSync(action.plugin.path, link);
+      }
     } else {
       for (const argv of pluginCommands(harness, action, { marketplaces })) runChecked(run, argv, argv.join(' '));
     }
@@ -343,6 +356,15 @@ function applyCodexBaseConfig(home, env, workspace) {
   const next = codexBaseConfig(config, { workspace });
   if (next === config) return false;
   writeCodexConfig(home, next, env);
+  return true;
+}
+
+function applyVibeBaseConfig(home, env, workspace) {
+  const file = path.join(vibeHome(home, env), 'trusted_folders.toml');
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const next = vibeTrustedFolders(text, { workspace, label: homeLabel(home, file) });
+  if (next === null) return false;
+  atomicWrite(file, next);
   return true;
 }
 
@@ -367,7 +389,7 @@ function advisories({ workspace, run, commandExists, warnings }) {
   }
 }
 
-// Legacy import (unless registerOnly), Codex base config, MCP servers, plugins; managed.json follows what succeeded.
+// Legacy import (unless registerOnly), Codex and Vibe base config, MCP servers, plugins; managed.json follows what succeeded.
 function register({ home, env, state, workspace, markersDir, legacy, registerOnly, run, commandExists, log, warnings, failed }) {
   const managedFile = path.join(state, 'managed.json');
   const stored = loadManaged(managedFile);
@@ -404,6 +426,7 @@ function register({ home, env, state, workspace, markersDir, legacy, registerOnl
   };
   const context = harness => ({ key: keys[harness], home, env, workspace, markers, managed, run, log, warnings });
   if (harnesses.includes('codex')) step('codex', 'mcp', () => applyCodexBaseConfig(home, env, workspace));
+  if (harnesses.includes('vibe')) step('vibe', 'mcp', () => applyVibeBaseConfig(home, env, workspace));
   for (const harness of harnesses) step(harness, 'mcp', () => reconcile(harness, context(harness)));
   for (const harness of harnesses) step(harness, 'plugins', () => reconcilePlugins(harness, context(harness)));
   if (!isDeepStrictEqual(managed, stored)) {

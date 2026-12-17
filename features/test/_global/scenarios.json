@@ -12,7 +12,7 @@
       "context7": {}
     }
   },
-  "all-three": {
+  "all-harnesses": {
     "image": "ai-dev-workflow-base:test",
     "remoteUser": "dev",
     "containerEnv": { "CONTEXT7_API_KEY": "fixture-secret" },
@@ -21,6 +21,7 @@
       "claude-code": {},
       "codex": {},
       "opencode": {},
+      "mistral-vibe": {},
       "superpowers": {},
       "serena": {},
       "playwright": {},
@@ -41,6 +42,7 @@
       "claude-code": {},
       "codex": {},
       "opencode": {},
+      "mistral-vibe": {},
       "context7": {},
       "playwright": {},
       "azure-cli": {},
