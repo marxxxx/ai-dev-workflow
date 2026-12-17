@@ -10,9 +10,7 @@
   },
   "origin_directory": "/workspace",
   "username": "dev",
-  "child_sessions": [
-    "5f0c1a2e-7b3d-4e8f-9a6b-2c4d6e8f0a1b"
-  ],
+  "child_sessions": [],
   "loops": [],
   "title": "Hello skill invocation",
   "title_source": "auto",

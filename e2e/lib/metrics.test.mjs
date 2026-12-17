@@ -250,8 +250,8 @@ test('toolUsage of a trial without session logs lists the configured servers unu
 test('vibe events: every session in start order, the snapshot plus only the journal records after it', () => {
   const events = vibeEvents(VIBE_FIXTURE);
   const sessions = [...new Set(events.map((e) => e.sessionId))];
-  assert.deepEqual(sessions, ['e822b500-cb10-22f3-ec49-9509cde801b6', '5f0c1a2e-7b3d-4e8f-9a6b-2c4d6e8f0a1b']);
-  assert.equal(events.length, 17 + 1 + 4);
+  assert.deepEqual(sessions, ['e822b500-cb10-22f3-ec49-9509cde801b6', 'child-f92a894ce93a7a9c49a098a9']);
+  assert.equal(events.length, 17 + 1 + 20);
   const ids = events.map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length, 'a journal record the snapshot already holds is not read again');
   const bash = events.filter((e) => e.detail?.toolName === 'file_system.bash' && e.sessionId.startsWith('e822'));
@@ -296,24 +296,65 @@ test('vibe journal replay: set_history_entries replaces the whole list, session_
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('vibe tokens sum the token_usage of every session; cached input counts as cache read', () => {
+test('vibe tokens sum the token_usage of a session with meta.json and the journal usage of one without; cached input counts as cache read', () => {
+  // root e822…: meta.json; child-f92a…: a real subagent session without meta.json, 27 LLM results in its journal.
   assert.deepEqual(targetTokens('vibe', VIBE_FIXTURE),
-    { input: (105211 - 91136) + (2000 - 1500), output: 691 + 100, cacheRead: 91136 + 1500, cacheWrite: 0, total: 105902 + 2100 });
+    { input: (105211 - 91136) + (128906 - 102400), output: 691 + 5913, cacheRead: 91136 + 102400, cacheWrite: 0, total: 105902 + 134819 });
   const dir = tmp();
   try { assert.equal(targetTokens('vibe', dir), null); } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('vibe tokens of a session without meta.json count each LLM result once, whether the journal logs it as action_result and core_input echo', () => {
+  const dir = tmp();
+  try {
+    const s = writeVibeSession(dir, 'child-x', { snapshot: false });
+    rmSync(path.join(s, 'meta.json'));
+    const usage = (n) => ({ cache_write_tokens: 0, cached_input_tokens: n * 10, input_tokens: n * 100, output_tokens: n, reasoning_tokens: 0, total_tokens: n * 100 + n });
+    const result = (id, n) => ({ action_id: id, result: { parts: [], usage: usage(n) }, type: 'completion_succeeded' });
+    const records = [
+      { sequence: 1, type: 'action_result', payload: { action_id: 'a1', result: result('a1', 1), state: 'succeeded' } },
+      { sequence: 2, type: 'core_input', payload: { input: { command: { action_id: 'a1', result: { parts: [], usage: usage(1) } } } } },
+      { sequence: 3, type: 'action_result', payload: { action_id: 'a2', result: result('a2', 2), state: 'succeeded' } },
+      { sequence: 4, type: 'action_result', payload: { action_id: 'a3', result: { action_id: 'a3', result: { type: 'completion_failed' } }, state: 'failed' } },
+    ];
+    writeFileSync(path.join(s, 'journal/0000000000000001.jsonl'), records.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    assert.deepEqual(targetTokens('vibe', dir), { input: 300 - 30, output: 3, cacheRead: 30, cacheWrite: 0, total: 303 });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe sessions: one without meta.json starts at its listing-summary createdAt, after its parent, never first', () => {
+  const dir = tmp();
+  try {
+    writeVibeSession(dir, 'zzz-root', { start: '2026-12-17T12:00:00+00:00', entries: [vibeEffect('skill.read', { name: 'a' }, 'completed', 'r1')] });
+    const child = writeVibeSession(dir, 'aaa-child', { entries: [vibeEffect('skill.read', { name: 'b' }, 'completed', 'c1')] });
+    rmSync(path.join(child, 'meta.json'));
+    writeFileSync(path.join(child, 'listing-summary.json'), JSON.stringify({ entry: { session: { id: 'aaa-child', createdAt: Date.parse('2026-12-17T12:30:00Z'), parentSessionId: 'zzz-root' } } }));
+    assert.deepEqual(vibeEvents(dir).map((e) => e.id), ['r1', 'c1']);
+    rmSync(path.join(child, 'listing-summary.json'));
+    writeFileSync(path.join(child, 'listing-summary.json'), JSON.stringify({ entry: { session: { id: 'aaa-child', parentSessionId: 'zzz-root' } } }));
+    assert.deepEqual(vibeEvents(dir).map((e) => e.id), ['r1', 'c1'], 'no start at all: after its parent');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('vibe tool calls are the projection effects with their input', () => {
-  const calls = toolCalls('vibe', VIBE_FIXTURE);
-  assert.deepEqual(calls.map((c) => c.name), ['skill.read', 'skill.read', 'search_tool_functions', 'search_tool_functions',
-    'mcp_context7.resolve_library_id', 'file_system.read_file', 'file_system.bash', 'file_system.bash', 'mcp_playwright.browser_navigate']);
-  assert.ok(calls.some((c) => c.name === 'file_system.bash' && c.text === JSON.stringify({ command: 'npm test' })));
+  const dir = makeVibeTrial(tmp());
+  const calls = toolCalls('vibe', dir);
+  rmSync(dir, { recursive: true, force: true });
+  const names = calls.map((c) => c.name);
+  assert.deepEqual(names.slice(0, 7), ['skill.read', 'skill.read', 'search_tool_functions', 'search_tool_functions',
+    'mcp_context7.resolve_library_id', 'file_system.read_file', 'file_system.bash']);
+  assert.equal(names.length, 7 + 10 + 1, 'the real subagent session adds 3 read_file and 7 bash calls');
+  assert.equal(names.at(-1), 'mcp_playwright.browser_navigate');
+  assert.ok(calls.some((c) => c.name === 'file_system.bash' && /"command":"git /.test(c.text)), 'the review subagent ran git');
   assert.ok(calls.some((c) => c.name === 'mcp_context7.resolve_library_id' && c.text === JSON.stringify({ libraryName: 'react', query: 'hooks' })));
 });
 
 test('vibe toolUsage groups mcp_<server>.<tool> calls by server and counts built-ins by Vibe name', () => {
-  assert.deepEqual(toolUsage('vibe', VIBE_FIXTURE, SERVERS), {
-    builtin: { 'skill.read': 2, search_tool_functions: 2, 'file_system.read_file': 1, 'file_system.bash': 2 },
+  const trial = makeVibeTrial(tmp());
+  const usage = toolUsage('vibe', trial, SERVERS);
+  rmSync(trial, { recursive: true, force: true });
+  assert.deepEqual(usage, {
+    builtin: { 'skill.read': 2, search_tool_functions: 2, 'file_system.read_file': 4, 'file_system.bash': 8 },
     mcp: { serena: {}, playwright: { browser_navigate: 1 }, context7: { resolve_library_id: 1 } } });
   const dir = tmp();
   try { assert.deepEqual(toolUsage('vibe', dir, ['serena']), { builtin: {}, mcp: { serena: {} } }); }

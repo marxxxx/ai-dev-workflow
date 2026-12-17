@@ -114,7 +114,7 @@ test('a vibe trial record reads the session store and has no cost; reports and c
     const t = buildTrialRecord({ id: 'vibe-1', harness: 'vibe', trialDir: dir, config: { ...config, mcpServers: ['context7'] }, criteria });
     assert.equal(t.cost, null);
     assert.equal(t.ccusage.cost, null);
-    assert.equal(t.tokens.total, 105902 + 2100);
+    assert.equal(t.tokens.total, 105902 + 134819);
     assert.equal(t.checks.e2e_performed, 1);
     assert.equal(t.checks.show_me_read, 0);
     assert.equal(t.soft.superpowersActive, true);
@@ -123,7 +123,7 @@ test('a vibe trial record reads the session store and has no cost; reports and c
     const run = { schema: 2, task: 'demo-todo', harness: 'vibe', config: { model: 'mistral-large-4-0' },
       fingerprint: { adw: { version: '0.0.0', sha: 'a' }, models: {} }, trials: [t], summary: summarizeTrials([t]) };
     assert.equal(run.summary.median.cost, null);
-    assert.match(renderSummary([run]), /\| demo-todo \| vibe \| 0 \| 108,002 \| — \|/);
+    assert.match(renderSummary([run]), /\| demo-todo \| vibe \| 0 \| 240,721 \| — \|/);
     assert.match(renderRunReport(run), /cost —/);
     const priced = { ...run, trials: [{ ...t, cost: 0.5 }], summary: summarizeTrials([{ ...t, cost: 0.5 }]) };
     for (const [base, cand] of [[priced, run], [run, run]]) {

@@ -77,11 +77,14 @@ export function makeOpenCodeTrial(dir, { read, skills = [], layout = 'parts' } =
   return dir;
 }
 
-// Vibe: a trial's session store (VIBE_HOME under the agent logs dir). fixtures/vibe holds a trimmed spike session (root
-// e822b500…: skill.read hello and superpowers:brainstorming, an MCP call mcp_context7.resolve_library_id, a failed
-// read_file; journal segment 1 keeps one real pre-snapshot record). Synthetic: the root's `child_sessions`, its recovery
-// segment 69 (a file_system.bash call appended running, then replaced completed) and the subagent session 5f0c1a2e…
-// (file_system.bash `npm test`, mcp_playwright.browser_navigate to localhost:3000, its own token_usage).
+// Vibe: a trial's session store (VIBE_HOME under the agent logs dir). fixtures/vibe holds two sessions of a real trial.
+// Root e822b500… (trimmed spike session): skill.read hello and superpowers:brainstorming, an MCP call
+// mcp_context7.resolve_library_id, a failed read_file; journal segment 1 keeps one real pre-snapshot record.
+// child-f92a894c… is a real subagent session (a code review, 10 bash/read_file calls) as Vibe stores one: no meta.json,
+// listing-summary.json instead, its usage in the journal; the journal keeps only the action_result records with their
+// message parts emptied, and its generation 124 only the manifest and the two projection chunks it names.
+// Still synthetic: its recovery segment 69 (a file_system.bash call appended running, then
+// replaced completed). Playwright calls are not in the fixture: `navigate`.
 export const VIBE_FIXTURE = fileURLToPath(new URL('./vibe', import.meta.url));
 export const VIBE_UNIFIED = 'agent/vibe-home/logs/session/unified';
 
@@ -112,9 +115,10 @@ export function writeVibeSession(dir, id, { start = '2026-12-17T12:47:00+00:00',
   return s;
 }
 
-// `fixture: false` starts from an empty store. `read` (a file read with read_file) and `skills` ({name, status} skill.read
+// `fixture: false` starts from an empty store; `navigate` (default: with the fixture) adds a session with a Playwright
+// navigation to localhost:3000. `read` (a file read with read_file) and `skills` ({name, status} skill.read
 // calls) go into an extra session after the fixture's.
-export function makeVibeTrial(dir, { read, skills = [], fixture = true } = {}) {
+export function makeVibeTrial(dir, { read, skills = [], fixture = true, navigate = fixture } = {}) {
   if (fixture) cpSync(VIBE_FIXTURE, dir, { recursive: true });
   else mkdirSync(path.join(dir, VIBE_UNIFIED), { recursive: true });
   if (read || skills.length) {
@@ -122,6 +126,10 @@ export function makeVibeTrial(dir, { read, skills = [], fixture = true } = {}) {
       ...skills.map(({ name, status }) => vibeEffect('skill.read', { name }, status)),
       ...(read ? [vibeEffect('file_system.read_file', { path: `/workspace/${read}` })] : []),
     ] });
+  }
+  if (navigate) {
+    writeVibeSession(dir, 'ffffffff-0000-4000-8000-000000000002', { start: '2026-12-18T00:00:00+00:00', entries: [
+      vibeEffect('mcp_playwright.browser_navigate', { url: 'http://localhost:3000/' })] });
   }
   return dir;
 }

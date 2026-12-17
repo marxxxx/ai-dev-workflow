@@ -68,16 +68,41 @@ function vibeSession(dir) {
       if (at >= 0) entries[at] = d.entry; else entries.push(d.entry);
     }
   }
-  return { meta: readJson(path.join(dir, 'meta.json')) ?? {}, entries };
+  const meta = readJson(path.join(dir, 'meta.json'));
+  const listing = readJson(path.join(dir, 'listing-summary.json'))?.entry?.session;
+  return { meta: meta ?? {}, entries, usage: meta ? meta.token_usage : journalUsage(dir, listing), listing };
 }
 
-// Every session, in start order (a subagent starts after its parent).
+// A subagent session has no meta.json: its usage is in the journal, on the action_result record of each LLM turn
+// (payload.result.result.usage; the core_input record after it echoes it, so each action_id counts once). The journal
+// keeps every record since the first snapshot, which is all there is (the chunks hold projection entries, no usage);
+// the totals match the session's listing-summary tokenUsage. Without a usage record, that listing total is the fallback.
+function journalUsage(dir, listing) {
+  const byAction = new Map();
+  for (const r of walk(path.join(dir, 'journal')).filter((f) => /^\d+\.jsonl$/.test(path.basename(f))).flatMap(readJsonl)) {
+    const usage = r.type === 'action_result' ? r.payload?.result?.result?.usage : null;
+    if (usage) byAction.set(r.payload.action_id ?? r.sequence, usage);
+  }
+  if (byAction.size) {
+    const sum = (k) => [...byAction.values()].reduce((n, u) => n + (u[k] ?? 0), 0);
+    return { input_tokens: sum('input_tokens'), output_tokens: sum('output_tokens'), total_tokens: sum('total_tokens'), cached_input_tokens: sum('cached_input_tokens') };
+  }
+  const t = listing?.tokenUsage;
+  return t ? { input_tokens: t.inputTokens, output_tokens: t.outputTokens, total_tokens: t.totalTokens, cached_input_tokens: t.cachedInputTokens } : undefined;
+}
+
+// Every session, in start order (a subagent starts after its parent). A session without meta.json starts at its
+// listing-summary createdAt, failing that right after its parent (parentSessionId), failing that last.
 function vibeSessions(trialDir) {
   const root = path.join(trialDir, VIBE_SESSIONS);
   let ids;
   try { ids = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; }
-  const start = (s) => Date.parse(s.meta.start_time) || 0;
-  return ids.map((id) => ({ id, ...vibeSession(path.join(root, id)) })).sort((a, b) => start(a) - start(b) || a.id.localeCompare(b.id));
+  const sessions = ids.map((id) => ({ id, ...vibeSession(path.join(root, id)) }));
+  const own = (s) => Date.parse(s.meta.start_time) || s.listing?.createdAt;
+  const start = (s, depth = 0) => own(s) ?? (depth < 8 && s.listing?.parentSessionId
+    ? start(sessions.find((p) => p.id === s.listing.parentSessionId) ?? {}, depth + 1) ?? Infinity : Infinity);
+  const rank = (s) => (own(s) === undefined && s.listing?.parentSessionId ? 1 : 0);
+  return sessions.sort((a, b) => start(a) - start(b) || rank(a) - rank(b) || a.id.localeCompare(b.id));
 }
 export function vibeEvents(trialDir) {
   return vibeSessions(trialDir).flatMap((s) => s.entries);
@@ -131,8 +156,8 @@ export function targetTokens(harness, trialDir) {
     return finish(t);
   }
   if (harness === 'vibe') {
-    // Each session's meta.json holds its own total (input includes the cached part); a subagent has a session of its own.
-    const usages = vibeSessions(trialDir).map((s) => s.meta.token_usage).filter(Boolean);
+    // Each session's total (input includes the cached part; a subagent has a session of its own, see journalUsage).
+    const usages = vibeSessions(trialDir).map((s) => s.usage).filter(Boolean);
     if (!usages.length) return null;
     const t = zero();
     for (const u of usages) {
