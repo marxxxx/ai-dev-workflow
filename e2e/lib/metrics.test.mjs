@@ -297,14 +297,14 @@ test('vibe journal replay: set_history_entries replaces the whole list, session_
 });
 
 test('vibe tokens sum the token_usage of a session with meta.json and the journal usage of one without; cached input counts as cache read', () => {
-  // root e822…: meta.json; child-f92a…: a real subagent session without meta.json, 27 LLM results in its journal.
+  // root e822…: meta.json; child-f92a…: a real subagent session without meta.json, 27 action_results in its journal of which 7 carry usage.
   assert.deepEqual(targetTokens('vibe', VIBE_FIXTURE),
     { input: (105211 - 91136) + (128906 - 102400), output: 691 + 5913, cacheRead: 91136 + 102400, cacheWrite: 0, total: 105902 + 134819 });
   const dir = tmp();
   try { assert.equal(targetTokens('vibe', dir), null); } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('vibe tokens of a session without meta.json count each LLM result once, whether the journal logs it as action_result and core_input echo', () => {
+test('vibe tokens of a session without meta.json count each LLM result once, although the journal echoes it as core_input', () => {
   const dir = tmp();
   try {
     const s = writeVibeSession(dir, 'child-x', { snapshot: false });
@@ -322,6 +322,17 @@ test('vibe tokens of a session without meta.json count each LLM result once, whe
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('vibe sessions: a meta-less child whose parent is not in the store does not throw and sorts last', () => {
+  const dir = tmp();
+  try {
+    writeVibeSession(dir, 'root', { start: '2026-12-17T12:00:00+00:00', entries: [vibeEffect('skill.read', { name: 'a' }, 'completed', 'r1')] });
+    const orphan = writeVibeSession(dir, 'aaa-orphan', { entries: [vibeEffect('skill.read', { name: 'b' }, 'completed', 'o1')] });
+    rmSync(path.join(orphan, 'meta.json'));
+    writeFileSync(path.join(orphan, 'listing-summary.json'), JSON.stringify({ entry: { session: { id: 'aaa-orphan', parentSessionId: 'gone' } } }));
+    assert.deepEqual(vibeEvents(dir).map((e) => e.id), ['r1', 'o1']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('vibe sessions: one without meta.json starts at its listing-summary createdAt, after its parent, never first', () => {
   const dir = tmp();
   try {
@@ -330,7 +341,6 @@ test('vibe sessions: one without meta.json starts at its listing-summary created
     rmSync(path.join(child, 'meta.json'));
     writeFileSync(path.join(child, 'listing-summary.json'), JSON.stringify({ entry: { session: { id: 'aaa-child', createdAt: Date.parse('2026-12-17T12:30:00Z'), parentSessionId: 'zzz-root' } } }));
     assert.deepEqual(vibeEvents(dir).map((e) => e.id), ['r1', 'c1']);
-    rmSync(path.join(child, 'listing-summary.json'));
     writeFileSync(path.join(child, 'listing-summary.json'), JSON.stringify({ entry: { session: { id: 'aaa-child', parentSessionId: 'zzz-root' } } }));
     assert.deepEqual(vibeEvents(dir).map((e) => e.id), ['r1', 'c1'], 'no start at all: after its parent');
   } finally { rmSync(dir, { recursive: true, force: true }); }

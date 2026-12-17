@@ -98,7 +98,7 @@ function vibeSessions(trialDir) {
   let ids;
   try { ids = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; }
   const sessions = ids.map((id) => ({ id, ...vibeSession(path.join(root, id)) }));
-  const own = (s) => Date.parse(s.meta.start_time) || s.listing?.createdAt;
+  const own = (s) => Date.parse(s.meta?.start_time) || s.listing?.createdAt;
   const start = (s, depth = 0) => own(s) ?? (depth < 8 && s.listing?.parentSessionId
     ? start(sessions.find((p) => p.id === s.listing.parentSessionId) ?? {}, depth + 1) ?? Infinity : Infinity);
   const rank = (s) => (own(s) === undefined && s.listing?.parentSessionId ? 1 : 0);
