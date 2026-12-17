@@ -16,7 +16,7 @@ export function buildFingerprint({ config, harness, task, verifierHash, seed = s
   const inventory = path.join(root, 'docker/tools/inventory.json');
   const inv = JSON.parse(readFileSync(inventory, 'utf8'));
   const baseImage = config.tasks[task].baseImage;
-  // A single-harness seed holds one of the three; the others stay null so fingerprints remain comparable. Vibe reads the
+  // A single-harness seed holds one harness; the others stay null so fingerprints remain comparable. Vibe reads the
   // .agents skill Codex does: a vibe run records it as skill.vibe, and only a vibe run has that key.
   const skill = (p) => { const f = path.join(seed, p, 'skills/agent-dev/SKILL.md'); return existsSync(f) ? sha256File(f) : null; };
   const vibe = harness === 'vibe';

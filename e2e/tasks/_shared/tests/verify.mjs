@@ -67,7 +67,7 @@ const rootRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'rev-list', 
 const rootCommit = rootRun.ok ? rootRun.out.split('\n').find(Boolean) : undefined;
 const treeRun = rootCommit ? run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-tree', '-r', '--name-only', rootCommit]) : rootRun;
 const seedHarnesses = treeRun.ok ? harnessesInTree(treeRun.out.split('\n')) : [];
-write('harness-skills.txt', treeRun.ok ? seedHarnesses.join('\n') : treeRun.out);
+write('seed-harnesses.txt', treeRun.ok ? seedHarnesses.join('\n') : treeRun.out);
 const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft, hostBranches, seedHarnesses });
 const reward = { ...checks, own_tests_pass: ownTests };
 write('reward.json', reward);

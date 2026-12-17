@@ -188,6 +188,8 @@ the same files Codex reads, so selecting both does not show a skill twice.
   sign-in); `~/.vibe` stays in the state volume. The Feature turns Vibe's telemetry and update checks off. Mistral
   connectors from your Mistral account (Gmail, Slack, GitHub, …) stay at Vibe's default, on; to turn them off set
   `VIBE_ENABLE_CONNECTORS=false`, e.g. in `remoteEnv` of `devcontainer.json`.
+  In a project that already has a `devcontainer.json`, add `"ghcr.io/marxxxx/ai-dev-workflow/mistral-vibe:<v>": {}` to its
+  `features` yourself (the file is yours; `generate` reminds you).
 - **On the host**, trust the project folder when Vibe asks, and install superpowers yourself:
   `git clone https://github.com/obra/superpowers ~/.vibe/plugins/superpowers`.
 - **Cost summaries do not count Vibe sessions**: ccusage cannot read them, and the comment says so.
