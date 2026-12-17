@@ -158,6 +158,7 @@ const CLI_QUOTA = {
   'claude-code': /usage_limit_reached|hit your (?:\w+ )?limit/i,
   codex: /usage_limit|usageLimitExceeded|hit your usage limit|\b429\b|rate.?limit|quota/i,
   opencode: /usage_limit|\b429\b|rate.?limit|quota/i,
+  // The session-store side of the same limits: VIBE_QUOTA in e2e/lib/metrics.mjs.
   vibe: /-31001\b|out of Vibe allowance|usage_limit|\b429\b|rate.?limit|quota/i,
 };
 export const isCliQuota = (harness, error) => CLI_QUOTA[harness].test(error ?? '');

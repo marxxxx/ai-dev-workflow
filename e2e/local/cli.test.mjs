@@ -409,6 +409,24 @@ test('runE2e: vibe as the agent; the roles run on codex, only the session gets t
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// The `-e NAME` names (no value) of a judge-side docker run.
+const envNamesOf = (argv) => argv.flatMap((a, i) => (argv[i - 1] === '-e' && !a.includes('=') ? [a] : []));
+
+test('runE2e: role containers get every staged login name of the other harnesses, as before; never the Mistral key', async () => {
+  // Roles on opencode, which has no login names of its own: it still gets the agent's (an OpenAI provider uses OPENAI_API_KEY).
+  for (const [agent, staged] of [['claude-code', ['CLAUDE_CODE_OAUTH_TOKEN']], ['codex', ['OPENAI_API_KEY']], ['opencode', []], ['vibe', []]]) {
+    const roles = { answerer: { harness: 'opencode' }, verifier: { harness: 'opencode' }, review: { harness: 'opencode' } };
+    const root = agent === 'vibe' ? vibeProject(roles) : project(roles);
+    try {
+      const s = stubs(root);
+      s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x', MISTRAL_API_KEY: 'mk-secret' };
+      assert.equal(await runE2e(opts(root, { harness: agent }), s.deps), 0, agent);
+      const argv = s.seen.postVerify.buildArgs({ name: 'n', checkout: '/c', readOnly: true, argv: ['x'] });
+      assert.deepEqual(envNamesOf(argv), ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', ...staged], agent);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+});
+
 test('preflight: a vibe agent without a key fails naming the agent and both sources; a browser sign-in says why', async () => {
   const root = vibeProject();
   try {

@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { AGENT_HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
+import { AGENT_HARNESSES, HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
 import { median } from '../lib/summary.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
@@ -229,8 +229,8 @@ async function runPrepared({ opts, d, root, setup }) {
   const runDir = newRunDir(dir, harness, ts);
   const store = { list: () => readAnswers(dir, texts.defaultAnswers), append: (a) => appendAnswer(dir, a, texts.defaultAnswers) };
   const containerDir = path.join(runDir, 'containers');
-  // The judge-side calls get the logins of the role harnesses only: never the agent's own (Vibe's Mistral key).
-  const envNames = [...config.env, ...authEnvNames(creds, ['answerer', 'verifier', 'review'].map((r) => config[r].harness))];
+  // The judge-side calls get every staged login name of the role harnesses (HARNESSES): Vibe's Mistral key stays with the agent.
+  const envNames = [...config.env, ...authEnvNames(creds, HARNESSES)];
   let layer;
   const buildArgsWith = (judgeContainer) => judgeArgs({ layerTag: layer.tag, uid: d.uid, gid: d.gid, envNames, creds, judgeContainer });
 
