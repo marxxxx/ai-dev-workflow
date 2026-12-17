@@ -378,8 +378,10 @@ test('vibe errors count failed tool calls and flag a Mistral rate limit or allow
     assert.deepEqual(errors('vibe', dir, RESULT), { harbor: null, bridge: null, tool: 1, timeout: false, quota: false });
     trajectory({ code: -31001, message: "You're out of Vibe allowance.", data: { reason: 'usage_limit' } });
     assert.equal(errors('vibe', dir, RESULT).quota, true, 'ACP error -31001');
-    trajectory({ code: -32603, message: 'Internal error', data: { message: 'Rate limit exceeded (429)' } });
-    assert.equal(errors('vibe', dir, RESULT).quota, true, 'the rate-limit text alone');
+    trajectory({ code: -32603, message: 'Internal error', data: { message: 'Rate limit exceeded' } });
+    assert.equal(errors('vibe', dir, RESULT).quota, false, 'the rate-limit words alone, as in tool output');
+    trajectory({ code: -32603, message: "You're out of Vibe allowance." });
+    assert.equal(errors('vibe', dir, RESULT).quota, false, 'the allowance words alone');
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const store = makeVibeTrial(tmp());
   try {

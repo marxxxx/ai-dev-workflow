@@ -254,7 +254,7 @@ function toolErrorCount(harness, trialDir) {
   return openCodeTools(trialDir).filter((c) => c.status === 'error').length;
 }
 
-const VIBE_QUOTA = /"code":\s*-31001\b|Rate limit exceeded|out of Vibe allowance|"usage_limit"|completion_rate_limited|"(?:status|code)":\s*429\b/;
+const VIBE_QUOTA = /"code":\s*-31001\b|"usage_limit"|completion_rate_limited|"(?:status|code)":\s*429\b/;
 export function errors(harness, trialDir, result) {
   const log = path.join(trialDir, 'user-agent/claude-code.txt');
   const text = existsSync(log) ? readFileSync(log, 'utf8') : '';
@@ -262,7 +262,7 @@ export function errors(harness, trialDir, result) {
   const type = result.exception_info?.exception_type ?? null;
   // A usage-limit rejection of a subscription (the simulated user's Claude one, or the target
   // agent's via the ACP bridge) voids the trial. Vibe answers a Mistral rate limit (429) or a spent allowance with ACP
-  // error -31001 ("Rate limit exceeded…", "You're out of Vibe allowance.", reason usage_limit) and marks the turn
+  // error -31001 (code only: the message texts also occur in tool output) and marks the turn
   // completion_rate_limited in its session store.
   const trajectory = existsSync(path.join(trialDir, 'agent/bridge-trajectory.json'))
     ? readFileSync(path.join(trialDir, 'agent/bridge-trajectory.json'), 'utf8') : '';
