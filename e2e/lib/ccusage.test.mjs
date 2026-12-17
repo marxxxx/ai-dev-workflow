@@ -31,6 +31,8 @@ test('deviation above 1% produces a warning; an unknown harness is skipped', () 
     assert.equal(r.ccusageTotal, 2000);
     assert.match(r.warning, /deviation/);
     assert.deepEqual(ccusageUsage('other', dir, { total: 1 }, { run }), { ccusageTotal: null, deviation: null, warning: null, cost: null, models: null });
+    assert.deepEqual(ccusageUsage('vibe', dir, { total: 1 }, { run: () => assert.fail('ccusage must not run for vibe') }),
+      { ccusageTotal: null, deviation: null, warning: 'ccusage cannot read Vibe sessions; cost not counted', cost: null, models: null });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
