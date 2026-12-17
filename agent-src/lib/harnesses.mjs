@@ -7,8 +7,8 @@ export const HARNESS_TABLE = {
   'claude-code': { platform: 'claude', feature: 'claude-code', skillsAgent: 'claude-code', showMe: '.claude/skills/show-me/SKILL.md' },
   codex: { platform: 'codex', feature: 'codex', skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' },
   opencode: { platform: 'opencode', feature: 'opencode', skillsAgent: 'opencode', showMe: '.agents/skills/show-me/SKILL.md' },
-  // No Dev Container Feature yet; reads the .agents/skills/ files Codex gets, so show-me installs through Codex's target.
-  vibe: { platform: 'vibe', feature: null, skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' },
+  // Reads the .agents/skills/ files Codex gets, so show-me installs through Codex's target.
+  vibe: { platform: 'vibe', feature: 'mistral-vibe', skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' },
 };
 export const HARNESS_IDS = Object.keys(HARNESS_TABLE);
 /** The selection of a project without `harnesses`; vibe is opt-in. */

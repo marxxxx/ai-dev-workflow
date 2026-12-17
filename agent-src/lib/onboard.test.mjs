@@ -11,10 +11,11 @@ import { PassThrough } from 'node:stream';
 import { cmdInit, createScriptedPrompter, buildProjectConfig } from '../generate.mjs';
 import { createReadlinePrompter, parseHarnesses } from './onboard.mjs';
 import { refresh } from './refresh.mjs';
-import { makeTmpRoot, FAKE_NPM } from '../test-helpers.mjs';
+import { makeTmpRoot, FAKE_NPM, FAKE_PYPI_URL } from '../test-helpers.mjs';
 
 // In-process init runs the real refresh unless a test injects one: every lookup tool fails, none reaches the network.
 process.env.ADW_NPX = process.env.ADW_DOCKER = process.env.ADW_NPM = FAKE_NPM;
+process.env.ADW_PYPI_URL = FAKE_PYPI_URL;
 
 /** Collect console.log output until restore(). */
 function captureLog() {
@@ -352,16 +353,19 @@ test('cmdInit container with harnesses codex writes only the codex Feature', asy
   }
 });
 
-test('cmdInit container with harnesses codex and vibe writes only the codex Feature', async () => {
+test('cmdInit container with harnesses codex and vibe writes the codex and mistral-vibe Features', async () => {
   const { root, cleanup } = makeTmpRoot();
   const out = captureLog();
   try {
     const answers = { ...GITHUB_ANSWERS, harnesses: 'codex,vibe', container: { enabled: 'y', stack: 'generic' } };
-    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    const runRefresh = () => ({ changes: [], problems: [], majors: [] });
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
     const text = readDevcontainer(root);
     assert.deepEqual(harnessFeatures(text), ['codex']);
-    assert.doesNotMatch(text, /\/null:|vibe/);
-    assert.match(out.text(), /Mistral Vibe is not in the Dev Container yet/);
+    assert.match(text, /\/mistral-vibe:\d+\.\d+\.\d+"/);
+    assert.doesNotMatch(text, /\/null:/);
+    assert.match(out.text(), /Log in once: \.\/adw\.sh codex login --device-auth \/ \.\/adw\.sh vibe --setup/);
+    assert.doesNotMatch(out.text(), /not in the Dev Container|vibe on the host/);
   } finally {
     out.restore();
     cleanup();

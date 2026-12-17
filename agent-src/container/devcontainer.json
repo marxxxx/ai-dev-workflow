@@ -1,4 +1,4 @@
-// Dev Container for the coding agents (Claude Code, Codex, OpenCode) of this project.
+// Dev Container for the coding agents (Claude Code, Codex, OpenCode, Mistral Vibe) of this project.
 // @@ORIGIN@@; this file is yours to edit. adw only ever moves its own version
 // pins here: the ghcr.io/marxxxx/ai-dev-workflow/* Features, the base image digest and the harness
 // Features' "version" options (./adw.sh rebuild in the default "latest" mode, and adw upgrade).

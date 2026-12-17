@@ -12,9 +12,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  DEVCONTAINER_IGNORES, HARNESSES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig,
+  DEVCONTAINER_IGNORES, UPGRADE_ORIGIN, devcontainerConfig, ensureLine, loadFeaturesConfig,
   renderContainerTemplate, renderDevcontainerFiles,
 } from './container.mjs';
+import { DEFAULT_HARNESSES } from './harnesses.mjs';
 import {
   CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_COMPOSE, DEVCONTAINER_DIR, DEVCONTAINER_DOCKERFILE, DEVCONTAINER_FILE,
   ENV_FILE, HOST_GIT_TARGET, LAUNCHERS, LEGACY_HOME, OUTBOX_DIR, OUTBOX_TARGET, PACKAGE_SPEC, PROJECT_FILE, README_FILE,
@@ -748,7 +749,7 @@ function composeShape(c, { root, features, harnesses, backend, unknown, notes })
  * classification's own. The workspace lives in a named volume, so the old node_modules volumes
  * are dropped (and a note says so). Deterministic: the same input gives the same files.
  */
-export function translate(classified, { root, features = loadFeaturesConfig(), harnesses = HARNESSES, backend } = {}) {
+export function translate(classified, { root, features = loadFeaturesConfig(), harnesses = DEFAULT_HARNESSES, backend } = {}) {
   const c = classified;
   const unknown = [];
   const notes = [];

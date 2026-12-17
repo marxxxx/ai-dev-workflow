@@ -52,7 +52,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
 
 - **`harnesses.mjs`** — the one table of supported harnesses (id, output dirs, Dev Container Feature, show-me copy) and the
   project's selection (`.adw/project.json` `harnesses`, missing = `DEFAULT_HARNESSES`: claude-code, codex, opencode; `vibe` is opt-in
-  and has no Feature yet (`feature: null`), invalid fails with the valid ids). `vibe` reads the `.agents/skills/<name>/SKILL.md` Codex gets
+  and installs the `mistral-vibe` Feature, invalid fails with the valid ids). `vibe` reads the `.agents/skills/<name>/SKILL.md` Codex gets
   (its renderer emits it byte-identical, so the file is owned by both) and installs show-me through Codex's skills target. Every pipeline output
   is tagged with the harnesses that read it; shared outputs (`.agents/includes/`, launchers) are always written. `generate` deletes the
   banner-carrying files of unselected harnesses (a same-named file without the banner is kept and reported; `.mcp.json`,

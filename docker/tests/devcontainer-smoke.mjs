@@ -120,9 +120,6 @@ try {
   const rendered = renderDevcontainerFiles({ name: 'smoke', stack: 'generic', backend: 'azure-devops', harnesses: [...DEFAULT_HARNESSES, 'vibe'] })
     .find(f => f.path === DEVCONTAINER_FILE);
   const config = parseJsonc(rendered.content, DEVCONTAINER_FILE);
-  // The generator does not write the mistral-vibe Feature for the vibe harness yet; until it does, the smoke adds it.
-  const { registry, features } = JSON.parse(readFileSync(new URL('../../agent-src/config/features.json', import.meta.url), 'utf8'));
-  config.features[`${registry}/mistral-vibe:${features['mistral-vibe']}`] ??= {};
   assert.ok(config.init && config.runArgs.includes('--cap-drop=ALL'), `the generated config lacks init or the hardening runArgs: ${rendered.content}`);
   const workspace = prepareFixture({ stack: 'generic', baseImage, featuresDir: FEATURES_DIR, tmp: temporary, config });
   writeFixture(workspace);
