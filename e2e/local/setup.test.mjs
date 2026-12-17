@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
-import { cleanupSetup, copyProjectLogins, detectTestCommand, e2eChanges, makePrompter, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
+import { cleanupSetup, copyProjectLogins, detectTestCommand, e2eChanges, makePrompter, newSetupState, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
 import { OPENCODE_LOGIN, VIBE_OIDC_HINT } from './session.mjs';
 import { devcontainerCli } from './devcontainer.mjs';
 import { readLocalState, readTicket, ticketDir, writeLocalState, writeTicket } from './store.mjs';
@@ -46,6 +46,20 @@ test("stepContainerFiles: offers init's container questions when devcontainer.js
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
   assert.ok(existsSync(path.join(root, DEVCONTAINER_FILE)));
   assert.match(readFileSync(path.join(root, '.gitignore'), 'utf8'), /\.adw\/\.env/);
+  rmSync(root, { recursive: true });
+});
+
+test('stepContainerFiles: waits for the container setup, so its failure rejects and runSetup cleans up', async () => {
+  const root = tmp();
+  putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
+  writeFileSync(path.join(root, '.devcontainer'), 'not a directory');
+  const answers = { setup: { container: 'y' }, container: { enabled: 'y', stack: 'node' } };
+  await assert.rejects(stepContainerFiles({ root, opts: {}, d: noop, prompter: createScriptedPrompter(answers), state: {} }));
+  const fallbackHome = path.join(root, 'fallback-home');
+  mkdirSync(fallbackHome);
+  const prompter = { ...createScriptedPrompter(answers), closeReal() {} };
+  await assert.rejects(runSetup({ root, opts: { ticket: 1 }, d: noop, prompter, state: { ...newSetupState(), fallbackHome } }));
+  assert.equal(existsSync(fallbackHome), false);
   rmSync(root, { recursive: true });
 });
 

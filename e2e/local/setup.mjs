@@ -60,7 +60,7 @@ export async function stepContainerFiles({ root, d, prompter }) {
   const answer = await prompter.ask('No dev container (.devcontainer/devcontainer.json). Set it up now? (Y/n)', 'setup.container', prompter.scripted ? 'n' : 'y');
   if (!yes(answer)) return;
   const container = await askContainer(prompter, root);
-  if (container.enabled) setUpContainer(root, container, readJson(path.join(root, PROJECT_FILE)));
+  if (container.enabled) await setUpContainer(root, container, readJson(path.join(root, PROJECT_FILE)));
 }
 
 const PLACEHOLDER = '# <title>\n\n<body>\n';
