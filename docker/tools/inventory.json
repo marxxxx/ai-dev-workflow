@@ -22,6 +22,9 @@
     "@openai/codex": "0.177.4",
     "@opencode/cli": "2.5.1"
   },
+  "harnessPyPackages": {
+    "mistral-vibe": "3.2.4"
+  },
   "e2eNpmPackages": {
     "@agentclientprotocol/claude-agent-acp": "0.117.1",
     "@agentclientprotocol/codex-acp": "2.15.0",

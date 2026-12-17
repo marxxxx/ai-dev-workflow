@@ -27,7 +27,7 @@ import { gunzipSync } from 'node:zlib';
 import { manifestDigest } from './ghcr.mjs';
 
 // The harness CLIs; each gets a Feature of its own (FEATURE_HARNESS), so a bump of one never touches the others.
-export const HARNESSES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', opencode: '@opencode/cli' };
+export const HARNESSES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', opencode: '@opencode/cli', vibe: 'mistral-vibe' };
 
 // "npm:typescript@5.9.3" -> "5.9.3"; plain versions are returned unchanged.
 export function versionOf(spec) {
@@ -44,7 +44,7 @@ const E2E_LOCKFILE = '../e2e/local/image/package-lock.json';
 // The Dev Container Features (features/src/<id>/): each npm Feature has its own package.json + lockfile, and a
 // Feature with pins gets a pins.env that its install.sh reads. The ids are the registry names.
 export const FEATURES_DIR = fileURLToPath(new URL('../../features', import.meta.url));
-export const FEATURE_IDS = ['toolstack', 'claude-code', 'codex', 'opencode', 'superpowers', 'serena', 'playwright', 'context7',
+export const FEATURE_IDS = ['toolstack', 'claude-code', 'codex', 'opencode', 'mistral-vibe', 'superpowers', 'serena', 'playwright', 'context7',
   'github-cli', 'tea', 'azure-cli', 'docker-in-docker', 'node-stack', 'dotnet-stack'];
 // Names from npmPackages; a package may be installed by more than one Feature.
 export const FEATURE_NPM = {
@@ -57,6 +57,11 @@ export const FEATURE_NPM = {
 };
 // A harness Feature installs its one package from harnessNpmPackages.
 const FEATURE_HARNESS = { 'claude-code': HARNESSES.claude, codex: HARNESSES.codex, opencode: HARNESSES.opencode };
+// Mistral Vibe is a Python package: its Feature installs it with uv from harnessPyPackages (no npm manifest or lockfile).
+const FEATURE_PY_HARNESS = { 'mistral-vibe': HARNESSES.vibe };
+const harnessPyPins = name => ({
+  PACKAGE: () => name, VERSION: inventory => inventory.harnessPyPackages[name], UV_VERSION: inventory => inventory.systemTools.uv,
+});
 const harnessPins = name => ({ PACKAGE: () => name, VERSION: inventory => versionOf(inventory.harnessNpmPackages[name]) });
 export const FEATURE_PINS = {
   superpowers: { SUPERPOWERS_REVISION: inventory => inventory.sourceRevisions.superpowers },
@@ -78,6 +83,7 @@ export const FEATURE_PINS = {
     DOTNET_EF_VERSION: inventory => inventory.derivedImages.dotnetEf,
   },
   ...Object.fromEntries(Object.entries(FEATURE_HARNESS).map(([id, name]) => [id, harnessPins(name)])),
+  ...Object.fromEntries(Object.entries(FEATURE_PY_HARNESS).map(([id, name]) => [id, harnessPyPins(name)])),
 };
 const featureFile = (id, file) => `../features/src/${id}/${file}`;
 function featurePinsFile(id) {
@@ -268,7 +274,10 @@ export function renderFeaturesConfig(inventory, versions) {
     base: digest ? `${repository}@${digest}` : null,
     devcontainerCli: inventory.buildNpmPackages['@devcontainers/cli'],
     features: Object.fromEntries(Object.entries(sorted(versions)).map(([id, entry]) => [id, entry.version])),
-    harnesses: Object.fromEntries(Object.entries(FEATURE_HARNESS).map(([id, name]) => [id, { package: name, version: versionOf(inventory.harnessNpmPackages[name]) }])),
+    harnesses: {
+      ...Object.fromEntries(Object.entries(FEATURE_HARNESS).map(([id, name]) => [id, { package: name, version: versionOf(inventory.harnessNpmPackages[name]) }])),
+      ...Object.fromEntries(Object.entries(FEATURE_PY_HARNESS).map(([id, name]) => [id, { package: name, version: inventory.harnessPyPackages[name], registry: 'pypi' }])),
+    },
   });
 }
 
@@ -400,6 +409,14 @@ export function latestVersion(versions, { major } = {}) {
   return candidates.sort(compareVersions).at(-1);
 }
 
+// PyPI: the highest X.Y.Z release that still has a non-yanked file (pre-, post- and dev releases are skipped).
+export function latestFinalRelease(releases) {
+  const candidates = Object.entries(releases ?? {})
+    .filter(([version, files]) => /^\d+\.\d+\.\d+$/.test(version) && files.some(file => !file.yanked))
+    .map(([version]) => version);
+  return candidates.length ? candidates.sort(compareVersions).at(-1) : null;
+}
+
 export function latestDebianVersion(packagesText, name, suffix) {
   const versions = packagesText.split(/\n\s*\n/)
     .filter(stanza => /^Package: (.+)$/m.exec(stanza)?.[1] === name)
@@ -452,6 +469,11 @@ export async function resolveUpdates(inventory, sources) {
       propose(name, [group, name], spec, withVersion(spec, resolved[name]));
     }
   }
+  for (const [name, from] of Object.entries(inventory.harnessPyPackages ?? {})) {
+    const to = latestFinalRelease((await sources.pypiProject(name)).releases);
+    if (!to) throw new Error(`${name}: no final release on PyPI`);
+    propose(name, ['harnessPyPackages', name], from, to);
+  }
   for (const [name, target] of Object.entries(follows)) {
     if (!(name in inventory.npmPackages)) continue;
     const required = (await packument(target)).versions[resolved[target]]?.dependencies?.[name];
@@ -497,7 +519,7 @@ export async function resolveUpdates(inventory, sources) {
 }
 
 export function inventoryNames(inventory) {
-  return ['baseImage', 'publishedBase', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.harnessNpmPackages ?? {}), ...Object.keys(inventory.e2eNpmPackages ?? {}),
+  return ['baseImage', 'publishedBase', ...Object.keys(inventory.npmPackages), ...Object.keys(inventory.harnessNpmPackages ?? {}), ...Object.keys(inventory.harnessPyPackages ?? {}), ...Object.keys(inventory.e2eNpmPackages ?? {}),
     ...Object.keys(inventory.buildNpmPackages ?? {}),
     ...Object.keys(inventory.systemTools), ...Object.keys(inventory.sourceRevisions), ...Object.keys(inventory.derivedImages),
     'skills', ...Object.keys(inventory.agentSkills.skills)];
@@ -544,6 +566,7 @@ export function createSources(fetchImpl = globalThis.fetch) {
   }
   const getJson = async (url, headers) => (await get(url, headers)).json();
   return {
+    pypiProject: name => getJson(`https://pypi.org/pypi/${name}/json`),
     npmPackument: name => getJson(`https://registry.npmjs.org/${name}`, { Accept: 'application/vnd.npm.install-v1+json' }),
     async dockerImage(repoTag) {
       const [repository, tag] = repoTag.split(':');
@@ -653,7 +676,7 @@ class UsageError extends Error {}
 
 export function pinGroup(change) {
   const root = change.path[0];
-  if (root === 'harnessNpmPackages') return 'harness';
+  if (root === 'harnessNpmPackages' || root === 'harnessPyPackages') return 'harness';
   if (root === 'e2eNpmPackages' || root === 'agentSkills') return 'other';
   // buildNpmPackages and publishedBase belong to the core refresh.
   return 'core';
