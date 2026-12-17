@@ -171,7 +171,7 @@ export async function stepInterview({ root, opts, d, prompter, state }) {
   const harness = await prompter.askChoice('Harness for the agent under test', 'e2e.agent.harness', AGENT_HARNESSES,
     opts.harness ?? current.agent?.harness ?? (loggedIn.length === 1 ? loggedIn[0] : ''));
   const model = await prompter.ask("Model for the agent (blank: the CLI's default)", 'e2e.agent.model', opts.model ?? current.agent?.model ?? '');
-  const judgeModel = await prompter.ask("Model for the verifier and the review judge (blank: the agent's; the report will warn about self-judging)",
+  const judgeModel = await prompter.ask("Model for the verifier and the review judge (blank: the agent's, or the fallback harness's default for a vibe agent; the report will warn about self-judging)",
     'e2e.judgeModel', current.verifier?.model ?? current.review?.model ?? '');
   const testCommand = await prompter.ask('Command that runs your tests in the dev container (blank: none)', 'e2e.testCommand',
     current.testCommand ?? detectTestCommand(root) ?? '');

@@ -43,7 +43,7 @@ Debian packages, `uv`, `tea`, the .NET SDK and `dotnet-ef` of the pinned channel
 serena / superpowers / `agentSkills` HEAD revisions and the `skills` CLI — honoring `updatePolicy` in `inventory.json` (major-version
 holds, `npmFollowDependency` coupling such as `playwright` following `@playwright/mcp`). Treat its
 output as the authoritative "current pin → latest available" diff for this pass. It groups the
-result as Harness (the three harness CLIs), Core (everything else in the image) and Outside the
+result as Harness (the four harness CLIs; Vibe is looked up on PyPI, `harnessPyPackages`), Core (everything else in the image) and Outside the
 image, then lists Advisories (npm audit of high or above on the lockfiles of the non-harness Features, Node security
 releases) and the core refresh status (`due` or `not due`; `--json` exits 3 when due).
 

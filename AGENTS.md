@@ -116,7 +116,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
   and every other byte kept). Pins only ever move forward.
 - **`refresh.mjs`** — the `refresh` command, which `./adw.sh rebuild` runs in latest mode (`.adw/project.json`
   `container.updates`, the default): it resolves the newest allowed state (adw Features within their major, the base
-  image's `latest` digest, harness releases within the pinned major and at least `container.harnessMinAgeDays` old) and
+  image's `latest` digest, harness releases within the pinned major and at least `container.harnessMinAgeDays` old; Vibe's from PyPI, honoring the proxy and system CA store) and
   writes each pin file once, after all lookups. A failed lookup keeps its pin, a new major is only reported, nothing
   moves backwards.
 - **`devcontainer-migrate.mjs`** — `upgrade` turns an old `.adw/compose.yml` setup into `.devcontainer/devcontainer.json`
@@ -129,7 +129,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
   its pins derive from `inventory.json` `e2eNpmPackages`). Trials keep binding their throwaway checkout (the label's host git and outbox mounts are masked in image mode). Each trial and judge gets its own dev container
   (`devcontainer up` with an override config, no published ports; `devcontainer.mjs`), driven by `docker exec` and removed
   with its volumes and `vsc-…-uid` image. The ticket is read once, never written.
-  The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the
+  Vibe runs only as the agent under test (connectors and telemetry off); the other roles fall back to the first other selected harness. The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the
   `pr_draft`/`pr_title_naming` checks, never sent. **A new ticketing backend whose PR command uses another CLI needs a
   fake there too**; `e2e/local/pr-fake.test.mjs` fails for any PR command an `includes/ticketing-*.md` documents unfaked. It ships
   in the package together with the `e2e/lib` modules it imports, each listed in `files`
@@ -170,7 +170,7 @@ publishes to npm via trusted publishing (it skips versions already on npm).
 
 Hand-maintained, not generated. `docker/tools/inventory.json` is the single source for tool pins;
 `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
-`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile,
+`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile, the `mistral-vibe` pin of its Feature (`harnessPyPackages`, a uv tool from PyPI; only Vibe is pinned, its dependencies float),
 the `ARG` pins of `docker/base/Dockerfile`, `agent-src/config/skills.json` (`agentSkills`) and
 `agent-src/config/features.json` are derived — never hand-edit them
 (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
@@ -197,7 +197,7 @@ or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer 
 ## E2E self-test (`e2e/`)
 
 Hand-maintained, not generated. The Harbor tasks build `FROM` the local test images (`node docker/build.mjs` first). The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
-`agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all three harnesses (each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the agent-dev skill) and on
+`agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all four harnesses (`vibe` runs `mistral-large-4-0` with the Mistral key from the OpenCode credentials; cost is `null`; each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the agent-dev skill) and on
 every task in `config.tasks` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) with a
 simulated user and a throwaway Gitea; results land in
 `docs/adw-e2e/<ts>/<task>/<harness>/`. Stack-neutral task files live once in `e2e/tasks/_shared/` and

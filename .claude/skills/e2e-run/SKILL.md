@@ -1,6 +1,6 @@
 ---
 name: e2e-run
-description: Use when asked to run the ai-dev-workflow E2E self-test (Harbor, e2e/run.mjs) for one or more harnesses — claude-code, codex, opencode — and report how the result compares with the previous run.
+description: Use when asked to run the ai-dev-workflow E2E self-test (Harbor, e2e/run.mjs) for one or more harnesses — claude-code, codex, opencode, vibe — and report how the result compares with the previous run.
 ---
 
 # E2E run
