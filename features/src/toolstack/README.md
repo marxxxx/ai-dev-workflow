@@ -20,6 +20,7 @@ hands them the variables named in `ADW_MCP_ENV_VARS` (API keys, proxy, CA bundle
 started; a variable exported later inside Vibe does not reach them.
 For Vibe, adw also trusts the workspace in `trusted_folders.toml` (so Vibe loads the project's skills and `AGENTS.md`)
 and links Superpowers as `plugins/superpowers`; a directory or link of your own at that path stays, with a warning.
+When adw adds the workspace to `trusted_folders.toml`, it rewrites the file without its comments and layout, as Vibe does.
 adw owns the MCP server names it registers while their Feature is installed: a change to what adw set in such an entry
 is replaced on the next start, and removing the Feature removes the entry. A server you added yourself under the same
 name stays yours (adw warns and leaves it), unless it equals adw's own, which adw then takes over. When adw changes

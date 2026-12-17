@@ -1196,6 +1196,23 @@ test('configure: an invalid trusted_folders.toml fails vibe only, names the file
   assert.ok(managed.plugins.claude.superpowers);
 });
 
+test('configure: an unreadable trusted_folders.toml fails vibe only, names the file, and skips Vibe\'s other steps',
+  { skip: process.getuid?.() === 0 }, t => {
+    const { home, state, fake, options } = setup(t, { harnesses: ['claude', 'vibe'], markers: [playwright, superpowers] });
+    const file = trustFile(home);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, 'trusted = []\n');
+    chmodSync(file, 0o000);
+    const r = configure(options);
+    assert.equal(r.failed.length, 1);
+    assert.match(r.failed[0], /^vibe: ~\/\.vibe\/trusted_folders\.toml could not be read \(EACCES/);
+    assert.ok(!fake.calls.some(argv => argv[0] === 'vibe'));
+    assert.ok(!existsSync(vibeLink(home)));
+    const managed = JSON.parse(readFileSync(path.join(state, 'managed.json'), 'utf8'));
+    assert.equal(managed.plugins.vibe, undefined);
+    assert.ok(managed.plugins.claude.superpowers);
+  });
+
 test('configure registerOnly with VIBE_HOME trusts the workspace and links superpowers there, ~/.vibe stays as it is', t => {
   const { root, home, state, options } = setup(t, { harnesses: ['vibe'], markers: [playwright, superpowers] });
   configure(options);
@@ -1279,7 +1296,8 @@ test('adw-mcp-env without names only execs; arguments starting with - stay argum
   assert.equal(r.stdout, '--headless');
 });
 
-test('adw-mcp-env: an unreadable parent environment is reported once on stderr, and the command still runs', t => {
+// As root the parent's environ stays readable.
+test('adw-mcp-env: an unreadable parent environment is reported once on stderr, and the command still runs', { skip: process.getuid?.() === 0 }, t => {
   const parent = { PATH: process.env.PATH, FOO: 'bar' };
   const r = viaParent(t, parent, { PATH: '/usr/bin:/bin', ADW_MCP_ENV_VARS: 'FOO' }, ['/usr/bin/env', '-0'], { unreadable: true });
   assert.equal(r.status, 0, r.stderr);

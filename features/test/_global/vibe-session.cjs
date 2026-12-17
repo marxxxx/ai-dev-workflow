@@ -15,6 +15,7 @@ let stderr = '';
 let buffer = '';
 const pending = new Map();
 const commands = new Set();
+const problems = [];
 vibe.stderr.on('data', chunk => { stderr += chunk; });
 vibe.stdout.on('data', chunk => {
   buffer += chunk;
@@ -22,7 +23,9 @@ vibe.stdout.on('data', chunk => {
     const line = buffer.slice(0, end);
     buffer = buffer.slice(end + 1);
     if (!line.trim()) continue;
-    const message = JSON.parse(line);
+    let message;
+    // A throw here would skip the cleanup below: the line is recorded instead.
+    try { message = JSON.parse(line); } catch { problems.push(`vibe-acp printed a non-JSON line: ${line.slice(0, 200)}`); continue; }
     if (pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
     const update = message.method === 'session/update' ? message.params?.update : undefined;
     if (update?.sessionUpdate === 'available_commands_update') for (const { name } of update.availableCommands ?? []) commands.add(name);
@@ -35,13 +38,26 @@ const call = (method, params) => new Promise((resolve, reject) => {
   vibe.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
 });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const exited = new Promise(resolve => vibe.on('exit', (code, signal) => resolve(`vibe-acp exited (${signal ?? code})`)));
+const exited = new Promise(resolve => {
+  vibe.on('exit', (code, signal) => resolve(`vibe-acp exited (${signal ?? code})`));
+  vibe.on('error', error => resolve(`vibe-acp could not start (${error.message})`));
+});
+// Writing to a vibe-acp that is gone fails through exited, not as an uncaught EPIPE.
+vibe.stdin.on('error', () => {});
+// A request fails when vibe-acp exits or does not answer in time, so the probe never hangs.
+const request = (method, params, ms = 60_000) => {
+  let timer;
+  return Promise.race([
+    call(method, params),
+    exited.then(reason => { throw new Error(`${method}: ${reason}`); }),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${method}: no answer within ${ms / 1000} s`)), ms); }),
+  ]).finally(() => clearTimeout(timer));
+};
 
 (async () => {
-  const problems = [];
   try {
-    await Promise.race([call('initialize', { protocolVersion: 1, clientCapabilities: {} }), exited.then(reason => { throw new Error(reason); })]);
-    const session = await call('session/new', { cwd, mcpServers: [] });
+    await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    const session = await request('session/new', { cwd, mcpServers: [] });
     const trust = session?._meta?.workspace_trust?.status;
     if (trust !== 'trusted') problems.push(`workspace trust of ${cwd} is ${trust}`);
     for (let waited = 0; waited < 30_000 && !commands.has('superpowers:brainstorming'); waited += 500) await sleep(500);

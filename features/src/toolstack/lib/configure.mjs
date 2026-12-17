@@ -361,8 +361,12 @@ function applyCodexBaseConfig(home, env, workspace) {
 
 function applyVibeBaseConfig(home, env, workspace) {
   const file = path.join(vibeHome(home, env), 'trusted_folders.toml');
-  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  const next = vibeTrustedFolders(text, { workspace, label: homeLabel(home, file) });
+  const label = homeLabel(home, file);
+  let text = '';
+  // Unreadable is a Vibe config problem: Vibe's other steps are skipped.
+  try { if (existsSync(file)) text = readFileSync(file, 'utf8'); }
+  catch (error) { throw new HarnessConfigError(`${label} could not be read (${error.message})`); }
+  const next = vibeTrustedFolders(text, { workspace, label });
   if (next === null) return false;
   atomicWrite(file, next);
   return true;
