@@ -10,7 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { DEVCONTAINER_FILE, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
 import { HARNESS_FEATURE, loadFeaturesConfig } from './container.mjs';
@@ -80,17 +80,38 @@ export function pypiReleases(json) {
 /** PyPI's JSON API (ADW_PYPI_URL replaces it, so tests never reach the index). */
 const pypiUrl = (name) => `${(process.env.ADW_PYPI_URL || 'https://pypi.org/pypi').replace(/\/+$/, '')}/${encodeURIComponent(name)}/json`;
 
-/** GET a URL as JSON with Node's fetch; an unreachable host, a non-2xx answer or a timeout throws. */
-async function defaultFetchJson(url) {
-  let response;
+const FETCH_TIMEOUT_MS = 30_000;
+
+// The GET of fetchJsonInNode, run as `node -e`: the body on stdout, a one-line reason on stderr and exit 2 on failure.
+const FETCH_SCRIPT = [
+  'const [url, ms] = process.argv.slice(1);',
+  "fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(Number(ms)) })",
+  '  .then(async (r) => { const body = await r.text(); if (!r.ok) throw new Error(`HTTP ${r.status} from ${url}`); process.stdout.write(body); })',
+  "  .catch((err) => { const why = err.message.startsWith('HTTP ') ? err.message : `cannot reach ${url} (${err.cause?.code || err.cause?.message || err.message})`;",
+  '    process.stderr.write(why + "\\n"); process.exitCode = 2; });',
+].join('\n');
+
+/** Runs a command without a shell (process.execPath needs none, also on Windows); resolves `{ status, stdout, stderr }`. */
+const execFileRun = (cmd, args, options) => new Promise((resolve) => {
+  execFile(cmd, args, options, (err, stdout, stderr) => {
+    const failure = err && typeof err.code !== 'number' ? (err.killed ? 'timed out' : err.message) : '';
+    resolve({ status: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: stdout ?? '', stderr: stderr || failure });
+  });
+});
+
+/**
+ * GET a URL as JSON the way `npm view` reaches its registry: in a child `node` with NODE_USE_ENV_PROXY=1 (HTTP_PROXY,
+ * HTTPS_PROXY and NO_PROXY apply to fetch) and --use-system-ca (the system CA store; NODE_EXTRA_CA_CERTS still adds to
+ * it). An unreachable host, a non-2xx answer, a timeout or an answer that is not JSON throws its reason. `run` is
+ * injectable for tests.
+ */
+export async function fetchJsonInNode(url, { run = execFileRun, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  const result = await run(process.execPath, ['--use-system-ca', '-e', FETCH_SCRIPT, url, String(timeoutMs)], {
+    env: { ...process.env, NODE_USE_ENV_PROXY: '1' }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs + 10_000, windowsHide: true,
+  });
+  if (result.status !== 0) throw new Error(reason(result));
   try {
-    response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30_000) });
-  } catch (err) {
-    throw new Error(`cannot reach ${url} (${err.cause?.code || err.cause?.message || err.message})`);
-  }
-  if (!response.ok) throw new Error(`HTTP ${response.status} from ${url}`);
-  try {
-    return await response.json();
+    return JSON.parse(result.stdout);
   } catch {
     throw new Error(`unexpected answer from ${url} (not JSON)`);
   }
@@ -160,7 +181,7 @@ const shortDigest = (digest) => `${digest.slice(0, 'sha256:'.length + 12)}…`;
  * Rejects when .adw/project.json has an invalid `container` value or devcontainer.json is missing or unreadable.
  */
 export async function refresh(projectRoot, {
-  dryRun = false, run = defaultRun, fetchJson = defaultFetchJson, now = Date.now(), features = loadFeaturesConfig(), log = console.error,
+  dryRun = false, run = defaultRun, fetchJson = fetchJsonInNode, now = Date.now(), features = loadFeaturesConfig(), log = console.error,
 } = {}) {
   const { mode, minAgeDays } = readUpdateMode(readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false));
   const result = { mode, changes: [], problems: [], majors: [] };

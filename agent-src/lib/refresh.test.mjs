@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { readUpdateMode, pickHarnessVersion, pypiReleases, newerFeatureVersions, refresh, majorHint } from './refresh.mjs';
+import { readUpdateMode, pickHarnessVersion, pypiReleases, fetchJsonInNode, newerFeatureVersions, refresh, majorHint } from './refresh.mjs';
 
 const R = 'ghcr.io/marxxxx/ai-dev-workflow';
 const A = 'a'.repeat(64);
@@ -286,7 +286,7 @@ test('refresh keeps a PyPI harness pin when the PyPI lookup fails', async () => 
   assert.ok(fs.readFileSync(file, 'utf8').includes(`"${R}/mistral-vibe:1.0.0": { "version": "3.2.4" }`));
 });
 
-test('refresh reads PyPI with fetch at ADW_PYPI_URL; an error answer keeps the pin', async () => {
+test('refresh reads PyPI at ADW_PYPI_URL through a child node; an error answer keeps the pin', async () => {
   const seen = [];
   const server = http.createServer((req, res) => {
     seen.push(req.url);
@@ -295,7 +295,10 @@ test('refresh reads PyPI with fetch at ADW_PYPI_URL; an error answer keeps the p
     res.end('not found');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const saved = process.env.ADW_PYPI_URL;
+  // The child node honours the proxy variables: none may route the loopback server through a proxy.
+  const PROXY_VARS = ['ADW_PYPI_URL', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'NO_PROXY', 'no_proxy'];
+  const saved = Object.fromEntries(PROXY_VARS.map((k) => [k, process.env[k]]));
+  for (const k of PROXY_VARS.slice(1)) delete process.env[k];
   try {
     process.env.ADW_PYPI_URL = `http://127.0.0.1:${server.address().port}/pypi/`;
     const { root } = project(vibeDevcontainer());
@@ -310,7 +313,36 @@ test('refresh reads PyPI with fetch at ADW_PYPI_URL; an error answer keeps the p
     const unreachable = await refresh(project(vibeDevcontainer()).root, rest);
     assert.match(unreachable.problems.join('\n'), /^mistral-vibe: cannot reach http:\/\/127\.0\.0\.1:9\/pypi\/mistral-vibe\/json \(.+\)$/);
   } finally {
-    if (saved === undefined) delete process.env.ADW_PYPI_URL; else process.env.ADW_PYPI_URL = saved;
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     server.close();
   }
+});
+
+test('fetchJsonInNode GETs in a child node with the env proxy and the system CA store, without a shell', async () => {
+  const calls = [];
+  const run = async (cmd, args, options) => { calls.push({ cmd, args, options }); return { status: 0, stdout: '{"ok":true}', stderr: '' }; };
+  assert.deepEqual(await fetchJsonInNode('https://pypi.org/pypi/mistral-vibe/json', { run }), { ok: true });
+  const [{ cmd, args, options }] = calls;
+  assert.equal(cmd, process.execPath);
+  assert.equal(args[0], '--use-system-ca');
+  assert.equal(args[1], '-e');
+  assert.match(args[2], /fetch\(url, \{ headers: \{ Accept: 'application\/json' \}, signal: AbortSignal\.timeout\(Number\(ms\)\) \}\)/);
+  assert.deepEqual(args.slice(3), ['https://pypi.org/pypi/mistral-vibe/json', '30000']);
+  assert.equal(options.env.NODE_USE_ENV_PROXY, '1');
+  assert.equal(options.env.PATH, process.env.PATH, 'the rest of the environment (proxies, NODE_EXTRA_CA_CERTS) passes on');
+  assert.equal(options.shell, undefined);
+  assert.ok(options.timeout > 30_000);
+});
+
+test('fetchJsonInNode throws the child\'s reason, or names an answer that is not JSON', async () => {
+  const failed = async () => ({ status: 2, stdout: '', stderr: 'cannot reach https://pypi.org/pypi/x/json (ENOTFOUND)\n' });
+  await assert.rejects(fetchJsonInNode('https://pypi.org/pypi/x/json', { run: failed }), { message: 'cannot reach https://pypi.org/pypi/x/json (ENOTFOUND)' });
+  const html = async () => ({ status: 0, stdout: '<html>', stderr: '' });
+  await assert.rejects(fetchJsonInNode('https://pypi.org/pypi/x/json', { run: html }), { message: 'unexpected answer from https://pypi.org/pypi/x/json (not JSON)' });
+});
+
+test('the child script of fetchJsonInNode is valid JavaScript', () => {
+  const calls = [];
+  fetchJsonInNode('http://x/json', { run: async (cmd, args) => { calls.push(args[2]); return { status: 0, stdout: '{}', stderr: '' }; } });
+  assert.doesNotThrow(() => new Function(calls[0]));
 });
