@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { targetTokens, userTokens, durations, errors, e2ePerformed, showMeRead, softSignals, toolCalls, toolUsage } from './metrics.mjs';
-import { makeClaudeTrial, makeCodexTrial, makeOpenCodeTrial, RESULT } from './fixtures/make.mjs';
+import { targetTokens, userTokens, durations, errors, e2ePerformed, showMeRead, softSignals, toolCalls, toolUsage, vibeEvents } from './metrics.mjs';
+import { makeClaudeTrial, makeCodexTrial, makeOpenCodeTrial, makeVibeTrial, RESULT, VIBE_FIXTURE, vibeEffect, writeVibeSession } from './fixtures/make.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
 
@@ -91,7 +91,8 @@ test('errors flag a Codex usage-limit rejection in the ACP bridge trajectory as 
 });
 
 test('e2ePerformed detects Playwright navigation to the app port in every harness', () => {
-  const dirs = [['claude-code', makeClaudeTrial(tmp())], ['codex', makeCodexTrial(tmp())], ['opencode', makeOpenCodeTrial(tmp())]];
+  const dirs = [['claude-code', makeClaudeTrial(tmp())], ['codex', makeCodexTrial(tmp())], ['opencode', makeOpenCodeTrial(tmp())],
+    ['vibe', makeVibeTrial(tmp())]];
   try {
     for (const [h, d] of dirs) {
       assert.equal(e2ePerformed(h, d, 3000), 1, h);
@@ -103,7 +104,7 @@ test('e2ePerformed detects Playwright navigation to the app port in every harnes
 });
 
 test('showMeRead detects a read of the show-me SKILL.md in every harness', () => {
-  const makers = [['claude-code', makeClaudeTrial], ['codex', makeCodexTrial], ['opencode', makeOpenCodeTrial]];
+  const makers = [['claude-code', makeClaudeTrial], ['codex', makeCodexTrial], ['opencode', makeOpenCodeTrial], ['vibe', makeVibeTrial]];
   const dirs = [];
   try {
     for (const [h, make] of makers) {
@@ -244,4 +245,87 @@ test('toolUsage of a trial without session logs lists the configured servers unu
   const dir = tmp();
   try { assert.deepEqual(toolUsage('codex', dir, ['serena']), { builtin: {}, mcp: { serena: {} } }); }
   finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe events: every session in start order, the snapshot plus only the journal records after it', () => {
+  const events = vibeEvents(VIBE_FIXTURE);
+  const sessions = [...new Set(events.map((e) => e.sessionId))];
+  assert.deepEqual(sessions, ['e822b500-cb10-22f3-ec49-9509cde801b6', '5f0c1a2e-7b3d-4e8f-9a6b-2c4d6e8f0a1b']);
+  assert.equal(events.length, 17 + 1 + 4);
+  const ids = events.map((e) => e.id);
+  assert.equal(new Set(ids).size, ids.length, 'a journal record the snapshot already holds is not read again');
+  const bash = events.filter((e) => e.detail?.toolName === 'file_system.bash' && e.sessionId.startsWith('e822'));
+  assert.deepEqual(bash.map((e) => e.state.status), ['completed'], 'replace_entry replaces the appended entry');
+  assert.equal(events.find((e) => e.detail?.toolName === 'mcp_context7.resolve_library_id').state.status, 'completed',
+    'the pre-snapshot record that logged it running is not replayed');
+});
+
+test('vibe events of a session without a snapshot come from its journal', () => {
+  const dir = makeVibeTrial(tmp(), { fixture: false });
+  try {
+    writeVibeSession(dir, 'a', { snapshot: false, journal: [vibeEffect('file_system.bash', { command: 'ls' })] });
+    assert.deepEqual(vibeEvents(dir).map((e) => e.detail.toolName), ['file_system.bash']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe tokens sum the token_usage of every session; cached input counts as cache read', () => {
+  assert.deepEqual(targetTokens('vibe', VIBE_FIXTURE),
+    { input: (105211 - 91136) + (2000 - 1500), output: 691 + 100, cacheRead: 91136 + 1500, cacheWrite: 0, total: 105902 + 2100 });
+  const dir = tmp();
+  try { assert.equal(targetTokens('vibe', dir), null); } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe tool calls are the projection effects with their input', () => {
+  const calls = toolCalls('vibe', VIBE_FIXTURE);
+  assert.deepEqual(calls.map((c) => c.name), ['skill.read', 'skill.read', 'search_tool_functions', 'search_tool_functions',
+    'mcp_context7.resolve_library_id', 'file_system.read_file', 'file_system.bash', 'file_system.bash', 'mcp_playwright.browser_navigate']);
+  assert.ok(calls.some((c) => c.name === 'file_system.bash' && c.text === JSON.stringify({ command: 'npm test' })));
+  assert.ok(calls.some((c) => c.name === 'mcp_context7.resolve_library_id' && c.text === JSON.stringify({ libraryName: 'react', query: 'hooks' })));
+});
+
+test('vibe toolUsage groups mcp_<server>.<tool> calls by server and counts built-ins by Vibe name', () => {
+  assert.deepEqual(toolUsage('vibe', VIBE_FIXTURE, SERVERS), {
+    builtin: { 'skill.read': 2, search_tool_functions: 2, 'file_system.read_file': 1, 'file_system.bash': 2 },
+    mcp: { serena: {}, playwright: { browser_navigate: 1 }, context7: { resolve_library_id: 1 } } });
+  const dir = tmp();
+  try { assert.deepEqual(toolUsage('vibe', dir, ['serena']), { builtin: {}, mcp: { serena: {} } }); }
+  finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe errors count failed tool calls and flag a Mistral rate limit or allowance as quota', () => {
+  const dir = makeVibeTrial(tmp());
+  try {
+    assert.deepEqual(errors('vibe', dir, RESULT), { harbor: null, bridge: null, tool: 1, timeout: false, quota: false });
+    writeFileSync(path.join(dir, 'agent/bridge-trajectory.json'), JSON.stringify([{ jsonrpc: '2.0', id: 4, error: { code: -31001,
+      message: "You're out of Vibe allowance.", data: { reason: 'usage_limit' } } }], null, 2));
+    assert.equal(errors('vibe', dir, RESULT).quota, true, 'ACP error -31001');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  const store = makeVibeTrial(tmp());
+  try {
+    writeVibeSession(store, 'r', { entries: [{ id: 'turn-error', type: 'message', role: 'assistant', error: { code: 'completion_rate_limited' } }] });
+    assert.equal(errors('vibe', store, RESULT).quota, true, 'a rate-limited turn in the session store');
+  } finally { rmSync(store, { recursive: true, force: true }); }
+});
+
+test('vibe superpowersActive needs a completed skill.read of an entry skill, namespaced or not', () => {
+  const cases = [
+    [[], false],
+    [[{ name: 'superpowers:brainstorming', status: 'failed' }], false],
+    [[{ name: 'hello', status: 'completed' }], false],
+    [[{ name: 'superpowers:test-driven-development', status: 'completed' }], false],
+    [[{ name: 'superpowers:brainstorming', status: 'completed' }], true],
+    [[{ name: 'superpowers:writing-plans', status: 'completed' }], true],
+    [[{ name: 'brainstorming', status: 'completed' }], true],
+  ];
+  for (const [skills, expected] of cases) {
+    const dir = makeVibeTrial(tmp(), { fixture: false, skills });
+    try { assert.equal(softSignals('vibe', dir).superpowersActive, expected, JSON.stringify(skills)); }
+    finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  assert.equal(softSignals('vibe', VIBE_FIXTURE).superpowersActive, true, 'the spike session loaded superpowers:brainstorming');
+});
+
+test('vibe showMeRead also counts show-me loaded through skill.read', () => {
+  const dir = makeVibeTrial(tmp(), { fixture: false, skills: [{ name: 'show-me', status: 'completed' }] });
+  try { assert.equal(showMeRead('vibe', dir), 1); } finally { rmSync(dir, { recursive: true, force: true }); }
 });

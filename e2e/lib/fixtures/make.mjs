@@ -1,7 +1,8 @@
 // e2e/lib/fixtures/make.mjs: builds fixture trial dirs in a temp dir for tests
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const line = (o) => `${JSON.stringify(o)}\n`;
 
@@ -73,6 +74,55 @@ export function makeOpenCodeTrial(dir, { read, skills = [], layout = 'parts' } =
   ]);
   db.close();
   writeUserLog(dir, true);
+  return dir;
+}
+
+// Vibe: a trial's session store (VIBE_HOME under the agent logs dir). fixtures/vibe holds a trimmed spike session (root
+// e822b500…: skill.read hello and superpowers:brainstorming, an MCP call mcp_context7.resolve_library_id, a failed
+// read_file; journal segment 1 keeps one real pre-snapshot record). Synthetic: the root's `child_sessions`, its recovery
+// segment 69 (a file_system.bash call appended running, then replaced completed) and the subagent session 5f0c1a2e…
+// (file_system.bash `npm test`, mcp_playwright.browser_navigate to localhost:3000, its own token_usage).
+export const VIBE_FIXTURE = fileURLToPath(new URL('./vibe', import.meta.url));
+export const VIBE_UNIFIED = 'agent/vibe-home/logs/session/unified';
+
+// A projection `effect` entry of a tool call, as the session store keeps it.
+let effects = 0;
+export const vibeEffect = (toolName, input, status = 'completed', id = `effect-synthetic-${++effects}`) => ({
+  createdAt: 1797511599000, detail: { input, kind: 'tool', toolName }, generationStatus: status === 'running' ? 'in_progress' : 'completed',
+  id, sessionId: 'synthetic', state: { status, ...(status === 'failed' ? { error: { code: 'tool_failed', message: 'x' } } : {}) },
+  title: toolName, toolCallId: id, type: 'effect', updatedAt: 1797511599000 });
+
+// One session: `entries` in a snapshot (CURRENT → manifest → projection chunk), `journal` as append_entry records after it.
+// `snapshot: false` is a session that ended before its first snapshot: no CURRENT, everything in the journal.
+export function writeVibeSession(dir, id, { start = '2026-12-17T12:47:00+00:00', entries = [], journal = [], snapshot = true } = {}) {
+  const s = path.join(dir, VIBE_UNIFIED, id);
+  mkdirSync(path.join(s, 'journal'), { recursive: true });
+  const seq = snapshot ? 5 : 0;
+  if (snapshot) {
+    mkdirSync(path.join(s, 'chunks'), { recursive: true });
+    mkdirSync(path.join(s, 'generations/0000000000000005'), { recursive: true });
+    writeFileSync(path.join(s, 'chunks/c1.json'), JSON.stringify(entries));
+    writeFileSync(path.join(s, 'CURRENT'), JSON.stringify({ generation: '0000000000000005', session_id: id, snapshot_sequence: seq }));
+    writeFileSync(path.join(s, 'generations/0000000000000005/manifest.json'), JSON.stringify({ generation: '0000000000000005',
+      projection_state: { chunks: ['c1'] }, recovery_journal_segment: { first_sequence: seq + 1, path: 'journal/0000000000000006.jsonl' }, snapshot_sequence: seq }));
+  }
+  const records = journal.map((entry, i) => ({ payload: { delta: [{ entry, op: 'append_entry' }] }, sequence: seq + 1 + i, type: 'projection_delta' }));
+  writeFileSync(path.join(s, `journal/${String(seq + 1).padStart(16, '0')}.jsonl`), records.map(line).join(''));
+  writeFileSync(path.join(s, 'meta.json'), JSON.stringify({ session_id: id, start_time: start, child_sessions: [] }));
+  return s;
+}
+
+// `fixture: false` starts from an empty store. `read` (a file read with read_file) and `skills` ({name, status} skill.read
+// calls) go into an extra session after the fixture's.
+export function makeVibeTrial(dir, { read, skills = [], fixture = true } = {}) {
+  if (fixture) cpSync(VIBE_FIXTURE, dir, { recursive: true });
+  else mkdirSync(path.join(dir, VIBE_UNIFIED), { recursive: true });
+  if (read || skills.length) {
+    writeVibeSession(dir, 'ffffffff-0000-4000-8000-000000000001', { entries: [
+      ...skills.map(({ name, status }) => vibeEffect('skill.read', { name }, status)),
+      ...(read ? [vibeEffect('file_system.read_file', { path: `/workspace/${read}` })] : []),
+    ] });
+  }
   return dir;
 }
 

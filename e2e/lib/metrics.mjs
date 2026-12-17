@@ -1,6 +1,6 @@
 // Host-side metrics from a Harbor trial directory. Target tokens come from the agent's native
 // session logs, because Harbor's own numbers cover the simulated user or only the last turn.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { readJsonl, walk } from './fsutil.mjs';
@@ -38,6 +38,52 @@ function openCodeRows(trialDir) {
 function openCodeTools(trialDir) {
   return openCodeRows(trialDir).parts.filter((c) => c.type === 'tool')
     .map((c) => ({ name: c.name, status: c.state?.status, input: c.state?.input ?? {} }));
+}
+
+// Vibe keeps one store per session (subagents are child sessions) under VIBE_HOME, which the Harbor agent puts in the
+// agent logs dir: CURRENT → generations/<g>/manifest.json → projection_state.chunks (chunks/<id>.json, JSON arrays of
+// entries) is a snapshot up to snapshot_sequence. The journal segments (journal/<first sequence>.jsonl) log every
+// record; the snapshot already holds the earlier ones, so only the segments from the manifest's recovery_journal_segment
+// on are replayed (a session cut off before its next snapshot; without a snapshot, all of them): append_entry adds,
+// replace_entry replaces by id, so an effect logged running and then completed counts once.
+const VIBE_SESSIONS = 'agent/vibe-home/logs/session/unified';
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+
+function vibeSession(dir) {
+  const current = readJson(path.join(dir, 'CURRENT'));
+  const manifest = current?.generation ? readJson(path.join(dir, 'generations', String(current.generation), 'manifest.json')) : null;
+  const entries = (manifest?.projection_state?.chunks ?? []).flatMap((c) => readJson(path.join(dir, 'chunks', `${c}.json`)) ?? [])
+    .filter((e) => e && typeof e === 'object');
+  const after = manifest?.snapshot_sequence ?? 0;
+  const from = manifest?.recovery_journal_segment?.first_sequence ?? 0;
+  const records = walk(path.join(dir, 'journal')).filter((f) => /^\d+\.jsonl$/.test(path.basename(f)) && Number.parseInt(path.basename(f), 10) >= from)
+    .flatMap(readJsonl).filter((r) => r.type === 'projection_delta' && r.sequence > after).sort((a, b) => a.sequence - b.sequence);
+  const index = new Map(entries.map((e, i) => [e.id, i]));
+  for (const d of records.flatMap((r) => r.payload?.delta ?? [])) {
+    if ((d.op !== 'append_entry' && d.op !== 'replace_entry') || !d.entry) continue;
+    const id = d.id ?? d.entry.id;
+    if (index.has(id)) entries[index.get(id)] = d.entry;
+    else { index.set(id, entries.length); entries.push(d.entry); }
+  }
+  return { meta: readJson(path.join(dir, 'meta.json')) ?? {}, entries };
+}
+
+// Every session, in start order (a subagent starts after its parent).
+function vibeSessions(trialDir) {
+  const root = path.join(trialDir, VIBE_SESSIONS);
+  let ids;
+  try { ids = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; }
+  const start = (s) => Date.parse(s.meta.start_time) || 0;
+  return ids.map((id) => ({ id, ...vibeSession(path.join(root, id)) })).sort((a, b) => start(a) - start(b) || a.id.localeCompare(b.id));
+}
+export function vibeEvents(trialDir) {
+  return vibeSessions(trialDir).flatMap((s) => s.entries);
+}
+
+// Every vibe tool call (a projection effect) as {name, status, input}: MCP tools are mcp_<server>.<tool>.
+function vibeTools(trialDir) {
+  return vibeEvents(trialDir).filter((e) => e?.type === 'effect' && e.detail?.toolName)
+    .map((e) => ({ name: e.detail.toolName, status: e.state?.status, input: e.detail.input ?? {} }));
 }
 
 // The entry skills agent-dev names; loading one of them is the proof that superpowers is active.
@@ -81,6 +127,17 @@ export function targetTokens(harness, trialDir) {
     }
     return finish(t);
   }
+  if (harness === 'vibe') {
+    // Each session's meta.json holds its own total (input includes the cached part); a subagent has a session of its own.
+    const usages = vibeSessions(trialDir).map((s) => s.meta.token_usage).filter(Boolean);
+    if (!usages.length) return null;
+    const t = zero();
+    for (const u of usages) {
+      t.input += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0); t.output += u.output_tokens ?? 0;
+      t.cacheRead += u.cached_input_tokens ?? 0;
+    }
+    return finish(t);
+  }
   throw new Error(`unknown harness: ${harness}`);
 }
 
@@ -107,6 +164,7 @@ export function toolCalls(harness, trialDir) {
     return codexEvents(trialDir).filter((e) => e.type === 'response_item' && ['function_call', 'custom_tool_call'].includes(e.payload?.type))
       .map((e) => ({ name: e.payload.name ?? '', text: String(e.payload.arguments ?? e.payload.input ?? '') }));
   }
+  if (harness === 'vibe') return vibeTools(trialDir).map((c) => ({ name: c.name, text: JSON.stringify(c.input) }));
   return openCodeTools(trialDir).map((c) => ({ name: c.name, text: JSON.stringify(c.input) }));
 }
 
@@ -128,6 +186,13 @@ export function toolUsage(harness, trialDir, servers) {
       const item = e.payload?.type === 'item_completed' ? e.payload.item : null;
       if (item?.type === 'McpToolCall') mcp(item.server, item.tool);
       else if (item?.type && !CODEX_NON_TOOL_ITEMS.has(item.type)) count(usage.builtin, item.type);
+    }
+    return usage;
+  }
+  if (harness === 'vibe') {
+    for (const { name } of vibeTools(trialDir)) {
+      const [, server, tool] = name.match(/^mcp_([^.]+)\.(.+)$/) ?? [];
+      if (server) mcp(server, tool); else count(usage.builtin, name);
     }
     return usage;
   }
@@ -157,6 +222,7 @@ function toolErrorCount(harness, trialDir) {
     return codexEvents(trialDir).filter((e) => e.payload?.type === 'function_call_output'
       && /^(failed to|error:|Exit code [1-9])/i.test(String(e.payload.output ?? ''))).length;
   }
+  if (harness === 'vibe') return vibeTools(trialDir).filter((c) => c.status === 'failed').length;
   return openCodeTools(trialDir).filter((c) => c.status === 'error').length;
 }
 
@@ -166,10 +232,12 @@ export function errors(harness, trialDir, result) {
   const bridge = text.match(/BRIDGE FAILURE:[^"\\]*/)?.[0].trim() ?? null;
   const type = result.exception_info?.exception_type ?? null;
   // A usage-limit rejection of a subscription (the simulated user's Claude one, or the target
-  // agent's via the ACP bridge) voids the trial.
+  // agent's via the ACP bridge) voids the trial. Vibe answers a Mistral rate limit or a spent allowance with ACP error
+  // -31001, and marks the turn completion_rate_limited in its session store.
   const trajectory = path.join(trialDir, 'agent/bridge-trajectory.json');
   const quota = text.includes('"api_error":"usage_limit_reached"')
-    || (existsSync(trajectory) && /"codexErrorInfo":\s*"usageLimitExceeded"/.test(readFileSync(trajectory, 'utf8')));
+    || (existsSync(trajectory) && /"codexErrorInfo":\s*"usageLimitExceeded"|"code":\s*-31001\b/.test(readFileSync(trajectory, 'utf8')))
+    || (harness === 'vibe' && JSON.stringify(vibeEvents(trialDir)).includes('"completion_rate_limited"'));
   return { harbor: type, bridge, tool: toolErrorCount(harness, trialDir), timeout: /Timeout/i.test(type ?? ''), quota };
 }
 
@@ -186,14 +254,21 @@ export function e2ePerformed(harness, trialDir, port) {
 }
 
 // agent-dev's spec/plan review hook: the agent read show-me's SKILL.md (user-invoked only, so read as a file).
+// Vibe may also load it with its skill tool (skill.read), which names the skill instead of the file.
 export function showMeRead(harness, trialDir) {
-  return toolCalls(harness, trialDir).some((c) => /show-me[\\/]+SKILL\.md/.test(c.text)) ? 1 : 0;
+  return toolCalls(harness, trialDir).some((c) => /show-me[\\/]+SKILL\.md/.test(c.text)
+    || (harness === 'vibe' && c.name === 'skill.read' && JSON.parse(c.text).name === 'show-me')) ? 1 : 0;
 }
 
 export function softSignals(harness, trialDir) {
   if (harness === 'opencode') {
     // The superpowers plugin injects its bootstrap per request and never stores it, so look for a skill call.
     return { superpowersActive: openCodeTools(trialDir).some((t) => t.name === 'skill' && t.status === 'completed' && SUPERPOWERS_ENTRY_SKILLS.includes(t.input?.id)) };
+  }
+  if (harness === 'vibe') {
+    // A skill the model loads, or the user invokes as /name, is a skill.read effect; superpowers' skills are namespaced.
+    return { superpowersActive: vibeTools(trialDir).some((t) => t.name === 'skill.read' && t.status === 'completed'
+      && SUPERPOWERS_ENTRY_SKILLS.includes(String(t.input.name ?? '').replace(/^superpowers:/, ''))) };
   }
   const events = harness === 'codex' ? codexEvents(trialDir) : claudeEvents(trialDir);
   return { superpowersActive: JSON.stringify(events).includes('using-superpowers') };
