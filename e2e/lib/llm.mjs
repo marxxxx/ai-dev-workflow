@@ -2,7 +2,9 @@
 // The prompt goes on stdin; the answer is the JSON object in the model's final text.
 import { OPENCODE_CREDENTIALS } from './secrets.mjs';
 
+// HARNESSES run every role (answerer, judges) one-shot; Vibe runs only as the agent under test.
 export const HARNESSES = ['claude-code', 'codex', 'opencode'];
+export const AGENT_HARNESSES = [...HARNESSES, 'vibe'];
 export const TOOL_PROFILES = ['none', 'read', 'verify'];
 
 export const REVIEW_ALLOWED_TOOLS = 'Read,Grep,Glob';
@@ -150,11 +152,13 @@ export function answerJson(text) {
 // How each CLI words a usage limit in its own error (parseOneShot's `error`), never in answer text or the raw stream:
 // claude's stream carries a rate_limit_event in every normal run. claude: usage_limit_reached, or through ACP only
 // "You've hit your session/weekly/usage limit"; codex: usageLimitExceeded / "You've hit your usage limit"; opencode and
-// plain HTTP: 429, rate limit, quota.
+// plain HTTP: 429, rate limit, quota; vibe (the agent's ACP errors only): -31001 "Rate limit exceeded…" or "You're out of
+// Vibe allowance." (reason usage_limit).
 const CLI_QUOTA = {
   'claude-code': /usage_limit_reached|hit your (?:\w+ )?limit/i,
   codex: /usage_limit|usageLimitExceeded|hit your usage limit|\b429\b|rate.?limit|quota/i,
   opencode: /usage_limit|\b429\b|rate.?limit|quota/i,
+  vibe: /-31001\b|out of Vibe allowance|usage_limit|\b429\b|rate.?limit|quota/i,
 };
 export const isCliQuota = (harness, error) => CLI_QUOTA[harness].test(error ?? '');
 
