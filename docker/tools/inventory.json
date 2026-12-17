@@ -5,12 +5,12 @@
   },
   "npmPackages": {
     "@azure-devops/mcp": "2.11.1",
-    "@playwright/mcp": "0.0.86",
-    "@upstash/context7-mcp": "4.9.9",
+    "@playwright/mcp": "0.0.87",
+    "@upstash/context7-mcp": "4.9.13",
     "ccusage": "20.1.3",
     "jsonc-parser": "3.3.1",
-    "playwright": "1.66.0-alpha-2026-11-18",
-    "pnpm": "12.28.0",
+    "playwright": "1.66.0-alpha-2026-12-10",
+    "pnpm": "12.29.0",
     "smol-toml": "1.9.1",
     "typescript": "7.0.2",
     "typescript-language-server": "6.1.0",
@@ -28,22 +28,22 @@
     "acpx": "0.26.0"
   },
   "buildNpmPackages": {
-    "@devcontainers/cli": "0.92.0"
+    "@devcontainers/cli": "0.93.0"
   },
   "systemTools": {
     "azureCliDebianPackage": "2.94.1-1~bookworm",
     "azureDevOpsCliExtension": "1.0.12",
-    "containerdDebianPackage": "2.4.2-4~debian.12~bookworm",
+    "containerdDebianPackage": "2.4.3-1~debian.12~bookworm",
     "dockerBuildxDebianPackage": "0.39.1-1~debian.12~bookworm",
-    "dockerCeDebianPackage": "5:29.10.1-1~debian.12~bookworm",
-    "dockerCliDebianPackage": "5:29.10.1-1~debian.12~bookworm",
+    "dockerCeDebianPackage": "5:29.10.2-1~debian.12~bookworm",
+    "dockerCliDebianPackage": "5:29.10.2-1~debian.12~bookworm",
     "dockerComposeDebianPackage": "5.8.1-1~debian.12~bookworm",
     "tea": "0.16.0",
-    "uv": "0.13.14"
+    "uv": "0.13.17"
   },
   "sourceRevisions": {
-    "serena": "09b14b9bdb688bb911d7084b729283fe38de913c",
-    "superpowers": "22f0b463e7a5e579904dd6211a520321035526f7"
+    "serena": "15c49a362957deeb31adacabe482ec1e32b1667c",
+    "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195"
   },
   "derivedImages": {
     "dotnetSdk": "10.0.405",
@@ -77,7 +77,7 @@
     "auditMinSeverity": "high"
   },
   "coreRefresh": {
-    "date": "2026-12-10",
+    "date": "2026-12-17",
     "openAdvisories": [
       "GHSA-xcx6-jx8p-x3h5"
     ]
