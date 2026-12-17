@@ -34,6 +34,11 @@ test('the dind scan composition is the generic one plus docker-in-docker', () =>
   assert.throws(() => fixtureConfig({ stack: 'go', baseImage: 'b' }), /stack/);
 });
 
+test('every composition carries the mistral-vibe Feature', () => {
+  assert.ok(Object.keys(fixtureConfig({ stack: 'node', baseImage: 'b' }).features).includes('./mistral-vibe'));
+  assert.ok(PUBLISHED_COMPOSITION.includes('mistral-vibe'));
+});
+
 // Nothing is published unscanned: the image `build.mjs published` builds and scan.mjs --published scans carries them all.
 test('the published composition is every Feature in features/src', () => {
   assert.deepEqual([...PUBLISHED_COMPOSITION].sort(), readdirSync(path.join(featuresDir, 'src')).sort());

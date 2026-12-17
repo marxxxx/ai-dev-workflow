@@ -7,7 +7,7 @@ import path from 'node:path';
 import { HOST_GIT_MOUNT, OUTBOX_DIR, OUTBOX_MOUNT, WORKSPACE_VOLUME_MOUNT } from '../agent-src/lib/constants.mjs';
 import { copyFeatures } from '../features/run-tests.mjs';
 
-const COMMON = ['toolstack', 'claude-code', 'codex', 'opencode', 'superpowers', 'serena', 'playwright', 'context7', 'github-cli', 'tea', 'azure-cli'];
+const COMMON = ['toolstack', 'claude-code', 'codex', 'opencode', 'mistral-vibe', 'superpowers', 'serena', 'playwright', 'context7', 'github-cli', 'tea', 'azure-cli'];
 // The images verify-runtime.sh runs. No docker-in-docker: its smoke is the Feature test.
 export const TEST_COMPOSITIONS = {
   generic: COMMON,
