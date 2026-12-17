@@ -244,7 +244,10 @@ test('pypiReleases keeps the final X.Y.Z releases with a live file, timed by the
     '3.3.0': [],
   } });
   assert.deepEqual(r, { time: { '3.2.10': t1, '3.2.9': t1 }, versions: ['3.2.9', '3.2.10'], distTags: { latest: '3.2.10' } });
-  assert.deepEqual(pypiReleases({}), { time: {}, versions: [], distTags: {} });
+  for (const json of [{}, null, { releases: null }, { releases: [] }, { releases: 'x' }]) {
+    assert.throws(() => pypiReleases(json), { message: 'no releases in the PyPI answer' }, JSON.stringify(json));
+  }
+  assert.deepEqual(pypiReleases({ releases: {} }), { time: {}, versions: [], distTags: {} });
 });
 
 const VIBE_FEATURES = {
@@ -275,6 +278,14 @@ test('refresh looks a PyPI harness up on PyPI and moves its version option withi
   assert.ok(result.majors.includes('mistral-vibe 4.0.0 is out'));
   assert.deepEqual(result.problems, []);
   assert.ok(fs.readFileSync(file, 'utf8').includes(`"${R}/mistral-vibe:1.0.0": { "version": "3.2.5" }`));
+});
+
+test('refresh reports a PyPI answer without releases and keeps the pin', async () => {
+  const { root, file } = project(vibeDevcontainer('{ "version": "3.2.4" }'));
+  const result = await refresh(root, opts(fakeRun().run, { features: VIBE_FEATURES, fetchJson: async () => ({}) }));
+  assert.deepEqual(result.problems, ['mistral-vibe: no releases in the PyPI answer']);
+  assert.deepEqual(result.changes.filter((c) => c.startsWith('mistral-vibe')), []);
+  assert.equal(fs.readFileSync(file, 'utf8').includes(`"${R}/mistral-vibe:1.0.0": { "version": "3.2.4" }`), true);
 });
 
 test('refresh keeps a PyPI harness pin when the PyPI lookup fails', async () => {
@@ -327,7 +338,7 @@ test('fetchJsonInNode GETs in a child node with the env proxy and the system CA 
   assert.equal(args[0], '--use-system-ca');
   assert.equal(args[1], '-e');
   assert.match(args[2], /fetch\(url, \{ headers: \{ Accept: 'application\/json' \}, signal: AbortSignal\.timeout\(Number\(ms\)\) \}\)/);
-  assert.deepEqual(args.slice(3), ['https://pypi.org/pypi/mistral-vibe/json', '30000']);
+  assert.deepEqual(args.slice(3), ['--', 'https://pypi.org/pypi/mistral-vibe/json', '30000']);
   assert.equal(options.env.NODE_USE_ENV_PROXY, '1');
   assert.equal(options.env.PATH, process.env.PATH, 'the rest of the environment (proxies, NODE_EXTRA_CA_CERTS) passes on');
   assert.equal(options.shell, undefined);
@@ -341,8 +352,13 @@ test('fetchJsonInNode throws the child\'s reason, or names an answer that is not
   await assert.rejects(fetchJsonInNode('https://pypi.org/pypi/x/json', { run: html }), { message: 'unexpected answer from https://pypi.org/pypi/x/json (not JSON)' });
 });
 
-test('the child script of fetchJsonInNode is valid JavaScript', () => {
+test('the child script of fetchJsonInNode is valid JavaScript', async () => {
   const calls = [];
-  fetchJsonInNode('http://x/json', { run: async (cmd, args) => { calls.push(args[2]); return { status: 0, stdout: '{}', stderr: '' }; } });
+  await fetchJsonInNode('http://x/json', { run: async (cmd, args) => { calls.push(args[2]); return { status: 0, stdout: '{}', stderr: '' }; } });
   assert.doesNotThrow(() => new Function(calls[0]));
+});
+
+test('the child of fetchJsonInNode reads a URL that looks like a node option as the URL', async () => {
+  // Real child, no network: the script receives '--version' as the URL and fails with one line, exit 2.
+  await assert.rejects(fetchJsonInNode('--version'), (err) => /^cannot reach --version \(.+\)$/.test(err.message));
 });

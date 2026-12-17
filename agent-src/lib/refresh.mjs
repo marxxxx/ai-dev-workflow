@@ -61,12 +61,14 @@ export function pickHarnessVersion({ time, versions, distTags, major: wanted, mi
 /**
  * A PyPI project's JSON (`https://pypi.org/pypi/<name>/json`) in the shape `pickHarnessVersion` takes: the final
  * `X.Y.Z` releases that still have a file that is not yanked (pre-, post- and dev releases never count), each
- * timed by its first upload; `distTags.latest` is the newest of them.
+ * timed by its first upload; `distTags.latest` is the newest of them. An answer without a `releases` object throws.
  */
 export function pypiReleases(json) {
+  const releases = json?.releases;
+  if (!releases || typeof releases !== 'object' || Array.isArray(releases)) throw new Error('no releases in the PyPI answer');
   const time = {};
   const versions = [];
-  for (const [version, files] of Object.entries(json?.releases ?? {})) {
+  for (const [version, files] of Object.entries(releases)) {
     const live = Array.isArray(files) ? files.filter((file) => file && !file.yanked) : [];
     if (!SEMVER.test(version) || !live.length) continue;
     versions.push(version);
@@ -82,13 +84,17 @@ const pypiUrl = (name) => `${(process.env.ADW_PYPI_URL || 'https://pypi.org/pypi
 
 const FETCH_TIMEOUT_MS = 30_000;
 
-// The GET of fetchJsonInNode, run as `node -e`: the body on stdout, a one-line reason on stderr and exit 2 on failure.
+// The GET of fetchJsonInNode, run as `node -e`: the body on stdout, a one-line reason on stderr and exit 2 on any failure
+// (everything runs inside the catch, so no crash prints a stack instead). `--` keeps the URL from being read as a node option.
 const FETCH_SCRIPT = [
   'const [url, ms] = process.argv.slice(1);',
-  "fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(Number(ms)) })",
-  '  .then(async (r) => { const body = await r.text(); if (!r.ok) throw new Error(`HTTP ${r.status} from ${url}`); process.stdout.write(body); })',
-  "  .catch((err) => { const why = err.message.startsWith('HTTP ') ? err.message : `cannot reach ${url} (${err.cause?.code || err.cause?.message || err.message})`;",
-  '    process.stderr.write(why + "\\n"); process.exitCode = 2; });',
+  '(async () => {',
+  "  const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(Number(ms)) });",
+  '  const body = await r.text();',
+  '  if (!r.ok) throw new Error(`HTTP ${r.status} from ${url}`);',
+  '  process.stdout.write(body);',
+  "})().catch((err) => { const why = err.message.startsWith('HTTP ') ? err.message : `cannot reach ${url} (${err.cause?.code || err.cause?.message || err.message})`;",
+  '  process.stderr.write(why + "\\n"); process.exitCode = 2; });',
 ].join('\n');
 
 /** Runs a command without a shell (process.execPath needs none, also on Windows); resolves `{ status, stdout, stderr }`. */
@@ -106,7 +112,7 @@ const execFileRun = (cmd, args, options) => new Promise((resolve) => {
  * injectable for tests.
  */
 export async function fetchJsonInNode(url, { run = execFileRun, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
-  const result = await run(process.execPath, ['--use-system-ca', '-e', FETCH_SCRIPT, url, String(timeoutMs)], {
+  const result = await run(process.execPath, ['--use-system-ca', '-e', FETCH_SCRIPT, '--', url, String(timeoutMs)], {
     env: { ...process.env, NODE_USE_ENV_PROXY: '1' }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs + 10_000, windowsHide: true,
   });
   if (result.status !== 0) throw new Error(reason(result));
