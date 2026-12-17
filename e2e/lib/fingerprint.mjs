@@ -16,13 +16,16 @@ export function buildFingerprint({ config, harness, task, verifierHash, seed = s
   const inventory = path.join(root, 'docker/tools/inventory.json');
   const inv = JSON.parse(readFileSync(inventory, 'utf8'));
   const baseImage = config.tasks[task].baseImage;
-  // A single-harness seed holds one of the three; the others stay null so fingerprints remain comparable.
+  // A single-harness seed holds one of the three; the others stay null so fingerprints remain comparable. Vibe reads the
+  // .agents skill Codex does: a vibe run records it as skill.vibe, and only a vibe run has that key.
   const skill = (p) => { const f = path.join(seed, p, 'skills/agent-dev/SKILL.md'); return existsSync(f) ? sha256File(f) : null; };
+  const vibe = harness === 'vibe';
   const includes = walk(path.join(seed, '.agents/includes')).sort().map(sha256File).join(':');
   return {
     adw: { version: JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version,
       sha: exec('git', ['rev-parse', 'HEAD']).trim(), dirty: exec('git', ['status', '--porcelain']).trim() !== '' },
-    skill: { claude: skill('.claude'), codex: skill('.agents'), opencode: skill('.opencode'), includes },
+    skill: { claude: skill('.claude'), codex: vibe ? null : skill('.agents'), opencode: skill('.opencode'),
+      ...(vibe ? { vibe: skill('.agents') } : {}), includes },
     image: { ref: baseImage, id: exec('docker', ['image', 'inspect', '--format', '{{.Id}}', baseImage]).trim(),
       inventory: sha256File(inventory), harnessVersion: harnessVersion(config, harness, inventory),
       superpowers: inv.sourceRevisions.superpowers },

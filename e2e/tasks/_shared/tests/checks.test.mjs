@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discardPlanRecorded, evaluateContract, runOwnTests, testCommand } from './checks.mjs';
+import { discardPlanRecorded, evaluateContract, harnessesInTree, runOwnTests, testCommand } from './checks.mjs';
 
 const spec = `## Approved Spec\n${'x'.repeat(420)}`;
 const good = {
@@ -13,7 +13,7 @@ const good = {
   projectJson: JSON.stringify({ agentDev: { discardPlan: true } }),
   plansLeft: [],
   hostBranches: ['1_due_dates'],
-  harnessSkills: ['.claude/skills/agent-dev/SKILL.md'],
+  seedHarnesses: ['claude-code'],
 };
 
 test('a correct run passes every verifier-side contract check', () => {
@@ -23,9 +23,21 @@ test('a correct run passes every verifier-side contract check', () => {
 });
 
 test('only_own_harness fails unless exactly one harness has the agent-dev skill', () => {
-  for (const harnessSkills of [[], ['.claude/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/SKILL.md']]) {
-    assert.equal(evaluateContract({ ...good, harnessSkills }).only_own_harness, 0);
+  for (const seedHarnesses of [[], ['claude-code', 'codex']]) {
+    assert.equal(evaluateContract({ ...good, seedHarnesses }).only_own_harness, 0);
   }
+  for (const h of ['claude-code', 'codex', 'opencode', 'vibe']) assert.equal(evaluateContract({ ...good, seedHarnesses: [h] }).only_own_harness, 1, h);
+});
+
+test('harnessesInTree tells Codex and Vibe apart by Codex\'s openai.yaml next to the shared .agents skill', () => {
+  const other = ['README.md', '.agents/includes/ticketing.md', '.agents/skills/show-me/SKILL.md'];
+  assert.deepEqual(harnessesInTree([...other, '.claude/skills/agent-dev/SKILL.md']), ['claude-code']);
+  assert.deepEqual(harnessesInTree([...other, '.opencode/skills/agent-dev/SKILL.md']), ['opencode']);
+  assert.deepEqual(harnessesInTree([...other, '.agents/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/agents/openai.yaml']), ['codex']);
+  assert.deepEqual(harnessesInTree([...other, '.agents/skills/agent-dev/SKILL.md']), ['vibe']);
+  assert.deepEqual(harnessesInTree(other), []);
+  assert.deepEqual(harnessesInTree(['.claude/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/SKILL.md', '.opencode/skills/agent-dev/SKILL.md']),
+    ['claude-code', 'vibe', 'opencode']);
 });
 
 test('host_pushed fails when the PR branch is not in the host outbox', () => {

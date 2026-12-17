@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, mkdirSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openCodeExport, stageSecrets, scanForSecrets, redactSecrets, scrubSecretsInTree, removeOpenCodeDbCredentials, secretLeaves } from './secrets.mjs';
+import { openCodeExport, stageSecrets, scanForSecrets, redactSecrets, scrubSecretsInTree, removeOpenCodeDbCredentials, removeVibeEnvFiles, secretLeaves,
+  trialEnv } from './secrets.mjs';
 
 // Windows has no POSIX file modes, so the 0600 check cannot hold there.
 test('stageSecrets copies auth files 0600, exposes env and cleans up', { skip: process.platform === 'win32' && 'no POSIX file modes on Windows' }, () => {
@@ -212,4 +213,41 @@ test('stageSecrets does not treat account ids or last_refresh as secrets', () =>
 test('openCodeExport rejects an empty export and names the source and the command', () => {
   assert.throws(() => openCodeExport('[]', 'oc.json'), /oc\.json has no logins.*\(umask 077; opencode auth export > oc\.json\)/);
   assert.equal(openCodeExport('[{"id":"c"}]', 'oc.json').length, 1);
+});
+
+test('stageSecrets stages the Mistral key of the OpenCode export as MISTRAL_API_KEY, a secret value', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
+  try {
+    const entries = [{ id: 'cred_1', integrationID: 'openrouter', label: 'API key', active: true, value: { type: 'key', key: 'sk-or-9' } },
+      { id: 'cred_2', integrationID: 'mistral', label: 'Mistral', active: true, value: { type: 'key', key: 'mk-mistral-5' } }];
+    writeFileSync(path.join(dir, 'oc.json'), JSON.stringify(entries));
+    const config = { root: dir, auth: { claudeEnvFile: 'none.env', codexAuthJson: path.join(dir, 'missing.json'), opencodeCredentials: path.join(dir, 'oc.json') } };
+    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
+    assert.equal(s.env.MISTRAL_API_KEY, 'mk-mistral-5');
+    assert.ok(s.values.includes('mk-mistral-5'));
+    s.cleanup();
+    writeFileSync(path.join(dir, 'oc.json'), JSON.stringify(entries.slice(0, 1)));
+    const without = stageSecrets({ config, invocationDir: path.join(dir, 'inv2') });
+    assert.equal(Object.hasOwn(without.env, 'MISTRAL_API_KEY'), false);
+    without.cleanup();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('trialEnv hands the Mistral key to Harbor for a vibe trial only', () => {
+  const staged = { CLAUDE_CODE_OAUTH_TOKEN: 't', OPENCODE_CREDENTIALS_PATH: '/s/oc.json', MISTRAL_API_KEY: 'mk' };
+  assert.equal(trialEnv(staged, 'vibe').MISTRAL_API_KEY, 'mk');
+  for (const harness of ['claude-code', 'codex', 'opencode']) {
+    assert.deepEqual(trialEnv(staged, harness), { CLAUDE_CODE_OAUTH_TOKEN: 't', OPENCODE_CREDENTIALS_PATH: '/s/oc.json' }, harness);
+  }
+  assert.equal(Object.hasOwn(staged, 'MISTRAL_API_KEY'), true, 'the staged env is left as is');
+});
+
+test('removeVibeEnvFiles deletes the .env of every vibe-home and nothing else', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
+  try {
+    const files = ['t1/agent/vibe-home/.env', 't2/agent/vibe-home/.env', 't1/agent/vibe-home/config.toml', 't1/agent/.env', 't1/verifier/.env'];
+    for (const f of files) { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), 'MISTRAL_API_KEY=mk'); }
+    assert.deepEqual(removeVibeEnvFiles(dir).sort(), [path.join(dir, files[0]), path.join(dir, files[1])]);
+    assert.deepEqual(files.map((f) => existsSync(path.join(dir, f))), [false, false, true, true, true]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
