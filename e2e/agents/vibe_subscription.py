@@ -18,15 +18,22 @@ import tempfile
 from pathlib import Path
 from typing import override
 
+from harbor.agents.capabilities import AgentCapabilities
 from harbor.agents.installed.vibe import Vibe
 from harbor.agents.protocols import ACPAgentMixin
 from harbor.environments.base import BaseEnvironment
+from harbor.models.bridge import BridgeKind
 
 IMAGE_BINARY = "/opt/agent-tools/node_modules/.bin/vibe"
 IMAGE_HARNESS = "/opt/agent-tools/harness/vibe/"
 
 
 class VibeSubscription(Vibe, ACPAgentMixin):
+    # Harbor creates a trial's bridge only for a target that declares it (BaseBridge.create); Harbor's Vibe declares none.
+    capabilities = AgentCapabilities.model_validate(
+        {**Vibe.capabilities.model_dump(), "bridges": frozenset({BridgeKind.ACP})}
+    )
+
     @property
     def _acp_vibe_home(self) -> str:
         return (self.environment_logs_dir / "vibe-home").as_posix()
