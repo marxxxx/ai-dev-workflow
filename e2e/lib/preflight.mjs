@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { harnessVersion } from './config.mjs';
+import { trialEnv } from './secrets.mjs';
 
 const defaultExec = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -31,8 +32,10 @@ function vibeProbe(h, { env, image, spawn }) {
 }
 
 // One-line model probe through the host CLI of each harness (vibe: in `image`); returns an error string or null.
+// Each probe gets the staged env its harness's trials get (trialEnv): only Vibe's sees the Mistral key.
 export function defaultProbe(harness, config, { env = {}, model, image, spawn = spawnSync } = {}) {
   const h = { ...config.harnesses[harness], ...(model ? { model } : {}) };
+  env = trialEnv(env, harness);
   if (harness === 'vibe') return vibeProbe(h, { env, image, spawn });
   const [cmd, args] = harness === 'claude-code' ? ['claude', ['-p', '--model', h.model, 'Antworte nur mit OK']]
     : harness === 'codex' ? ['codex', ['exec', '--skip-git-repo-check', '-m', h.model.split('/').pop(), 'Antworte nur mit OK']]

@@ -161,3 +161,15 @@ test('the vibe probe fails when Vibe falls back from an unknown model to its def
   const spawn = () => ({ status: 0, stdout: vibeJson('OK'), stderr: `${notice}\n` });
   assert.equal(defaultProbe('vibe', config, { env: {}, image: 'img-x', model: 'bogus-model-x', spawn }), notice);
 });
+
+test('only the vibe probe gets the Mistral key; the host CLI probes get the env their trials get', () => {
+  const seen = {};
+  const spawn = (h) => (cmd, args, opts) => { seen[h] = opts.env; return { status: 0, stdout: h === 'vibe' ? vibeJson('OK') : 'OK', stderr: '' }; };
+  const env = { MISTRAL_API_KEY: 'mk-secret-1', CLAUDE_CODE_OAUTH_TOKEN: 'tok' };
+  for (const h of ['claude-code', 'codex', 'opencode', 'vibe']) assert.equal(defaultProbe(h, config, { env, image: 'img-x', spawn: spawn(h) }), null, h);
+  for (const h of ['claude-code', 'codex', 'opencode']) {
+    assert.notEqual(seen[h].MISTRAL_API_KEY, 'mk-secret-1', h);
+    assert.equal(seen[h].CLAUDE_CODE_OAUTH_TOKEN, 'tok', h);
+  }
+  assert.equal(seen.vibe.MISTRAL_API_KEY, 'mk-secret-1');
+});
