@@ -27,6 +27,10 @@
     "version": "1.0.0",
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
+  "mistral-vibe": {
+    "version": "1.0.0",
+    "hash": "sha256:967d343126bdaf84ca1b44cacc28144bba66100e50341a5b381d13827e910b63"
+  },
   "node-stack": {
     "version": "1.0.1",
     "hash": "sha256:d4c23d8e20df1416e83265e9f14916cc9969630583517d9cd0b6bfdbfcc1b257"

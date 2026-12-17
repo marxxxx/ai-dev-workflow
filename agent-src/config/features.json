@@ -11,6 +11,7 @@
     "docker-in-docker": "1.0.0",
     "dotnet-stack": "1.0.4",
     "github-cli": "1.0.0",
+    "mistral-vibe": "1.0.0",
     "node-stack": "1.0.1",
     "opencode": "1.0.2",
     "playwright": "1.0.0",
@@ -31,6 +32,11 @@
     "opencode": {
       "package": "@opencode/cli",
       "version": "2.5.1"
+    },
+    "mistral-vibe": {
+      "package": "mistral-vibe",
+      "version": "3.2.4",
+      "registry": "pypi"
     }
   }
 }

@@ -336,6 +336,11 @@ function fakeSources(overrides = {}) {
     nodeReleases: async () => [],
     npmAudit: async () => ({ vulnerabilities: {} }),
     ghcrImageDigest: async () => null,
+    // The pinned release only: no PyPI harness update unless a test overrides it.
+    pypiProject: async name => {
+      assert.equal(name, 'mistral-vibe');
+      return { releases: { '3.2.4': [{ yanked: false }] } };
+    },
     ...overrides,
   };
 }
@@ -811,7 +816,7 @@ test('mistral-vibe is a PyPI harness: pins.env with uv, a registry entry, no npm
   assert.deepEqual(lines, ['PACKAGE=mistral-vibe', `UV_VERSION=${inventory.systemTools.uv}`, 'VERSION=3.2.4']);
   const { harnesses } = JSON.parse(renderFeaturesConfig(inventory, {}));
   assert.deepEqual(harnesses['mistral-vibe'], { package: 'mistral-vibe', version: '3.2.4', registry: 'pypi' });
-  const rendered = renderDerivedFiles(inventory, Object.fromEntries(pinnedFiles.filter(file => !file.includes('mistral-vibe')).map(file => [file, readFileSync(path.join(dockerDir, file), 'utf8')])));
+  const rendered = renderDerivedFiles(inventory, Object.fromEntries(pinnedFiles.map(file => [file, readFileSync(path.join(dockerDir, file), 'utf8')])));
   assert.ok(!('../features/src/mistral-vibe/package.json' in rendered));
   assert.ok('../features/src/mistral-vibe/pins.env' in rendered);
   assert.ok(FEATURE_IDS.indexOf('mistral-vibe') === FEATURE_IDS.indexOf('opencode') + 1);
