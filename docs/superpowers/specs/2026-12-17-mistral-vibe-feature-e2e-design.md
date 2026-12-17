@@ -262,3 +262,70 @@ building.
 - Vibe is in the default E2E harness set (same Mistral key as OpenCode); its preflight probe runs in the test image.
 - The plan starts with the `vibe-acp` go/no-go spike.
 - This repo's own `.devcontainer/` is left unchanged.
+
+## Spike findings (vibe-acp)
+
+Go. Vibe 3.2.4 in the published base image, installed as `install.sh` will (uv 0.13.14, `uv tool install --python 3.12
+mistral-vibe==3.2.4` into `/opt/agent-tools/harness/vibe/{tools,bin}`, run as `dev`), driven by `acpx@0.26.0 --agent
+vibe-acp --approve-all` in a `/workspace` listed in `trusted_folders.toml`:
+
+- **Loaded through `vibe-acp`:** the superpowers symlink in `$VIBE_HOME/plugins/` (15 skills, namespaced
+  `superpowers:<name>`, e.g. `superpowers:brainstorming`; `SessionStart` hook ignored with a warning), the user-config
+  MCP server (`mcp_context7` with `query_docs`, `resolve_library_id`), the project skill `.agents/skills/hello` (bare
+  name `hello`) and `AGENTS.md`. `session/new` returns `_meta.workspace_trust.status: "trusted"`.
+- **Skill loads in the store:** a model-loaded skill is an `effect` with `detail.toolName: "skill.read"`,
+  `detail.input.name` (`"superpowers:brainstorming"`), `state.status: "completed"`. `vibe.skill_invocation` exists only
+  for a *user-typed* `/name`: `userDisplayContent.content[{type: "vibe.skill_invocation", name}]` on the user message
+  (it is also rendered as a `skill.read` effect). `superpowersActive` therefore reads completed `skill.read` effects
+  and strips the `superpowers:` prefix before matching `SUPERPOWERS_ENTRY_SKILLS`. `tool-calls.jsonl` maps a tool
+  call id to `plugin_name: "superpowers"`.
+- **Session store** (`$VIBE_HOME/logs/session/unified/<session-id>/`, format
+  `mistral.vibe.unified-session-store/v1`): `CURRENT` (`{generation, …}`) → `generations/<generation>/manifest.json`
+  → `projection_state.chunks` / `checkpoint.chunks` / `runtime_state.chunks`, each `chunks/<sha256>.json` (a JSON
+  array). Projection entries: `type` `message` (`role`, `content[].text`), `reasoning`, `effect` (`detail.toolName`,
+  `detail.input`, `state.status` `completed|failed`, `state.error {code, message}`). The manifest's
+  `recovery_journal_segment` is the next (usually empty) `journal/<seq>.jsonl`; earlier records are in the lower
+  segments. Runtime-state chunk: `[{tool_groups[{name, tools}], skills, …}]`.
+- **Tool names:** MCP tools `mcp_<server>.<tool>` (`mcp_context7.resolve_library_id`), built-ins
+  `file_system.read_file`, `file_system.bash`, …, `skill.read`, `search_tool_functions` (tool discovery).
+  A failed call: `state.status: "failed"`, `state.error.code: "tool_failed"`. ACP mirrors this in
+  `tool_call(_update)` with `_meta.tool_name` and `status: "failed"`.
+- **Token usage:** `meta.json` `token_usage {input_tokens, output_tokens, total_tokens, cached_input_tokens}`
+  (session total; `child_sessions` lists subagents), the same in `listing-summary.json` `entry.session.tokenUsage`, and
+  per turn in the ACP `session/prompt` result `usage {totalTokens, inputTokens, outputTokens, cachedReadTokens}`.
+  Model in `meta.json` `config.model_name`.
+- **Rate limits** (source, not observed): ACP error code `-31001`, message `Rate limit exceeded…` or
+  `You're out of Vibe allowance.` (`data.reason: "usage_limit"`); projection turn error `completion_rate_limited`.
+- **`vibe mcp add` shape:** `[[mcp_servers]]` with `name`, `transport = "stdio"`, `command`, `args = [...]`,
+  optional `startup_timeout_sec`/`tool_timeout_sec` (floats), and `[mcp_servers.env]` `K = "V"`. Re-adding an
+  identical server: "already configured", exit 0; same name with other values: exit 1. So an update is
+  `vibe mcp remove NAME` then `add` (`remove` of an unknown name exits 0). `vibe mcp add` also creates
+  `trusted_folders.toml` (`trusted = []`, `untrusted = []`) if missing.
+- **MCP server environment: not inherited.** Stdio servers start from the MCP SDK allowlist (`HOME`, `LOGNAME`,
+  `PATH`, `SHELL`, `TERM`, `USER`) plus their `env`; a variable set only on `vibe-acp` (and `MISTRAL_API_KEY`) did not
+  reach the server. `adw-configure` must pass `envVars` and `NETWORK_ENV` explicitly with `--env`.
+- **Settings:** `VIBE_ENABLE_UPDATE_CHECKS=false` and `VIBE_ENABLE_SYSTEM_TRUST_STORE=true` are accepted under
+  `VIBE_STRICT_CONFIG=1` and show as effective in `export.json` `config`. `enable_system_trust_store` already defaults
+  to `true` (truststore reads `/etc/ssl/certs/ca-certificates.crt`, so a CA added with `update-ca-certificates` is
+  honored); the explicit variable is harmless. Vibe has no `vibe config show`; `vibe -p … --output-dir DIR` writes
+  the effective config to `DIR/export.json`.
+- **Connectors: must be off for trials.** With an API key, Vibe enables the account's Mistral connectors by default
+  (here: GitHub, Gmail, Slack, calendars, SharePoint, Atlassian, …) as tools. `VIBE_ENABLE_CONNECTORS=false` removes
+  them (verified through `vibe-acp`); the Harbor agent, `adw e2e` and the preflight probe set it. Also on by default
+  and worth a decision: `enable_telemetry`, `enable_pr_monitoring` (watches `gh pr create`), session title generation
+  (an extra model call).
+- **Model:** model key `mistral-large-4-0` (built-in, works with `VIBE_ENABLE_MODEL_CATALOG=false`); the catalog adds
+  the alias `mistral-large-4`. Use `mistral-large-4-0` in `e2e/config.json`. `vibe-acp` takes the model from env
+  `VIBE_ACTIVE_MODEL` (aliases resolve; an unknown value falls back to the default silently) or ACP
+  `session/set_config_option {configId: "model", value}` (unknown value: error `-32602`), which **persists**
+  `active_model` to `$VIBE_HOME/config.toml`; `session/set_model` is not implemented (`-32601`). Use the env variable,
+  and read the effective model from `session/new` `configOptions[id=model].currentValue` or `meta.json`.
+- **ACP session:** default mode `accept-edits` (modes `ask`, `accept-edits`, `auto-approve`); acpx `--approve-all`
+  answers the permission requests. Auth: `MISTRAL_API_KEY` in the environment worked; no `authenticate` call needed.
+- **`vibe -p "…" --output json`:** stdout is a JSON array of projection entries; the answer is the last
+  `{type: "message", role: "assistant"}` entry's `content[].text`; exit 0. `--output-dir DIR` adds `export.json`
+  (`usage`, `outcome: "finished"`, `exit_code`, `error`, `warnings[{message, source}]`, `config`, `vibe_version`).
+  The spike's probe: `VIBE_ACTIVE_MODEL=mistral-large-4-0 vibe -p "Reply with exactly: OK" --output json --max-turns 1`
+  (`--model ALIAS` per `vibe --help`, not tried).
+- **Install:** `uv tool install` creates three binaries: `vibe`, `vibe-acp`, `vibe-app-server` (only the first two
+  are linked).
