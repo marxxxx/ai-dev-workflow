@@ -44,26 +44,29 @@ function openCodeTools(trialDir) {
 // agent logs dir: CURRENT → generations/<g>/manifest.json → projection_state.chunks (chunks/<id>.json, JSON arrays of
 // entries) is a snapshot up to snapshot_sequence. The journal segments (journal/<first sequence>.jsonl) log every
 // record; the snapshot already holds the earlier ones, so only the segments from the manifest's recovery_journal_segment
-// on are replayed (a session cut off before its next snapshot; without a snapshot, all of them): append_entry adds,
-// replace_entry replaces by id, so an effect logged running and then completed counts once.
+// on are replayed (a session cut off before its next snapshot; without a snapshot, all of them). Replay folds the
+// projection ops of projection_delta and session_relocated records as Vibe's apply_projection_delta does: append_entry
+// (an id already present is replaced), replace_entry and remove_entry by id, set_history_entries replaces the list.
 const VIBE_SESSIONS = 'agent/vibe-home/logs/session/unified';
+const VIBE_PROJECTION_RECORDS = new Set(['projection_delta', 'session_relocated']);
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 
 function vibeSession(dir) {
   const current = readJson(path.join(dir, 'CURRENT'));
   const manifest = current?.generation ? readJson(path.join(dir, 'generations', String(current.generation), 'manifest.json')) : null;
-  const entries = (manifest?.projection_state?.chunks ?? []).flatMap((c) => readJson(path.join(dir, 'chunks', `${c}.json`)) ?? [])
-    .filter((e) => e && typeof e === 'object');
+  const isEntry = (e) => e && typeof e === 'object';
+  let entries = (manifest?.projection_state?.chunks ?? []).flatMap((c) => readJson(path.join(dir, 'chunks', `${c}.json`)) ?? []).filter(isEntry);
   const after = manifest?.snapshot_sequence ?? 0;
   const from = manifest?.recovery_journal_segment?.first_sequence ?? 0;
   const records = walk(path.join(dir, 'journal')).filter((f) => /^\d+\.jsonl$/.test(path.basename(f)) && Number.parseInt(path.basename(f), 10) >= from)
-    .flatMap(readJsonl).filter((r) => r.type === 'projection_delta' && r.sequence > after).sort((a, b) => a.sequence - b.sequence);
-  const index = new Map(entries.map((e, i) => [e.id, i]));
+    .flatMap(readJsonl).filter((r) => VIBE_PROJECTION_RECORDS.has(r.type) && r.sequence > after).sort((a, b) => a.sequence - b.sequence);
   for (const d of records.flatMap((r) => r.payload?.delta ?? [])) {
-    if ((d.op !== 'append_entry' && d.op !== 'replace_entry') || !d.entry) continue;
-    const id = d.id ?? d.entry.id;
-    if (index.has(id)) entries[index.get(id)] = d.entry;
-    else { index.set(id, entries.length); entries.push(d.entry); }
+    if (d.op === 'set_history_entries') entries = (d.entries ?? []).filter(isEntry);
+    else if (d.op === 'remove_entry') entries = entries.filter((e) => e.id !== d.id);
+    else if ((d.op === 'append_entry' || d.op === 'replace_entry') && isEntry(d.entry)) {
+      const at = entries.findIndex((e) => e.id === (d.id ?? d.entry.id));
+      if (at >= 0) entries[at] = d.entry; else entries.push(d.entry);
+    }
   }
   return { meta: readJson(path.join(dir, 'meta.json')) ?? {}, entries };
 }
@@ -226,18 +229,20 @@ function toolErrorCount(harness, trialDir) {
   return openCodeTools(trialDir).filter((c) => c.status === 'error').length;
 }
 
+const VIBE_QUOTA = /"code":\s*-31001\b|Rate limit exceeded|out of Vibe allowance|"usage_limit"|completion_rate_limited|"(?:status|code)":\s*429\b/;
 export function errors(harness, trialDir, result) {
   const log = path.join(trialDir, 'user-agent/claude-code.txt');
   const text = existsSync(log) ? readFileSync(log, 'utf8') : '';
   const bridge = text.match(/BRIDGE FAILURE:[^"\\]*/)?.[0].trim() ?? null;
   const type = result.exception_info?.exception_type ?? null;
   // A usage-limit rejection of a subscription (the simulated user's Claude one, or the target
-  // agent's via the ACP bridge) voids the trial. Vibe answers a Mistral rate limit or a spent allowance with ACP error
-  // -31001, and marks the turn completion_rate_limited in its session store.
-  const trajectory = path.join(trialDir, 'agent/bridge-trajectory.json');
-  const quota = text.includes('"api_error":"usage_limit_reached"')
-    || (existsSync(trajectory) && /"codexErrorInfo":\s*"usageLimitExceeded"|"code":\s*-31001\b/.test(readFileSync(trajectory, 'utf8')))
-    || (harness === 'vibe' && JSON.stringify(vibeEvents(trialDir)).includes('"completion_rate_limited"'));
+  // agent's via the ACP bridge) voids the trial. Vibe answers a Mistral rate limit (429) or a spent allowance with ACP
+  // error -31001 ("Rate limit exceeded…", "You're out of Vibe allowance.", reason usage_limit) and marks the turn
+  // completion_rate_limited in its session store.
+  const trajectory = existsSync(path.join(trialDir, 'agent/bridge-trajectory.json'))
+    ? readFileSync(path.join(trialDir, 'agent/bridge-trajectory.json'), 'utf8') : '';
+  const quota = text.includes('"api_error":"usage_limit_reached"') || /"codexErrorInfo":\s*"usageLimitExceeded"/.test(trajectory)
+    || (harness === 'vibe' && (VIBE_QUOTA.test(trajectory) || JSON.stringify(vibeEvents(trialDir)).includes('"completion_rate_limited"')));
   return { harbor: type, bridge, tool: toolErrorCount(harness, trialDir), timeout: /Timeout/i.test(type ?? ''), quota };
 }
 

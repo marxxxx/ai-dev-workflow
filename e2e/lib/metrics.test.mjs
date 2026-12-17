@@ -268,6 +268,34 @@ test('vibe events of a session without a snapshot come from its journal', () => 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+const rec = (sequence, ...delta) => `${JSON.stringify({ payload: { delta }, sequence, type: 'projection_delta' })}\n`;
+
+test('vibe journal replay drops an entry remove_entry removes', () => {
+  const dir = makeVibeTrial(tmp(), { fixture: false });
+  try {
+    const s = writeVibeSession(dir, 'a', { entries: [vibeEffect('file_system.bash', { command: 'ls' }, 'completed', 'e1')] });
+    writeFileSync(path.join(s, 'journal/0000000000000006.jsonl'),
+      rec(6, { op: 'append_entry', entry: vibeEffect('mcp_playwright.browser_navigate', { url: 'http://localhost:3000/' }, 'running', 'open') })
+      + rec(7, { op: 'remove_entry', id: 'open' }, { op: 'set_envelope', state: {} }));
+    assert.deepEqual(vibeEvents(dir).map((e) => e.id), ['e1']);
+    assert.equal(e2ePerformed('vibe', dir, 3000), 0);
+    assert.deepEqual(toolUsage('vibe', dir, ['playwright']), { builtin: { 'file_system.bash': 1 }, mcp: { playwright: {} } });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe journal replay: set_history_entries replaces the whole list, session_relocated deltas count too', () => {
+  const dir = makeVibeTrial(tmp(), { fixture: false });
+  try {
+    const s = writeVibeSession(dir, 'a', { entries: [vibeEffect('file_system.bash', { command: 'ls' }, 'completed', 'e1')] });
+    writeFileSync(path.join(s, 'journal/0000000000000006.jsonl'),
+      rec(6, { op: 'set_history_entries', entries: [vibeEffect('skill.read', { name: 'superpowers:brainstorming' }, 'completed', 'e2')] })
+      + `${JSON.stringify({ payload: { delta: [{ op: 'append_entry', entry: vibeEffect('file_system.read_file', { path: 'x' }, 'completed', 'e3') }] },
+        sequence: 7, type: 'session_relocated' })}\n`);
+    assert.deepEqual(vibeEvents(dir).map((e) => e.id), ['e2', 'e3']);
+    assert.equal(softSignals('vibe', dir).superpowersActive, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('vibe tokens sum the token_usage of every session; cached input counts as cache read', () => {
   assert.deepEqual(targetTokens('vibe', VIBE_FIXTURE),
     { input: (105211 - 91136) + (2000 - 1500), output: 691 + 100, cacheRead: 91136 + 1500, cacheWrite: 0, total: 105902 + 2100 });
@@ -294,17 +322,31 @@ test('vibe toolUsage groups mcp_<server>.<tool> calls by server and counts built
 
 test('vibe errors count failed tool calls and flag a Mistral rate limit or allowance as quota', () => {
   const dir = makeVibeTrial(tmp());
+  const trajectory = (error) => writeFileSync(path.join(dir, 'agent/bridge-trajectory.json'), JSON.stringify([{ jsonrpc: '2.0', id: 4, error }], null, 2));
   try {
     assert.deepEqual(errors('vibe', dir, RESULT), { harbor: null, bridge: null, tool: 1, timeout: false, quota: false });
-    writeFileSync(path.join(dir, 'agent/bridge-trajectory.json'), JSON.stringify([{ jsonrpc: '2.0', id: 4, error: { code: -31001,
-      message: "You're out of Vibe allowance.", data: { reason: 'usage_limit' } } }], null, 2));
+    trajectory({ code: -31001, message: "You're out of Vibe allowance.", data: { reason: 'usage_limit' } });
     assert.equal(errors('vibe', dir, RESULT).quota, true, 'ACP error -31001');
+    trajectory({ code: -32603, message: 'Internal error', data: { message: 'Rate limit exceeded (429)' } });
+    assert.equal(errors('vibe', dir, RESULT).quota, true, 'the rate-limit text alone');
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const store = makeVibeTrial(tmp());
   try {
     writeVibeSession(store, 'r', { entries: [{ id: 'turn-error', type: 'message', role: 'assistant', error: { code: 'completion_rate_limited' } }] });
     assert.equal(errors('vibe', store, RESULT).quota, true, 'a rate-limited turn in the session store');
   } finally { rmSync(store, { recursive: true, force: true }); }
+});
+
+test('the Vibe quota patterns apply to vibe trials only', () => {
+  const dirs = [['claude-code', makeClaudeTrial(tmp())], ['codex', makeCodexTrial(tmp())], ['opencode', makeOpenCodeTrial(tmp())]];
+  try {
+    for (const [h, d] of dirs) {
+      mkdirSync(path.join(d, 'agent'), { recursive: true });
+      writeFileSync(path.join(d, 'agent/bridge-trajectory.json'), JSON.stringify([{ jsonrpc: '2.0', id: 4, error: { code: -31001,
+        message: 'Rate limit exceeded', data: { reason: 'usage_limit' } } }], null, 2));
+      assert.equal(errors(h, d, RESULT).quota, false, h);
+    }
+  } finally { for (const [, d] of dirs) rmSync(d, { recursive: true, force: true }); }
 });
 
 test('vibe superpowersActive needs a completed skill.read of an entry skill, namespaced or not', () => {
