@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEVCONTAINER_FILE } from './constants.mjs';
-import { HARNESS_TABLE, HARNESS_IDS, DEFAULT_HARNESSES, harnessFeatureWarnings, harnessOfPlatform, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
+import { HARNESS_TABLE, HARNESS_IDS, DEFAULT_HARNESSES, harnessFeatureWarnings, harnessOfPlatform, selectedHarnesses, syncHarnessFeatures, syncHarnessFeaturesText, validateHarnesses } from './harnesses.mjs';
+import { parseJsonc } from './jsonc.mjs';
 
 const ALL = ['claude-code', 'codex', 'opencode'];
 
@@ -100,6 +101,101 @@ test('the hard-coded devcontainer path mirrors DEVCONTAINER_FILE', () => {
     fs.mkdirSync(path.dirname(path.join(root, DEVCONTAINER_FILE)), { recursive: true });
     fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), `{"features": {"${reg}/codex:1.0.0": {}}}`);
     assert.equal(harnessFeatureWarnings(root, ['claude-code'], reg).length, 2);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const R = 'ghcr.io/marxxxx/ai-dev-workflow';
+const FEAT = { registry: R, features: { 'claude-code': '1.0.3', codex: '1.0.3', opencode: '1.0.3', 'mistral-vibe': '1.0.3' } };
+const BMWEB = `// header comment
+{
+  "features": {
+    "${R}/toolstack:1.0.20": {},
+    "${R}/claude-code:1.0.2": {},
+    "${R}/codex:1.0.2": {},
+    "${R}/opencode:1.0.2": {},
+    "${R}/serena:1.0.5": {}
+  },
+  "remoteUser": "dev"
+}
+`;
+
+test('syncHarnessFeaturesText adds the selected and removes the unselected harness Features, keeping every other byte', () => {
+  const r = syncHarnessFeaturesText(BMWEB, ['claude-code', 'opencode', 'vibe'], FEAT);
+  assert.deepEqual([r.added, r.removed], [['mistral-vibe'], ['codex']]);
+  assert.equal(r.text, BMWEB
+    .replace(`    "${R}/codex:1.0.2": {},\n`, '')
+    .replace(`"${R}/opencode:1.0.2": {},\n`, `"${R}/opencode:1.0.2": {},\n    "${R}/mistral-vibe:1.0.3": {},\n`));
+});
+
+test('syncHarnessFeaturesText returns the same text when the Features match the selection', () => {
+  const r = syncHarnessFeaturesText(BMWEB, ['claude-code', 'codex', 'opencode'], FEAT);
+  assert.equal(r.text, BMWEB);
+  assert.deepEqual([r.added, r.removed], [[], []]);
+});
+
+test('syncHarnessFeaturesText leaves a file without any harness Feature alone', () => {
+  const text = `{ "features": { "${R}/toolstack:1.0.20": {} } }\n`;
+  const r = syncHarnessFeaturesText(text, ['vibe'], FEAT);
+  assert.equal(r.text, text);
+  assert.deepEqual([r.added, r.removed], [[], []]);
+});
+
+test('syncHarnessFeaturesText keeps a same-line comment on the anchor line', () => {
+  const text = `{\n  "features": {\n    "${R}/codex:1.0.2": {}, // ours\n    "${R}/serena:1.0.5": {}\n  }\n}\n`;
+  assert.equal(syncHarnessFeaturesText(text, ['codex', 'vibe'], FEAT).text,
+    `{\n  "features": {\n    "${R}/codex:1.0.2": {}, // ours\n    "${R}/mistral-vibe:1.0.3": {},\n    "${R}/serena:1.0.5": {}\n  }\n}\n`);
+});
+
+test('syncHarnessFeaturesText adds after a last anchor that carries a same-line comment', () => {
+  const text = `{\n  "features": {\n    "${R}/codex:1.0.2": {} // ours\n  }\n}\n`;
+  const out = syncHarnessFeaturesText(text, ['codex', 'vibe'], FEAT).text;
+  assert.equal(out, `{\n  "features": {\n    "${R}/codex:1.0.2": {}, // ours\n    "${R}/mistral-vibe:1.0.3": {}\n  }\n}\n`);
+  parseJsonc(out, 'x');
+});
+
+test('syncHarnessFeaturesText removes the last member and its options without a dangling comma', () => {
+  const text = `{\n  "features": {\n    "${R}/claude-code:1.0.2": {},\n    "${R}/codex:1.0.2": {\n      "version": "0.1.0"\n    }\n  }\n}\n`;
+  const r = syncHarnessFeaturesText(text, ['claude-code'], FEAT);
+  assert.equal(r.text, `{\n  "features": {\n    "${R}/claude-code:1.0.2": {}\n  }\n}\n`);
+  parseJsonc(r.text, 'x');
+});
+
+test('syncHarnessFeaturesText removes a member of a one-line features object', () => {
+  const text = `{ "features": { "${R}/codex:1.0.2": {}, "${R}/claude-code:1.0.2": {} } }\n`;
+  assert.equal(syncHarnessFeaturesText(text, ['claude-code'], FEAT).text, `{ "features": { "${R}/claude-code:1.0.2": {} } }\n`);
+});
+
+test('syncHarnessFeaturesText puts the new Feature where the only old one was', () => {
+  const text = `{\n  "features": {\n    "${R}/toolstack:1.0.20": {},\n    "${R}/codex:1.0.2": {},\n    "${R}/serena:1.0.5": {}\n  }\n}\n`;
+  assert.equal(syncHarnessFeaturesText(text, ['vibe'], FEAT).text,
+    `{\n  "features": {\n    "${R}/toolstack:1.0.20": {},\n    "${R}/mistral-vibe:1.0.3": {},\n    "${R}/serena:1.0.5": {}\n  }\n}\n`);
+});
+
+test('syncHarnessFeaturesText uses the file line ending', () => {
+  const crlf = BMWEB.replace(/\n/g, '\r\n');
+  const out = syncHarnessFeaturesText(crlf, ['claude-code', 'codex', 'opencode', 'vibe'], FEAT).text;
+  assert.equal(out, crlf.replace(`"${R}/opencode:1.0.2": {},\r\n`, `"${R}/opencode:1.0.2": {},\r\n    "${R}/mistral-vibe:1.0.3": {},\r\n`));
+});
+
+test('syncHarnessFeaturesText throws when the Feature to add has no pin', () => {
+  assert.throws(() => syncHarnessFeaturesText(BMWEB, ['vibe'], { registry: R, features: {} }), /mistral-vibe/);
+});
+
+test('syncHarnessFeatures writes only a changed, parseable devcontainer.json', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-hs-'));
+  try {
+    const file = path.join(root, DEVCONTAINER_FILE);
+    const selection = ['claude-code', 'opencode', 'vibe'];
+    assert.deepEqual(syncHarnessFeatures(root, selection, FEAT), { added: [], removed: [] });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{ broken');
+    assert.deepEqual(syncHarnessFeatures(root, selection, FEAT), { added: [], removed: [] });
+    assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
+    fs.writeFileSync(file, BMWEB);
+    assert.deepEqual(syncHarnessFeatures(root, selection, FEAT), { added: ['mistral-vibe'], removed: ['codex'] });
+    assert.equal(fs.readFileSync(file, 'utf8'), syncHarnessFeaturesText(BMWEB, selection, FEAT).text);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
