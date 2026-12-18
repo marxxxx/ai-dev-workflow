@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: optional date on create, change and removal by PATCH, HTTP 400 for invalid dates, the overdue API filter, date display, the \"überfällig\" marker and the \"nur überfällige\" control.",
+    "scope": "The diff adds an unrequested `.adw/project.json` agentDev setting, a design doc under docs/, and a Playwright script file. The error-state UI is extra, and it was added after independent code review.",
+    "tests": "The store and API tests are thorough: invalid dates, atomic PATCH, UTC boundaries and the filter. No existing tests were weakened. The only UI check is a regex on the served HTML, and the Playwright script is not run by `npm test`.",
+    "conventions": "The change uses ValidationError mapped to 400, adds data-testid attributes, has no new dependencies and follows TDD. The spec does not say whether a design doc or a .playwright file belongs in the repo.",
+    "architecture": "The overdue rule lives in the store with an injectable clock, and the API and page share it through the `overdue` filter. The page's request-sequencing logic is slightly heavy for a minimal page.",
+    "codeQuality": "Validation runs before mutation, the clock is read once per operation, and the DOM text is set safely. Minor issues: a hand-written calendar check where a Date round-trip would be shorter, and duplicated overdue-parsing edge cases such as a repeated `overdue` parameter."
+  },
+  "error": null
+}

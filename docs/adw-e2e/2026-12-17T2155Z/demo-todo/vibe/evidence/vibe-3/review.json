@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: optional due date, PATCH and null-clear, 400 on invalid dates, the overdue filter, the date display, the \"überfällig\" marker and the \"nur überfällige\" control.",
+    "scope": "The code stays in scope, but the diff also adds an unrelated `.adw/project.json` change (`discardPlan`) and a committed design doc under docs/superpowers/specs.",
+    "tests": "API and store tests are thorough: invalid dates, clearing, atomic PATCH, and the overdue edge cases of done, today and no date. The UI is only checked by HTML string matches, with no test that the due date or overdue marker renders, and the one changed existing assertion was only adapted to the new shape.",
+    "conventions": "It follows AGENTS.md: ValidationError maps to 400, there are no dependencies, new elements carry data-testid, and the tests were written TDD-style in the existing node:test style.",
+    "architecture": "Validation and the overdue derivation live in the store and the API only filters, which fits the layering. The `overdue` filter is a small inline ternary in the route, and the client-side filter relies on the server-computed field.",
+    "codeQuality": "The code is readable and atomic PATCH is handled well. validateDue builds the same Date twice, and the page computes \"today\" in UTC on the server while the client does no refetch."
+  },
+  "error": null
+}

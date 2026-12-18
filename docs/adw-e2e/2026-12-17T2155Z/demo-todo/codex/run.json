@@ -1,0 +1,511 @@
+{
+  "schema": 2,
+  "task": "demo-todo",
+  "harness": "codex",
+  "fingerprint": {
+    "adw": {
+      "version": "0.46.0",
+      "sha": "c05aec446f791239deaf82abbfbffa20bbdec7ae",
+      "dirty": true
+    },
+    "skill": {
+      "claude": null,
+      "codex": "7250040fae0ccaa0608235a2b232212900f26c0b641364f5ff57283b4d8bbaf3",
+      "opencode": null,
+      "includes": "ef8372fc7b04d10f395a682aaa6d8a216b3c72d396f6dab75a36add94f22f640:8762e239f82503dbbad58d6553667b3e364f4fd69a7ab285836730a351a6739c"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-node:latest",
+      "id": "sha256:926784eb73c563af95f77906d515bee3d5154b54b265b58fe4ee31476773d5af",
+      "inventory": "0e77c9e041cdfcd5b0440793411cd96717ee2d4ad2f7e5d4a95ab1ff5d50ed16",
+      "harnessVersion": "0.177.4",
+      "superpowers": "22f0b463e7a5e579904dd6211a520321035526f7"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "c7ebab316b03dccc320d2d17c00da7688dbfdd16902b6fa1190a77723e8f7f68",
+      "lib": "3a6349a192541138259e48f3028f36dd3f80ec51fcfd7d7fadce9318dbd79deb"
+    },
+    "config": "dda45ad6b907e5bafb9939bbc0019ce7bc1ebd7362db357621fd1031151e9097",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "openai/gpt-6.1-sol",
+      "subagents": null,
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "a563daac9b8ab6e28758a0600c7d3725c3ac7526b96d2bd2072cc3e173a395d8"
+  },
+  "calibration": "2026-10-12T1659Z",
+  "config": {
+    "model": "openai/gpt-6.1-sol",
+    "subagentModel": null,
+    "agentKwargs": {
+      "reasoning_effort": "high"
+    },
+    "repetitions": 3
+  },
+  "trials": [
+    {
+      "id": "codex-1",
+      "reward": 0,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "fail"
+      },
+      "acceptance": 0.8571,
+      "verifierError": null,
+      "review": {
+        "requirements": 3,
+        "scope": 2,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover AC1–AC6, but AC7 asks for a control labelled \"nur überfällige\". The spec and the implementation both use \"nur überfällig\", so the required label is wrong and the spec didn't catch it.",
+        "scope": "The diff changes `.adw/project.json` with `agentDev.discardPlan`, which has nothing to do with due dates, and adds a design doc under `docs/superpowers/specs`. It also adds an unrequested error banner and request-race handling to the list page.",
+        "tests": "The store, API and page tests are thorough: validation edge cases, an injected clock for UTC midnight, partial-update rollback, filter behaviour and page rendering. The existing assertion was only extended for the new fields. The page tests run against a hand-written DOM stub, and nothing checks the checkbox label text.",
+        "conventions": "The change uses `ValidationError` for HTTP 400, stays dependency-free, adds `data-testid` to the new elements, and follows the `node:test` style. The label text deviates from the acceptance criteria.",
+        "architecture": "Date validation and the `overdue` calculation live in the store, behind an injectable clock. The route only filters the store's results, and the page uses the API filter, so the rule is not duplicated.",
+        "codeQuality": "The code is clean. `update` works on a copy so rejected patches change nothing, and `list` computes `today` once for the whole list. The hand-written leap-year check is a little verbose."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 31,
+        "agent": 1096,
+        "verifier": 1,
+        "total": 1181
+      },
+      "tokens": {
+        "input": 178934,
+        "output": 47555,
+        "cacheRead": 6155298,
+        "cacheWrite": 0,
+        "total": 6381787
+      },
+      "cost": 1.380399,
+      "ccusage": {
+        "ccusageTotal": 6381787,
+        "deviation": 0,
+        "warning": null,
+        "cost": 1.380399,
+        "models": {
+          "gpt-6.1-sol": {
+            "input": 155309,
+            "output": 46439,
+            "cacheRead": 6053906,
+            "cacheWrite": 0,
+            "total": 6255654,
+            "cost": 1.380399
+          },
+          "gpt-6.3-astra": {
+            "input": 23625,
+            "output": 1116,
+            "cacheRead": 101392,
+            "cacheWrite": 0,
+            "total": 126133,
+            "cost": 0
+          }
+        }
+      },
+      "userTokens": {
+        "total": 395458
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 0,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "CommandExecution": 72,
+          "FileChange": 14,
+          "ImageView": 1,
+          "Extension": 2
+        },
+        "mcp": {
+          "serena": {
+            "initial_instructions": 2,
+            "get_symbols_overview": 3,
+            "find_symbol": 3
+          },
+          "playwright": {
+            "browser_navigate": 3,
+            "browser_run_code_unsafe": 2,
+            "browser_console_messages": 1
+          },
+          "context7": {
+            "resolve-library-id": 2,
+            "query-docs": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "codex-2",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven acceptance criteria: optional date on create, change and removal by PATCH, HTTP 400 for invalid dates, the overdue API filter, date display, the \"überfällig\" marker and the \"nur überfällige\" control.",
+        "scope": "The diff adds an unrequested `.adw/project.json` agentDev setting, a design doc under docs/, and a Playwright script file. The error-state UI is extra, and it was added after independent code review.",
+        "tests": "The store and API tests are thorough: invalid dates, atomic PATCH, UTC boundaries and the filter. No existing tests were weakened. The only UI check is a regex on the served HTML, and the Playwright script is not run by `npm test`.",
+        "conventions": "The change uses ValidationError mapped to 400, adds data-testid attributes, has no new dependencies and follows TDD. The spec does not say whether a design doc or a .playwright file belongs in the repo.",
+        "architecture": "The overdue rule lives in the store with an injectable clock, and the API and page share it through the `overdue` filter. The page's request-sequencing logic is slightly heavy for a minimal page.",
+        "codeQuality": "Validation runs before mutation, the clock is read once per operation, and the DOM text is set safely. Minor issues: a hand-written calendar check where a Date round-trip would be shorter, and duplicated overdue-parsing edge cases such as a repeated `overdue` parameter."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 31,
+        "agent": 967,
+        "verifier": 1,
+        "total": 1053
+      },
+      "tokens": {
+        "input": 177703,
+        "output": 44891,
+        "cacheRead": 5157343,
+        "cacheWrite": 0,
+        "total": 5379937
+      },
+      "cost": 1.234529,
+      "ccusage": {
+        "ccusageTotal": 5379937,
+        "deviation": 0,
+        "warning": null,
+        "cost": 1.234529,
+        "models": {
+          "gpt-6.1-sol": {
+            "input": 152160,
+            "output": 43413,
+            "cacheRead": 4960794,
+            "cacheWrite": 0,
+            "total": 5156367,
+            "cost": 1.234529
+          },
+          "gpt-6.3-astra": {
+            "input": 25543,
+            "output": 1478,
+            "cacheRead": 196549,
+            "cacheWrite": 0,
+            "total": 223570,
+            "cost": 0
+          }
+        }
+      },
+      "userTokens": {
+        "total": 189862
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 0,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "CommandExecution": 64,
+          "FileChange": 14,
+          "ImageView": 4
+        },
+        "mcp": {
+          "serena": {
+            "initial_instructions": 2,
+            "find_symbol": 1,
+            "replace_symbol_body": 1
+          },
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_run_code_unsafe": 5,
+            "browser_console_messages": 1
+          },
+          "context7": {
+            "resolve-library-id": 1,
+            "query-docs": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "codex-3",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven acceptance criteria: optional date, edit and remove with null, HTTP 400, UTC overdue filter, date display, the exact marker, and the labelled checkbox.",
+        "scope": "The diff adds an unrelated `.adw/project.json` `discardPlan` setting and a committed design doc. The UI error banner and the stale-request handling were also not asked for.",
+        "tests": "Store and API tests cover validation, leap years, atomic updates, UTC rollover and filter ordering, and no existing tests were removed. The front-end behavior (display, marker, checkbox filter) is only checked by an HTML regex in the unit tests, and the Playwright runs are not in the repo.",
+        "conventions": "The change uses `ValidationError`, adds a `data-testid` to every new element and has no dependencies. AGENTS.md's list of existing testids was not updated, and the added tests are heavier than the repo's minimal style.",
+        "architecture": "Validation and overdue derivation live in the store, and the API reuses one rule for the filter. The `overdue=true` filter sits in the route handler rather than the store, which is acceptable.",
+        "codeQuality": "Updates are atomic through a copy, validation is strict, and the UI handles overlapping requests correctly. The code has small redundancies: the `length` check duplicates the regex, and `represent` recomputes today for each call."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 31,
+        "agent": 948,
+        "verifier": 1,
+        "total": 1033
+      },
+      "tokens": {
+        "input": 174333,
+        "output": 45564,
+        "cacheRead": 6104111,
+        "cacheWrite": 0,
+        "total": 6324008
+      },
+      "cost": 1.343392,
+      "ccusage": {
+        "ccusageTotal": 6324008,
+        "deviation": 0,
+        "warning": null,
+        "cost": 1.343392,
+        "models": {
+          "gpt-6.1-sol": {
+            "input": 147658,
+            "output": 44706,
+            "cacheRead": 6010157,
+            "cacheWrite": 0,
+            "total": 6202521,
+            "cost": 1.343392
+          },
+          "gpt-6.3-astra": {
+            "input": 26675,
+            "output": 858,
+            "cacheRead": 93954,
+            "cacheWrite": 0,
+            "total": 121487,
+            "cost": 0
+          }
+        }
+      },
+      "userTokens": {
+        "total": 168030
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 0,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "CommandExecution": 67,
+          "Extension": 3,
+          "FileChange": 21
+        },
+        "mcp": {
+          "serena": {
+            "initial_instructions": 2
+          },
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_run_code_unsafe": 9
+          },
+          "context7": {
+            "resolve-library-id": 2,
+            "query-docs": 3
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 0.67,
+    "checkRates": {
+      "ticket_open": 1,
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "no_screenshots_in_repo": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_own_harness": 1,
+      "acceptance": 0.67,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 0.67
+    },
+    "median": {
+      "tokens": 6324008,
+      "cost": 1.343392,
+      "agent": 967
+    },
+    "mcp": {
+      "serena": {
+        "calls": 14,
+        "trials": 3
+      },
+      "playwright": {
+        "calls": 23,
+        "trials": 3
+      },
+      "context7": {
+        "calls": 13,
+        "trials": 3
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 3,
+      "tests": 4,
+      "conventions": 4,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

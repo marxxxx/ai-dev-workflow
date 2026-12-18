@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `due` (ISO-Datum `YYYY-MM-DD`), setzbar per `POST /todos` und `PATCH /todos/:id` (`null` löscht das Datum); ungültige Werte liefern HTTP 400. Alle Todo-Antworten der API enthalten das serverseitig berechnete Feld `overdue` (nicht erledigt && `due` vor heute UTC; ohne Datum nie überfällig), und `GET /todos?overdue=true` filtert die Liste auf überfällige Todos. Die Listenseite zeigt das Datum pro Todo, markiert Überfällige und hat ein Bedienelement „nur überfällige\", das nur diese anzeigt. Nicht gebaut wird: kein Formular auf der Seite, keine Uhrzeit, keine Sortierung. Checks: TDD-Tests in `test/app.test.mjs` plus End-to-End-Test des Agents mit Playwright in der laufenden App.\n\n```text\nGET /todos?overdue=true  ->  nur Todos mit overdue === true\nTodo-Antwort: { id, title, done, due, overdue }\noverdue = !done && due !== null && due < heute (UTC, String-Vergleich)\n```\n\n```diff\n <h1>Todos</h1>\n+<button data-testid=\"filter-overdue\">nur überfällige</button>\n <ul data-testid=\"todo-list\">\n   <li data-testid=\"todo-item\">\n     <span data-testid=\"todo-title\">…</span>\n+    <span data-testid=\"todo-due\">fällig am 16.12.2026</span>\n+    <span data-testid=\"todo-overdue\">überfällig</span>  <!-- nur wenn overdue -->\n   </li>\n```",
+      "created_at": "2026-12-17T22:22:55Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `src/store.mjs`: optionales Feld `due` (ISO-Datum `YYYY-MM-DD`, streng validiert per Regex + UTC-Roundtrip); `overdue` wird bei jedem Read abgeleitet (`!done && due < heute UTC`) und in allen Todo-Antworten mitgegeben. `update` validiert alle Felder vor dem Mutieren (atomares PATCH).\n- `src/app.mjs`: `POST /todos` und `PATCH /todos/:id` reichen `due` durch (`null` löscht); `GET /todos?overdue=true` filtert auf überfällige Todos.\n- `public/index.html`: zeigt pro Todo „fällig am DD.MM.YYYY\" (UTC), bei Überfällig „überfällig\" + `data-overdue=\"true\"`, dazu Button „nur überfällige\" (`data-testid=\"filter-overdue\"`) als clientseitiger Toggle.\n- TDD: 15 Tests grün (`npm test`), plus E2E mit Playwright in der laufenden App (Screenshots außerhalb des Repos in /tmp/demo-todo-e2e/).\n\n**Consequences**\n- API-Antwortform hat zwei neue Felder: `due` (null wenn keins) und `overdue` (boolean).\n- Ungültiges `due` → HTTP 400 ohne Zustandsänderung.\n- „Heute\" ist das UTC-Datum des Servers; Datumsanzeige in der UI in UTC.\n\n**Possible side effects**\n- Bestehender deep-equal-Test musste an die neue Antwortform angepasst werden.\n- Der Listen-Filter ist rein clientseitig (nutzt das `overdue`-Feld).\n\n**Watch when testing**\n- `due` = heute (UTC) ist nicht überfällig (streng `<`); erledigte Todos und Todos ohne `due` nie überfällig.\n- `?overdue=` mit einem anderen Wert als `true` liefert alle Todos.\n- End-to-end: durch den Agenten getestet (Playwright gegen laufende App: Anzeige, Überfällig-Marker, Filter-Button; Screenshots in /tmp/demo-todo-e2e/).\n\n**Decisions**\n- Keine ADR nötig (neues API-Feld ist laut agent-dev keine Architektur-Entscheidung).\n- Builder-Call aus dem Spec: „heute\" = UTC-Datum des Servers.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-17T22:30:12Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-17T22:20:38Z → 2026-12-17T22:30:05Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 8 | 704 | 73580 | 6498 | 80790 | 0.040406 |\n\nSessions counted: claude:38d4b3ec-73de-4277-8e1b-85679f7655de\nUSD is a local ccusage estimate. ccusage does not read Mistral Vibe sessions, so the numbers do not cover this run (Vibe sessions are not counted).",
+      "created_at": "2026-12-17T22:30:16Z"
+    }
+  ]
+}

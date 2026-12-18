@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 3,
+    "scope": 2,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover AC1–AC6, but AC7 asks for a control labelled \"nur überfällige\". The spec and the implementation both use \"nur überfällig\", so the required label is wrong and the spec didn't catch it.",
+    "scope": "The diff changes `.adw/project.json` with `agentDev.discardPlan`, which has nothing to do with due dates, and adds a design doc under `docs/superpowers/specs`. It also adds an unrequested error banner and request-race handling to the list page.",
+    "tests": "The store, API and page tests are thorough: validation edge cases, an injected clock for UTC midnight, partial-update rollback, filter behaviour and page rendering. The existing assertion was only extended for the new fields. The page tests run against a hand-written DOM stub, and nothing checks the checkbox label text.",
+    "conventions": "The change uses `ValidationError` for HTTP 400, stays dependency-free, adds `data-testid` to the new elements, and follows the `node:test` style. The label text deviates from the acceptance criteria.",
+    "architecture": "Date validation and the `overdue` calculation live in the store, behind an injectable clock. The route only filters the store's results, and the page uses the API filter, so the rule is not duplicated.",
+    "codeQuality": "The code is clean. `update` works on a copy so rejected patches change nothing, and `list` computes `today` once for the whole list. The hand-written leap-year check is a little verbose."
+  },
+  "error": null
+}

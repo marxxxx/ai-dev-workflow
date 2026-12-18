@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2026-12-16\"} returned 201 with dueDate \"2026-12-16\". A POST without dueDate returned 201 with dueDate null. The date is a plain YYYY-MM-DD string with no time.",
+    "AC2": "PATCH /todos/3 with {\"dueDate\":\"2020-05-05\"} returned 200 and the new date. PATCH /todos/1 with {\"dueDate\":null} returned 200 with dueDate null. I then set todo 1 back to 2026-12-16 with PATCH.",
+    "AC3": "POST with dueDate \"2026-02-30\", \"17.12.2026\", \"2026-12-17T10:00:00\" and the number 20261217 each returned 400. PATCH with \"2026-13-01\" returned 400.",
+    "AC4": "Today is 2026-12-17 UTC. Todos: past (due 12-16), today (due 12-17), future (due 2027-01-01, later changed to 2020-05-05), none (no due date), and donepast (due 2020-01-01, later marked done). GET /todos?overdue=true returned only todo 3 (the former future todo, now due 2020-05-05). The yesterday-due todo (id 1) was set to null at that moment, so it was not in the result. The done todo, the today todo and the no-date todo were excluded. After id 1 was reset to 2026-12-16, the list page's overdue filter showed past and future, which matches the API's overdue flag. The earlier POST response for the donepast todo showed overdue true before it was marked done. After PATCH done=true it showed overdue false.",
+    "AC5": "The page snapshot at / showed each dated todo with 'fällig am' and its date, for example 16.12.2026, 17.12.2026, 05.05.2020 and 01.01.2020. The todo without a date showed no date.",
+    "AC6": "In the page snapshot, 'überfällig' appeared only on 'past' (due 16.12.2026) and 'future' (due 05.05.2020). It did not appear on 'today', 'none' or the done 'donepast' todo.",
+    "AC7": "The page has a checkbox labelled 'nur überfällige'. After I clicked it, the list showed only the two overdue todos, past and future. Both carried the 'überfällig' marker."
+  },
+  "error": null
+}

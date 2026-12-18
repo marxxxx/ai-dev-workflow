@@ -1,0 +1,5 @@
+f807190 chore: discard plan document after integration (discardPlan)
+0e503d9 docs: add spec and plan for due date feature (ticket #1)
+6b336d0 feat: show due date and overdue in list page with filter toggle
+752c2d7 feat: filter todos by overdue=true
+d9b5378 feat: dueDate field with validation and overdue flag

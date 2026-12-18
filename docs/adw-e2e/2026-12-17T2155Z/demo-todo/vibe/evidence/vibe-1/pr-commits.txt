@@ -1,0 +1,5 @@
+7487b4a chore: discard implementation plan for ticket #1, set agentDev.discardPlan
+166de69 feat: due date display and overdue-only toggle on list page
+4704d0e feat: due date and overdue flag on todos (API)
+c5e4409 Add implementation plan for ticket #1 (due date)
+f152422 Add design spec for ticket #1 (due date for todos)

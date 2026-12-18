@@ -1,0 +1,56 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (33.476881ms)
+✔ rejects an empty title (7.571223ms)
+✔ marks a todo done (5.628749ms)
+✔ serves the list page (7.970067ms)
+✔ serves a labelled checkbox for the overdue filter (4.3273ms)
+✔ exposes dueDate and computed overdue on create, single GET and list GET (7.179643ms)
+✔ creates undated todos with an omitted or null dueDate (4.923688ms)
+✔ PATCH preserves, replaces and removes dueDate and ignores client overdue (9.829039ms)
+✔ invalid dates yield HTTP 400 without creating or partially updating a todo (14.468518ms)
+✔ API overdue filter selects only open past-due todos and preserves order (12.707138ms)
+✔ rejects invalid overdue query values with HTTP 400 (5.386984ms)
+✔ due date handling retains unknown-id 404 responses (2.960881ms)
+✔ creates undated todos with null dueDate and false overdue (2.908739ms)
+✔ only open todos with dates before today UTC are overdue (0.577011ms)
+✔ patch omission preserves the date, replacement changes it, null removes it (0.251918ms)
+✔ accepts valid calendar date 2024-02-29 without normalization (0.182036ms)
+✔ accepts valid calendar date 2000-02-29 without normalization (0.152436ms)
+✔ accepts valid calendar date 0001-01-01 without normalization (0.142625ms)
+✔ accepts valid calendar date 9999-12-31 without normalization (0.149176ms)
+✔ rejects invalid dueDate "2026-02-29" on create and patch (0.637999ms)
+✔ rejects invalid dueDate "1900-02-29" on create and patch (0.219176ms)
+✔ rejects invalid dueDate "2026-04-31" on create and patch (0.290638ms)
+✔ rejects invalid dueDate "0000-01-01" on create and patch (0.173483ms)
+✔ rejects invalid dueDate "10000-01-01" on create and patch (0.14366ms)
+✔ rejects invalid dueDate "2026-00-01" on create and patch (0.110425ms)
+✔ rejects invalid dueDate "2026-13-01" on create and patch (0.106253ms)
+✔ rejects invalid dueDate "2026-01-00" on create and patch (0.110335ms)
+✔ rejects invalid dueDate "2026-01-32" on create and patch (0.111664ms)
+✔ rejects invalid dueDate "2026-1-01" on create and patch (0.889191ms)
+✔ rejects invalid dueDate "26-01-01" on create and patch (0.097219ms)
+✔ rejects invalid dueDate "2026-01-01T00:00:00Z" on create and patch (0.074893ms)
+✔ rejects invalid dueDate " 2026-01-01" on create and patch (0.068917ms)
+✔ rejects invalid dueDate "2026-01-01 " on create and patch (0.06637ms)
+✔ rejects invalid dueDate "" on create and patch (0.067198ms)
+✔ rejects invalid dueDate 20261217 on create and patch (0.066081ms)
+✔ rejects invalid dueDate [] on create and patch (0.064108ms)
+✔ rejects invalid dueDate {} on create and patch (0.063123ms)
+✔ rejects invalid dueDate true on create and patch (0.079665ms)
+✔ rejects invalid dueDate false on create and patch (0.065471ms)
+✔ validates all patch fields before changing any stored field (0.187905ms)
+✔ recomputes overdue on reads and mutation responses across UTC midnight (0.181867ms)
+✔ uses the UTC date even when the clock date has a different local offset (0.082976ms)
+✔ filters overdue snapshots in insertion order with one clock read per operation (0.209784ms)
+✔ response snapshots cannot modify stored records and retain not-found/delete behavior (0.138081ms)
+ℹ tests 44
+ℹ suites 0
+ℹ pass 44
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 226.544597

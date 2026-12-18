@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "fail"
+  },
+  "evidence": {
+    "AC1": "I sent POST /todos with {\"title\":\"past\",\"dueDate\":\"2026-12-16\"}. It returned 201 with dueDate \"2026-12-16\", a date with no time. A POST without dueDate returned 201 with dueDate null, so the field is optional.",
+    "AC2": "PATCH /todos/4 with {\"dueDate\":\"2026-12-01\"} returned 200 with the new date. PATCH with {\"dueDate\":null} returned 200 with dueDate null, so the date was removed.",
+    "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with \"17.12.2026\" returned 400. POST with \"2026-12-17T10:00:00Z\" returned 400. PATCH with \"2026-02-30\" returned 400.",
+    "AC4": "Today is 2026-12-17 UTC. I created todos due yesterday, today, in the future, with no date, and one due 2020-01-01 that I then set to done. GET /todos?overdue=true returned only the todo due 2026-12-16. The done todo showed overdue:false. The todos due today or in the future and the one without a date were not returned.",
+    "AC5": "The page at / showed 'past Fällig: 2026-12-16', 'today Fällig: 2026-12-17', 'future Fällig: 2027-01-01' and 'pastdone ✓ Fällig: 2020-01-01'. The todo without a date showed no due date.",
+    "AC6": "In the page snapshot only 'past Fällig: 2026-12-16 überfällig' carried the word überfällig. The todos due today, in the future, without a date, and the done todo with a past date had no marker.",
+    "AC7": "The page has a checkbox labelled 'nur überfällig', not 'nur überfällige'. Ticking it filtered the list to the single overdue todo 'past', so the filter works. The label text differs from the required wording 'nur überfällige', so I mark this as failed."
+  },
+  "error": null
+}
