@@ -7,7 +7,7 @@ FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4f
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The core refresh date rebuilds this layer so apt security updates land.
-ARG CORE_REFRESH=2026-12-17
+ARG CORE_REFRESH=2026-12-18
 RUN echo "core refresh ${CORE_REFRESH}" \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
