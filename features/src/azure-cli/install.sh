@@ -49,6 +49,14 @@ apt-get update
 apt-get install -y --no-install-recommends "azure-cli=${AZURE_CLI_VERSION}"
 rm -rf /var/lib/apt/lists/*
 
+# VS Code's credential helper forwards to the host's Git Credential Manager, which reads the Azure DevOps organization
+# from the request path: git sends it only with useHttpPath. Git for Windows sets that in the host's system config,
+# which VS Code does not copy. System config, not ~/.gitconfig: VS Code replaces that with the host's when it connects.
+if ! grep -qxF '[credential "https://dev.azure.com"]' /etc/gitconfig 2>/dev/null; then
+  printf '[credential "https://dev.azure.com"]\n\tuseHttpPath = true\n' >> /etc/gitconfig
+fi
+chmod 0644 /etc/gitconfig
+
 # Extensions live in the image, not in the persisted ~/.azure. What az writes besides (config, logs) goes to a
 # throwaway directory: ~/.azure may already be the toolstack's link into the state volume.
 az_config="$(mktemp -d)"
