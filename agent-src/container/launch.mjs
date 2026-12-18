@@ -191,8 +191,19 @@ export function npxInvocation(platform, args, { execPath = process.execPath, exi
 export const upArgs = (root, { rebuild = false } = {}) =>
   ['--yes', CLI, 'up', '--workspace-folder', root, ...(rebuild ? ['--remove-existing-container'] : [])];
 
-export const execArgs = (root, argv) =>
-  ['--yes', CLI, 'exec', '--workspace-folder', root, ...(argv.length ? argv : ['bash'])];
+// `docker exec -t` sets only TERM=xterm: the coding agents would render with 16 colours and not know the terminal.
+const TERMINAL_VARS = ['COLORTERM', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION'];
+const FALLBACK_TERM = 'xterm-256color';
+// A host TERM the container has no terminfo entry for (xterm-kitty, xterm-ghostty, …) becomes xterm-256color.
+const TERM_GUARD = ['sh', '-c', `tput -T "$TERM" longname >/dev/null 2>&1 || TERM=${FALLBACK_TERM}; export TERM; exec "$@"`, 'adw'];
+
+/** The host terminal's variables for `--remote-env`: TERM (default xterm-256color) and those of TERMINAL_VARS that are set. */
+export const terminalEnv = (env = {}) =>
+  [`TERM=${env.TERM || FALLBACK_TERM}`, ...TERMINAL_VARS.filter((v) => env[v]).map((v) => `${v}=${env[v]}`)];
+
+export const execArgs = (root, argv, env = {}) =>
+  ['--yes', CLI, 'exec', '--workspace-folder', root, ...terminalEnv(env).flatMap((e) => ['--remote-env', e]),
+    ...TERM_GUARD, ...(argv.length ? argv : ['bash'])];
 
 export const refreshArgs = (root, { dryRun = false } = {}) =>
   ['--yes', ADW, 'refresh', '--root', root, ...(dryRun ? ['--dry-run'] : [])];
@@ -283,7 +294,7 @@ export function main(argv, { root, env, spawn = spawnSync, platform = process.pl
   }
   if (up === 0 && updated) log('Updated the Dev Container pins; commit .devcontainer/ (devcontainer.json, devcontainer-lock.json and any other changed file) so the others follow.');
   if (up !== 0 || rebuild) return up;
-  return run(execArgs(root, argv), 'inherit');
+  return run(execArgs(root, argv, full), 'inherit');
 }
 
 function isMainModule() {

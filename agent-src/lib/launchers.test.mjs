@@ -154,6 +154,50 @@ test('upArgs and execArgs', () => {
   assert.equal(execArgs('/r', ['x']).at(-1), 'x');
 });
 
+// The --remote-env values of an exec call.
+const remoteEnv = (args) => args.flatMap((a, i) => (args[i - 1] === '--remote-env' ? [a] : []));
+
+test('execArgs passes the host terminal through: TERM (default xterm-256color) and the set terminal variables', () => {
+  assert.deepEqual(remoteEnv(execArgs('/r', ['x'], {})), ['TERM=xterm-256color']);
+  assert.deepEqual(remoteEnv(execArgs('/r', ['x'])), ['TERM=xterm-256color']);
+  const env = { TERM: 'xterm-kitty', COLORTERM: 'truecolor', TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.5', HOME: '/h' };
+  assert.deepEqual(remoteEnv(execArgs('/r', ['x'], env)),
+    ['TERM=xterm-kitty', 'COLORTERM=truecolor', 'TERM_PROGRAM=iTerm.app', 'TERM_PROGRAM_VERSION=3.5']);
+  assert.deepEqual(remoteEnv(execArgs('/r', ['x'], { TERM: '', COLORTERM: '' })), ['TERM=xterm-256color']);
+});
+
+test('execArgs runs the command behind a guard that swaps a TERM without terminfo in the container for xterm-256color', () => {
+  const args = execArgs('/r', ['claude', '--help'], { TERM: 'xterm-ghostty' });
+  const at = args.indexOf('sh');
+  assert.ok(at > args.lastIndexOf('--remote-env'), 'the guard comes after the options');
+  assert.equal(args[at + 1], '-c');
+  assert.match(args[at + 2], /tput -T "\$TERM"/);
+  assert.match(args[at + 2], /TERM=xterm-256color/);
+  assert.match(args[at + 2], /exec "\$@"/);
+  assert.deepEqual(args.slice(at + 4), ['claude', '--help']);
+  assert.deepEqual(execArgs('/r', []).slice(-1), ['bash']);
+});
+
+test('the terminal guard keeps a known TERM, replaces an unknown one and passes the arguments unchanged', { skip: process.platform === 'win32' }, () => {
+  const args = execArgs('/r', ['sh', '-c', 'printf "%s|%s" "$TERM" "$1"', '-', 'a b']);
+  const guard = args.slice(args.indexOf('sh'));
+  const run = (term) => spawnSync(guard[0], guard.slice(1), { env: { ...process.env, TERM: term }, encoding: 'utf8' }).stdout;
+  assert.equal(run('xterm-256color'), 'xterm-256color|a b');
+  assert.equal(run('no-such-terminal-xyz'), 'xterm-256color|a b');
+});
+
+test('main: exec gets the host terminal from the environment', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    const calls = [];
+    main(['x'], {
+      root, env: { TERM: 'screen-256color', COLORTERM: 'truecolor' }, platform: 'linux', log() {},
+      spawn: (c, a, o) => { calls.push({ c, a, o }); return { status: 0 }; },
+    });
+    assert.deepEqual(remoteEnv(calls[1].a), ['TERM=screen-256color', 'COLORTERM=truecolor']);
+  } finally { cleanup(); }
+});
+
 test('main: up then exec with the given command; bash without one', () => {
   const { root, cleanup } = makeTmpRoot();
   try {

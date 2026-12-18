@@ -347,6 +347,11 @@ every command run as `dev`. It does not recursively chown the project. The capab
 what that needs (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`), plus `KILL` so the init process
 can forward signals to `dev`'s processes. Exit codes and signals propagate through the Dev Container CLI.
 
+`devcontainer exec` (a `docker exec -t`) would set only `TERM=xterm`, so the launcher passes the host's `TERM`
+(default `xterm-256color`), `COLORTERM`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` with `--remote-env`. A `TERM`
+the container has no terminfo entry for (`xterm-kitty`, `xterm-ghostty`, …) becomes `xterm-256color`. The base
+image sets `LANG=C.UTF-8`.
+
 ## Corporate TLS inspection
 
 Behind a TLS-inspecting proxy every outbound call (the Feature downloads, harness logins, `npx`, `gh`, `az`,

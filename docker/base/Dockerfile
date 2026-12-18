@@ -4,7 +4,8 @@
 # ARG CORE_REFRESH are derived from tools/inventory.json (node docker/tools/inventory.mjs sync).
 FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
-ENV DEBIAN_FRONTEND=noninteractive
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8
 
 # The core refresh date rebuilds this layer so apt security updates land.
 ARG CORE_REFRESH=2026-12-18

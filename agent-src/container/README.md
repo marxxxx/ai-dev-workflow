@@ -23,6 +23,11 @@ few minutes; later starts reuse it. When a file under `.devcontainer/` changed s
 The launcher needs Node.js 24 or later on the host and fetches the pinned Dev Container CLI with `npx`
 on first use. Logins and caches live in Docker volumes of this project and survive restarts and rebuilds.
 
+The launcher passes your terminal's `TERM`, `COLORTERM` and `TERM_PROGRAM` into the container, so the agents
+see its colours. Docker holds back Ctrl+P until the next key, because Ctrl+P, Ctrl+Q detaches from the
+container. To give the key to the agents, pick other detach keys in `~/.docker/config.json` on your
+machine, for example `"detachKeys": "ctrl-^,ctrl-@"`.
+
 `rebuild` moves the adw Features, the base image and the harness CLIs to their newest versions and recreates the
 container when something moved; commit `.devcontainer/devcontainer.json` and `devcontainer-lock.json` so your team
 follows. To keep fixed versions, set `"container": { "updates": "pinned" }` in `.adw/project.json`; versions then
