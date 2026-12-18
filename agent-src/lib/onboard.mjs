@@ -7,10 +7,10 @@ import readline from 'node:readline';
 import { SRC_DIR, PROJECT_FILE, ADW_DIR, CERTS_DIR, DEVCONTAINER_FILE, HOST_REMOTE, argValue } from './constants.mjs';
 import { detectRepoSlug } from './identity.mjs';
 import { readJson, buildProjectConfig } from './config.mjs';
-import { STACKS, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
+import { STACKS, DIND_WARNING, detectStack, loadFeaturesConfig, writeContainerFiles, nextSteps } from './container.mjs';
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
-import { HARNESS_IDS, DEFAULT_HARNESSES, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
+import { HARNESS_IDS, DEFAULT_HARNESSES, selectedHarnesses, syncHarnessFeatures, validateHarnesses } from './harnesses.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
 import { majorHint, refresh } from './refresh.mjs';
 
@@ -263,8 +263,21 @@ async function refreshNewContainer(projectRoot, runRefresh) {
   }
 }
 
-/** Write the container files for `config` and print what happened plus the next steps. */
-export async function setUpContainer(projectRoot, { stack, dind, certs, env }, config, { runRefresh = refresh } = {}) {
+/**
+ * Bring the harness Features of an existing devcontainer.json in line with `harnesses` and print each change.
+ * Returns the files it edited.
+ */
+function syncContainerHarnesses(projectRoot, harnesses) {
+  const { added, removed } = syncHarnessFeatures(projectRoot, harnesses, loadFeaturesConfig());
+  for (const f of added) console.log(`Added the ${f} Feature to ${DEVCONTAINER_FILE}.`);
+  for (const f of removed) console.log(`Removed the ${f} Feature from ${DEVCONTAINER_FILE}.`);
+  if (!added.length && !removed.length) return [];
+  console.log('./adw.sh recreates the container with the changed Features on its next start.');
+  return [DEVCONTAINER_FILE];
+}
+
+/** Write the container files for `config` and print what happened plus the next steps. Files in `edited` are not reported as untouched. */
+export async function setUpContainer(projectRoot, { stack, dind, certs, env }, config, { runRefresh = refresh, edited = [] } = {}) {
   const backend = config.ticketing?.backend || 'file';
   const { written, skipped, kept, synced, remote } = writeContainerFiles(projectRoot, {
     name: config.project?.name || path.basename(projectRoot),
@@ -277,7 +290,7 @@ export async function setUpContainer(projectRoot, { stack, dind, certs, env }, c
     env,
   });
   for (const f of written) console.log(`Wrote ${f}`);
-  for (const f of skipped) console.log(`${f} exists — left untouched.`);
+  for (const f of skipped.filter((p) => !edited.includes(p))) console.log(`${f} exists — left untouched.`);
   if (written.includes(DEVCONTAINER_FILE)) await refreshNewContainer(projectRoot, runRefresh);
   if (remote === 'added') console.log(`Added the git remote ${HOST_REMOTE}: the work the container pushes arrives with git fetch ${HOST_REMOTE}.`);
   if (!fs.existsSync(path.join(projectRoot, '.git'))) {
@@ -337,8 +350,9 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
         } else {
           console.log('.adw/project.json kept as it is; only the harness selection was asked again.');
         }
+        const edited = syncContainerHarnesses(projectRoot, harnesses);
         const container = await askContainer(active, projectRoot);
-        if (container.enabled) await setUpContainer(projectRoot, container, { ...existing, harnesses }, { runRefresh });
+        if (container.enabled) await setUpContainer(projectRoot, container, { ...existing, harnesses }, { runRefresh, edited });
         return 0;
       }
     }
@@ -351,10 +365,11 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
     fs.writeFileSync(dest, JSON.stringify(config, null, 2) + '\n');
 
     console.log(`\nCreated ${dest}`);
+    const edited = syncContainerHarnesses(projectRoot, selectedHarnesses(config));
     const wanted = Object.keys(config.skills).filter((name) => config.skills[name]);
     reportSkills(installSkills(projectRoot, wanted, { harnesses: selectedHarnesses(config), ...(runSkill ? { run: runSkill } : {}) }));
     if (container.enabled) {
-      await setUpContainer(projectRoot, container, config, { runRefresh });
+      await setUpContainer(projectRoot, container, config, { runRefresh, edited });
       return 0;
     }
 

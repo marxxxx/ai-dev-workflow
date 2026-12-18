@@ -57,7 +57,8 @@ pipeline: **config → tokens → units → renderers → outputs**.
   is tagged with the harnesses that read it; shared outputs (`.agents/includes/`, launchers) are always written. `generate` deletes the
   banner-carrying files of unselected harnesses (a same-named file without the banner is kept and reported; `.mcp.json`,
   `.codex/config.toml` and `.vibe/config.toml` are never deleted), `check` reports leftovers as `[unselected]`, and both warn when `devcontainer.json`
-  disagrees with the selection (never edited). `init` asks for it, `upgrade` records it, show-me follows it.
+  disagrees with the selection. `init` asks for it and brings the harness Features of an existing `devcontainer.json` in line
+  with it (textually, only when the file already has one), `upgrade` records it, show-me follows it.
 - **`config.mjs`** — merges package-owned `agent-src/config/ai-workflow.json` (workflow states,
   artifacts, include paths — coupled to the skills) with project-owned `.adw/project.json` (identity,
   repository, git, `ticketing.backend`). Package wins on `workflow` and include paths. Flattens the
