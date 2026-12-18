@@ -1,6 +1,6 @@
 {
   "id": "mistral-vibe",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "ADW Mistral Vibe",
   "description": "The Mistral Vibe CLI (vibe, vibe-acp) at the version pinned by the ADW Feature collection, installed with uv, root-owned, with its update checks and telemetry switched off.",
   "options": {

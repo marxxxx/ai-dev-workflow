@@ -9,6 +9,7 @@ check "info file names package, version and bin" bash -c 'set -a; . /usr/local/s
 const i = JSON.parse(require(\"fs\").readFileSync(\"/usr/local/share/adw/harness/vibe.json\", \"utf8\"));
 process.exit(i.package === process.env.PACKAGE && i.version === process.env.VERSION && i.bin === \"vibe\" ? 0 : 1)"'
 check "install is root-owned" bash -c '[ "$(stat -c %U /opt/agent-tools/harness/vibe)" = root ] && [ -z "$(find /opt/agent-tools/harness/vibe -perm /022 ! -type l)" ]'
+check "vibe is compiled to bytecode at install" bash -c 'find /opt/agent-tools/harness/vibe/tools -path "*/site-packages/vibe/__pycache__/*.pyc" -print -quit | grep -q .'
 check "vibe-acp --help exits 0" bash -c 'vibe-acp --help >/dev/null'
 check "update checks and telemetry off, tokens in files" bash -c '[ "$VIBE_ENABLE_UPDATE_CHECKS" = false ] && [ "$VIBE_ENABLE_TELEMETRY" = false ] && [ "$VIBE_TOKEN_STORE" = file ]'
 check "no uv cache left behind" bash -c '[ ! -e /tmp/adw-mistral-vibe-uv-cache ]'

@@ -44,7 +44,8 @@ else
   echo "adw mistral-vibe: installing $PACKAGE==$VERSION_OPTION instead of the pinned $VERSION; the pin is bypassed" >&2
   REQUESTED="$VERSION_OPTION"
 fi
-uv tool install --python 3.12 "$PACKAGE==$REQUESTED"
+# Compiled now: the tool dir is read-only for the container user, so Python could never cache bytecode at runtime.
+uv tool install --compile-bytecode --python 3.12 "$PACKAGE==$REQUESTED"
 # The version uv installed, as `uv tool list` reports it ("mistral-vibe v3.2.4").
 INSTALLED="$(uv tool list | awk -v p="$PACKAGE" '$1 == p { sub(/^v/, "", $2); print $2 }')"
 [[ "$INSTALLED" =~ ^[A-Za-z0-9._+!-]+$ ]] || { echo "adw mistral-vibe: cannot read the installed version of $PACKAGE" >&2; exit 1; }
