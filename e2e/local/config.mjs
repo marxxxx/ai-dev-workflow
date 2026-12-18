@@ -55,8 +55,11 @@ export function loadLocalConfig(projectRoot, { harness, model } = {}) {
   const roles = {};
   for (const role of ROLES) {
     const r = merged[role];
+    if (r.harness && !selected.includes(r.harness)) {
+      throw new Error(`e2e.${role}.harness ${r.harness} is not in ${PROJECT_FILE} "harnesses": the ${role} runs in the project's image, which has only the selected harnesses`);
+    }
     const harness = r.harness ?? fallback;
-    if (!harness) throw new Error(`no harness for the ${role}: Vibe runs only as the agent under test; select a second harness or set e2e.${role}.harness`);
+    if (!harness) throw new Error(`no harness for the ${role}: Vibe runs only as the agent under test; add a second harness to ${PROJECT_FILE} "harnesses" so its CLI is in the project's image`);
     roles[role] = { ...r, harness, model: r.model ?? null };
   }
   return { root, ...merged, agent, ...roles };

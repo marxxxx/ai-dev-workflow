@@ -527,9 +527,10 @@ project can stay inside the providers it may use. In `.adw/project.json`:
 ```
 
 A role without its own harness uses the agent's; a role without its own model uses that CLI's default
-model. So one login is enough. Vibe runs only as the agent: with `vibe` as the agent, the other roles use the first
+model. So one login is enough. Every role runs in your project's image, so its harness must be in `harnesses`.
+Vibe runs only as the agent: with `vibe` as the agent, the other roles use the first
 other selected harness (Claude Code, Codex, OpenCode in that order) with its default model, so a project that selects
-only `vibe` needs a second harness or an explicit `e2e.<role>.harness`. Cost is not recorded for Vibe runs. `language` (`en` or `de`) is the language of the simulated user's answers; the
+only `vibe` needs a second harness in `harnesses` (and its Feature in `devcontainer.json`). Cost is not recorded for Vibe runs. `language` (`en` or `de`) is the language of the simulated user's answers; the
 setup detects it from the ticket.
 `env` lists variable names passed into the containers by name. Values of names in `e2e.secretEnv` are removed from transcripts and logs; other `e2e.env` values are kept as they are, so list every key or token there.
 

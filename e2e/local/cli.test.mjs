@@ -380,10 +380,10 @@ test('runE2e: judges and answerer get their own role harness and provider env by
 });
 
 // A project selecting vibe and codex, with a vibe agent.
-function vibeProject(e2e = {}) {
+function vibeProject(e2e = {}, harnesses = ['vibe', 'codex']) {
   const root = project({ agent: { harness: 'vibe' }, ...e2e });
   const file = path.join(root, PROJECT_FILE);
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), harnesses: ['vibe', 'codex'] }));
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), harnesses }));
   return root;
 }
 
@@ -416,7 +416,7 @@ test('runE2e: role containers get every staged login name of the other harnesses
   // Roles on opencode, which has no login names of its own: it still gets the agent's (an OpenAI provider uses OPENAI_API_KEY).
   for (const [agent, staged] of [['claude-code', ['CLAUDE_CODE_OAUTH_TOKEN']], ['codex', ['OPENAI_API_KEY']], ['opencode', []], ['vibe', []]]) {
     const roles = { answerer: { harness: 'opencode' }, verifier: { harness: 'opencode' }, review: { harness: 'opencode' } };
-    const root = agent === 'vibe' ? vibeProject(roles) : project(roles);
+    const root = agent === 'vibe' ? vibeProject(roles, ['vibe', 'opencode']) : project(roles);
     try {
       const s = stubs(root);
       s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x', MISTRAL_API_KEY: 'mk-secret' };
@@ -446,14 +446,14 @@ test('preflight: a vibe agent without a key fails naming the agent and both sour
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runE2e: a vibe agent in a vibe-only project is refused with the role to set', async () => {
+test('runE2e: a vibe agent in a vibe-only project is refused with the harness to add', async () => {
   const root = project({ agent: { harness: 'vibe' } });
   try {
     const file = path.join(root, PROJECT_FILE);
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), harnesses: ['vibe'] }));
     const s = stubs(root);
     await assert.rejects(runE2e(opts(root, { harness: null }), s.deps),
-      /no harness for the answerer: Vibe runs only as the agent under test; select a second harness or set e2e\.answerer\.harness/);
+      /no harness for the answerer: Vibe runs only as the agent under test; add a second harness to \.adw\/project\.json "harnesses"/);
     assert.deepEqual(s.calls, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
