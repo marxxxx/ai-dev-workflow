@@ -4,7 +4,7 @@
   "private": true,
   "license": "UNLICENSED",
   "dependencies": {
-    "@playwright/mcp": "0.0.86",
-    "playwright": "1.66.0-alpha-2026-11-18"
+    "@playwright/mcp": "0.0.88",
+    "playwright": "1.67.0-alpha-2026-12-17"
   }
 }

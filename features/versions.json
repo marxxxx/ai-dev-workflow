@@ -1,7 +1,7 @@
 {
   "azure-cli": {
-    "version": "1.0.0",
-    "hash": "sha256:8d0f7ee4ef6f2a8aebaa7a7ea6b791a35e5b16aa61000e9d402feb5c6365f16b"
+    "version": "1.0.2",
+    "hash": "sha256:d81f500e2849f143a3e23b87fd3673a767e004433255636a37bcdb3e7517104b"
   },
   "claude-code": {
     "version": "1.0.2",
@@ -12,12 +12,12 @@
     "hash": "sha256:aa5fcf12cf92a20a0f383b5c9278d4467f51e6b29d82cc643cddabd387dbe871"
   },
   "context7": {
-    "version": "1.0.0",
-    "hash": "sha256:4c10352526a568821c5868bf94382ce615cd9a4fd944863eb0b22304358cf78f"
+    "version": "1.0.2",
+    "hash": "sha256:150de3474ca88780808b722b0b2fb29dc53e2921083247bd6c616c07d1acbb8f"
   },
   "docker-in-docker": {
-    "version": "1.0.0",
-    "hash": "sha256:85862052f2316f3f8c5c6c723a17d040fa59fc38b6ad739455e9e6fab8cc52aa"
+    "version": "1.0.1",
+    "hash": "sha256:711ae372a74806b069950c62119ebfd0d2f6d153a74b1055dd34983e7d77966e"
   },
   "dotnet-stack": {
     "version": "1.0.4",
@@ -28,28 +28,28 @@
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
   "mistral-vibe": {
-    "version": "1.0.1",
-    "hash": "sha256:b70a344f92ab4558659b03ddba39bb026a231a5059c8953cec626169a51fa3e3"
+    "version": "1.0.2",
+    "hash": "sha256:316f4b79279d3d24f0c3c840174b6ea490d0b1e5ab6e09a353f6688b41c32659"
   },
   "node-stack": {
-    "version": "1.0.1",
-    "hash": "sha256:d4c23d8e20df1416e83265e9f14916cc9969630583517d9cd0b6bfdbfcc1b257"
+    "version": "1.0.3",
+    "hash": "sha256:294364276d4030bcfd660679a9b57761367ae56d485961015946e35c437d6ba3"
   },
   "opencode": {
     "version": "1.0.2",
     "hash": "sha256:576ca89fe3d4912c69e931c26326170e786a746b746b8ba04f43a3872c320ca7"
   },
   "playwright": {
-    "version": "1.0.0",
-    "hash": "sha256:7ebc56b415d5e18673c9d70943f3212ee5fc99ee100bc96c36efcf1b301120ac"
+    "version": "1.0.2",
+    "hash": "sha256:02660ded23725c1e04b7fc7526a7a1bdca29293db096271da9aa89dc0c58e43f"
   },
   "serena": {
-    "version": "1.0.4",
-    "hash": "sha256:127e45664fcb409a3f077e8882e1a764560147b1bf28e36865d3d3e542145f17"
+    "version": "1.0.5",
+    "hash": "sha256:531afd6b3eed6e430fb5ab6286bdf31e1bf3fd10b97cf1daf0c36cca376bbaee"
   },
   "superpowers": {
-    "version": "1.0.1",
-    "hash": "sha256:ca706698187039e2a611eb0acd75a4406b152fbdd23190572ffaddb432987c63"
+    "version": "1.0.2",
+    "hash": "sha256:7156e3012103dfdd52aff946c9f08bf13ea2c9409c2e257d7b6ede5e868edc04"
   },
   "tea": {
     "version": "1.0.0",
