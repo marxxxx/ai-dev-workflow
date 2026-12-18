@@ -1,4 +1,4 @@
-// DO NOT EDIT — generated from @strobl_dev/adw@0.46.0
+// DO NOT EDIT — generated from @strobl_dev/adw@0.47.0
 // Starts the project's Dev Container with the pinned devcontainer CLI and runs a command in it:
 // ./adw.sh [command [args...]] (no command opens bash); ./adw.sh rebuild [--force] looks up newer
 // versions (container.updates "latest") and recreates the container when the config then differs from
@@ -13,8 +13,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const CLI = '@devcontainers/cli@0.92.0';
-const ADW = '@strobl_dev/adw@0.46.0';
+const CLI = '@devcontainers/cli@0.93.0';
+const ADW = '@strobl_dev/adw@0.47.0';
 export const ADW_NAME = ADW.slice(0, ADW.lastIndexOf('@'));
 
 const CERT_EXT = /\.(crt|pem|cer|cert)$/i;
