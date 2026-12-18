@@ -4,6 +4,6 @@
   "private": true,
   "license": "UNLICENSED",
   "dependencies": {
-    "@openai/codex": "0.177.4"
+    "@openai/codex": "0.179.0"
   }
 }
