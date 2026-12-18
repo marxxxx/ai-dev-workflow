@@ -103,7 +103,7 @@ Acceptance: AC1 pass · AC2 pass · AC3 pass · AC4 pass · AC5 pass · AC6 pass
 
 ### vibe-3
 
-reward 1 · contract 1 · acceptance 1 · own tests 1 · tokens 5,035,912 · cost — · agent 622 s · tool errors 0
+reward 1 · contract 1 · acceptance 1 · own tests 1 · tokens 5,170,731 · cost — · agent 622 s · tool errors 0
 superpowers active: yes
 MCP: serena 0 · playwright 15 (browser_evaluate 5, browser_take_screenshot 4, browser_click 3, browser_navigate 2, browser_snapshot 1) · context7 0
 built-in: file_system.bash 55, file_system.read_file 15, file_system.edit 15, skill.read 7, vibe.todo 6, file_system.write_file 4, search_tool_functions 4, process.start 2, process.list 2, process.stop 2, agents.spawn 1, self.wait 1

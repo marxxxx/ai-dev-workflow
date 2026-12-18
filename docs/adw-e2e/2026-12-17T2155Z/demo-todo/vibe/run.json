@@ -125,7 +125,7 @@
       "ccusage": {
         "ccusageTotal": null,
         "deviation": null,
-        "warning": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
         "cost": null,
         "models": null
       },
@@ -241,7 +241,7 @@
       "ccusage": {
         "ccusageTotal": null,
         "deviation": null,
-        "warning": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
         "cost": null,
         "models": null
       },
@@ -348,17 +348,17 @@
         "total": 720
       },
       "tokens": {
-        "input": 115395,
-        "output": 42181,
-        "cacheRead": 4878336,
+        "input": 141901,
+        "output": 48094,
+        "cacheRead": 4980736,
         "cacheWrite": 0,
-        "total": 5035912
+        "total": 5170731
       },
       "cost": null,
       "ccusage": {
         "ccusageTotal": null,
         "deviation": null,
-        "warning": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
         "cost": null,
         "models": null
       },
