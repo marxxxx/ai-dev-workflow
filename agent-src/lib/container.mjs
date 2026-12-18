@@ -246,22 +246,26 @@ const TICKETING_LOGIN = {
   'azure-devops': './adw.sh az login --use-device-code --allow-no-subscriptions',
 };
 
-// Per harness: the login command and the command that starts a session (for the next-steps printout).
+// Per harness, for the next-steps printout: the login command, the command that starts a session, how it writes
+// AGENTS.md (Vibe has no /init) and the dir `generate` writes for it (Vibe only with azure-devops, for its ado server).
 const HARNESS_COMMANDS = {
-  'claude-code': { login: './adw.sh claude', start: './adw.sh claude --dangerously-skip-permissions' },
-  codex: { login: './adw.sh codex login --device-auth', start: './adw.sh codex' },
-  opencode: { login: './adw.sh opencode auth login', start: './adw.sh opencode' },
-  vibe: { login: './adw.sh vibe --setup', start: './adw.sh vibe' },
+  'claude-code': { login: './adw.sh claude', start: './adw.sh claude --dangerously-skip-permissions', agentsMd: './adw.sh claude, then /init', dir: '.claude' },
+  codex: { login: './adw.sh codex login --device-auth', start: './adw.sh codex', agentsMd: './adw.sh codex, then /init', dir: '.codex' },
+  opencode: { login: './adw.sh opencode auth login', start: './adw.sh opencode', agentsMd: './adw.sh opencode, then /init', dir: '.opencode' },
+  vibe: { login: './adw.sh vibe --setup', start: './adw.sh vibe', agentsMd: './adw.sh vibe, then ask it to write AGENTS.md for this project', dir: null },
 };
 
 /** The numbered next steps printed by `init` after a container setup, specific to `backend` and the selected `harnesses`. */
 export function nextSteps({ backend, version, harnesses = DEFAULT_HARNESSES }) {
+  const dirs = [...harnesses.map((h) => HARNESS_COMMANDS[h].dir).filter(Boolean), '.agents'];
+  if (harnesses.includes('vibe') && backend === 'azure-devops') dirs.push('.vibe');
+  const writer = harnesses.find((h) => HARNESS_COMMANDS[h].agentsMd.endsWith('/init')) ?? harnesses[0];
   const steps = [
-    `npx @strobl_dev/adw@${version} generate  (renders .claude/.codex/.opencode/.agents)`,
+    `npx @strobl_dev/adw@${version} generate  (renders ${dirs.join('/')})`,
     'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs. The first start clones /workspace from your committed state.',
     `Log in once: ${harnesses.map((h) => HARNESS_COMMANDS[h].login).join(' / ')}`,
     TICKETING_LOGIN[backend],
-    'Create AGENTS.md: ./adw.sh claude, then /init (add an "End-to-end testing" section for agent-dev\'s e2e check). '
+    `Create AGENTS.md: ${HARNESS_COMMANDS[writer].agentsMd} (add an "End-to-end testing" section for agent-dev's e2e check). `
       + 'Commit it in the container and run git push host <branch> there; on the host: git fetch adw && git merge adw/<branch>',
     `Start working: ${HARNESS_COMMANDS[harnesses[0]].start}, then ask for agent-dev on a ticket.`,
     'VS Code: run "Dev Containers: Reopen in Container" to work in the same container.',

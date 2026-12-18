@@ -129,6 +129,20 @@ test('nextSteps logs vibe in and starts it in the container', () => {
   }
 });
 
+test('nextSteps renders and writes AGENTS.md with the selected harnesses only', () => {
+  const steps = (harnesses, backend = 'file') => nextSteps({ backend, version: '1', harnesses });
+  const all = steps(undefined);
+  assert.match(all, /generate {2}\(renders \.claude\/\.codex\/\.opencode\/\.agents\)/);
+  assert.match(all, /Create AGENTS\.md: \.\/adw\.sh claude, then \/init /);
+  assert.match(steps(['codex']), /renders \.codex\/\.agents\).*\n.*\n.*\n.*Create AGENTS\.md: \.\/adw\.sh codex, then \/init /);
+  assert.match(steps(['opencode', 'vibe']), /Create AGENTS\.md: \.\/adw\.sh opencode, then \/init /);
+  const vibe = steps(['vibe']);
+  assert.match(vibe, /generate {2}\(renders \.agents\)/);
+  assert.match(vibe, /Create AGENTS\.md: \.\/adw\.sh vibe, then ask it to write AGENTS\.md for this project /);
+  assert.doesNotMatch(vibe, /claude|\/init/);
+  assert.match(steps(['vibe'], 'azure-devops'), /generate {2}\(renders \.agents\/\.vibe\)/);
+});
+
 test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, stack, dind last', () => {
   assert.deepEqual(featureIds({ stack: 'dotnet', harnesses: ['codex'], backend: 'gitea', dind: true }),
     ['toolstack', 'codex', 'superpowers', 'serena', 'playwright', 'context7', 'tea', 'dotnet-stack', 'docker-in-docker']);
