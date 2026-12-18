@@ -1,0 +1,9 @@
+37b0ab1 chore: discard completed plan and remember cleanup preference
+45a15bb fix: clear stale results when a todo filter request fails
+caf8c86 feat: add overdue-only toggle to the todo list
+be9fe2d feat: filter overdue todos through the API
+16d5c0d feat: add validated todo due dates and UTC overdue status
+6f9b80b docs: pin test assertions in the implementation plan
+0e25aa3 docs: approve ticket 1 scope and add implementation plan
+c8193eb docs: include overdue filters and correct architecture scope
+a22d65d docs: specify optional todo due dates for ticket 1

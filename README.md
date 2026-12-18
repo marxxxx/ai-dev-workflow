@@ -62,7 +62,7 @@ npm 12 refuses git specs by default (`EALLOWGIT`); add `--allow-git=all` if you 
 
 ## Tooling
 
-`init` prints this list. **You install them** — for whichever of Claude Code / Codex / OpenCode you
+`init` prints this list. **You install them** — for whichever of Claude Code / Codex / OpenCode / Mistral Vibe you
 run. This workflow deliberately does not carry install instructions: they differ per harness and go
 stale. Follow each project's own docs.
 
@@ -182,10 +182,16 @@ Mistral Vibe is opt-in: add `"vibe"` to `harnesses` in `.adw/project.json` and r
 without `harnesses` keeps Claude Code, Codex and OpenCode. Vibe reads the skills from `.agents/skills/`,
 the same files Codex reads, so selecting both does not show a skill twice.
 
-- **Trust the project folder** when Vibe asks: it loads the project's skills, `AGENTS.md` and
-  `.vibe/config.toml` only in a trusted folder.
-- **Install superpowers yourself**: `git clone https://github.com/obra/superpowers ~/.vibe/plugins/superpowers`.
-- **Run it on the host.** The Dev Container does not install Vibe yet.
+- **In the Dev Container**, `init` adds the `mistral-vibe` Feature: it installs Vibe, registers the Serena, Playwright and
+  Context7 servers, links superpowers into `~/.vibe/plugins/` and trusts `/workspace`, so Vibe loads the project's skills
+  and `AGENTS.md` without asking. Log in once with `./adw.sh vibe --setup` (a Mistral API key or the Mistral browser
+  sign-in); `~/.vibe` stays in the state volume. The Feature turns Vibe's telemetry and update checks off. Mistral
+  connectors from your Mistral account (Gmail, Slack, GitHub, …) stay at Vibe's default, on; to turn them off set
+  `VIBE_ENABLE_CONNECTORS=false`, e.g. in `remoteEnv` of `devcontainer.json`.
+  In a project that already has a `devcontainer.json`, add `"ghcr.io/marxxxx/ai-dev-workflow/mistral-vibe:<v>": {}` to its
+  `features` yourself (the file is yours; `generate` reminds you).
+- **On the host**, trust the project folder when Vibe asks, and install superpowers yourself:
+  `git clone https://github.com/obra/superpowers ~/.vibe/plugins/superpowers`.
 - **Cost summaries do not count Vibe sessions**: ccusage cannot read them, and the comment says so.
 
 ### End-to-end testing
@@ -441,7 +447,7 @@ an engine warning, not a clear error.
 the outcome. Compare runs after you change `.adw/custom/`, `AGENTS.md`, the model or the adw version.
 
 ```bash
-npx @strobl_dev/adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode] [--repetitions n] [--model m] \
+npx @strobl_dev/adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode|vibe] [--repetitions n] [--model m] \
   [--ticket-file <file>] [--baseline <runDir>] [--no-input] [--answers <file>] [--reconfigure]
 ```
 
@@ -498,6 +504,8 @@ exists. A trial may refresh a copied login; then log in again with `./adw.sh`.
 - OpenCode: `~/.config/adw/opencode-credentials.json`, an `opencode auth export` file, or provider variables in `e2e.env`.
   The containers import it with `opencode auth import`. If the file is missing, the setup offers to export the login of
   your dev container (after `./adw.sh opencode auth login`); without a login the run prints the host command.
+- Mistral Vibe: `MISTRAL_API_KEY` in `e2e.env`, or the key in `~/.vibe/.env` of your dev container (after
+  `./adw.sh vibe --setup`); a browser sign-in is not carried into the run.
 - Claude Code: a long-lived token, never copied from your dev container. Run `claude setup-token` on the host and export
   `CLAUDE_CODE_OAUTH_TOKEN`, or let the setup run it in your dev container (it asks you to paste the token without echo
   and offers to save it to `.adw/.env`). For
@@ -519,7 +527,9 @@ project can stay inside the providers it may use. In `.adw/project.json`:
 ```
 
 A role without its own harness uses the agent's; a role without its own model uses that CLI's default
-model. So one login is enough. `language` (`en` or `de`) is the language of the simulated user's answers; the
+model. So one login is enough. Vibe runs only as the agent: with `vibe` as the agent, the other roles use the first
+other selected harness (Claude Code, Codex, OpenCode in that order) with its default model, so a project that selects
+only `vibe` needs a second harness or an explicit `e2e.<role>.harness`. Cost is not recorded for Vibe runs. `language` (`en` or `de`) is the language of the simulated user's answers; the
 setup detects it from the ticket.
 `env` lists variable names passed into the containers by name. Values of names in `e2e.secretEnv` are removed from transcripts and logs; other `e2e.env` values are kept as they are, so list every key or token there.
 
@@ -537,7 +547,7 @@ the report warns that it is self-judging.
 
 ## Run in a container
 
-The workflow ships a **container runtime** with Claude Code, Codex, OpenCode, Serena,
+The workflow ships a **container runtime** with Claude Code, Codex, OpenCode, Mistral Vibe (opt-in Feature), Serena,
 Playwright/Chromium, Context7, Azure DevOps MCP, Azure CLI (with the `azure-devops` extension),
 Superpowers and ccusage.
 Answer **yes** to *Set up the dev container?* during `init`: it writes `.devcontainer/devcontainer.json`
@@ -577,7 +587,7 @@ Claude Code only:
 }
 ```
 
-All three harnesses with the MCP servers:
+All harnesses (Mistral Vibe only if selected) with the MCP servers:
 
 ```json
 "features": {
@@ -585,6 +595,7 @@ All three harnesses with the MCP servers:
   "ghcr.io/marxxxx/ai-dev-workflow/claude-code:<v>": {},
   "ghcr.io/marxxxx/ai-dev-workflow/codex:<v>": {},
   "ghcr.io/marxxxx/ai-dev-workflow/opencode:<v>": {},
+  "ghcr.io/marxxxx/ai-dev-workflow/mistral-vibe:<v>": {},
   "ghcr.io/marxxxx/ai-dev-workflow/superpowers:<v>": {},
   "ghcr.io/marxxxx/ai-dev-workflow/serena:<v>": {},
   "ghcr.io/marxxxx/ai-dev-workflow/playwright:<v>": {},
@@ -619,8 +630,8 @@ later, see the project's `.adw/README.md` section 4). A changed `.devcontainer/`
 the next start. See
 [`docker/README.md`](docker/README.md) → *Corporate TLS inspection*.
 
-**End-to-end self-test.** `node e2e/run.mjs run` exercises the whole workflow in Claude Code, Codex
-and OpenCode and compares the result with the previous run — see `docs/adw-e2e/README.md`.
+**End-to-end self-test.** `node e2e/run.mjs run` exercises the whole workflow in Claude Code, Codex,
+OpenCode and Mistral Vibe and compares the result with the previous run — see `docs/adw-e2e/README.md`.
 
 ## License
 

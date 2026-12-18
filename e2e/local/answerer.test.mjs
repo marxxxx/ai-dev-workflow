@@ -198,6 +198,8 @@ test('an unknown-skill first reply gets the harness fallback once', async () => 
   assert.equal(fallbackCommand('claude-code', 7), '/agent-dev 7');
   assert.equal(fallbackCommand('codex', 7), '$agent-dev 7');
   assert.equal(fallbackCommand('opencode', 7), '$agent-dev 7');
+  // Vibe invokes a skill as a slash command (vibe.skill_invocation).
+  assert.equal(fallbackCommand('vibe', 7), '/agent-dev 7');
 });
 
 test('validateAnswererAnswer accepts the three actions and rejects bad answers', () => {

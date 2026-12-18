@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: optional date, edit and remove with null, HTTP 400, UTC overdue filter, date display, the exact marker, and the labelled checkbox.",
+    "scope": "The diff adds an unrelated `.adw/project.json` `discardPlan` setting and a committed design doc. The UI error banner and the stale-request handling were also not asked for.",
+    "tests": "Store and API tests cover validation, leap years, atomic updates, UTC rollover and filter ordering, and no existing tests were removed. The front-end behavior (display, marker, checkbox filter) is only checked by an HTML regex in the unit tests, and the Playwright runs are not in the repo.",
+    "conventions": "The change uses `ValidationError`, adds a `data-testid` to every new element and has no dependencies. AGENTS.md's list of existing testids was not updated, and the added tests are heavier than the repo's minimal style.",
+    "architecture": "Validation and overdue derivation live in the store, and the API reuses one rule for the filter. The `overdue=true` filter sits in the route handler rather than the store, which is acceptable.",
+    "codeQuality": "Updates are atomic through a copy, validation is strict, and the UI handles overlapping requests correctly. The code has small redundancies: the `length` check duplicates the regex, and `represent` recomputes today for each call."
+  },
+  "error": null
+}

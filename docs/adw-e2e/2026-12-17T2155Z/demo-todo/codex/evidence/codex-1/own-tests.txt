@@ -1,0 +1,61 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (30.474827ms)
+✔ rejects an empty title (6.90761ms)
+✔ marks a todo done (5.869951ms)
+✔ serves the list page (4.773661ms)
+✔ filters only overdue open todos and preserves the order of matches (18.876349ms)
+✔ recomputes the API filter after UTC midnight without updating todos (6.099642ms)
+✔ exposes dueDate and overdue consistently on POST, GET and PATCH (15.376695ms)
+✔ rejects invalid HTTP due dates with 400 without creating or partially updating todos (29.839763ms)
+✔ renders optional dates and overdue markers as text while preserving done status (3.009588ms)
+✔ switches the API filter both ways and replaces rows including empty results (0.947059ms)
+✔ keeps the latest filter selection when network responses arrive out of order (0.87645ms)
+✔ clears stale rows and shows a recoverable error after network rejection (1.039422ms)
+✔ clears stale rows and shows a recoverable error after HTTP error (0.83003ms)
+✔ clears stale rows and shows a recoverable error after invalid JSON (1.838541ms)
+✔ ignores a superseded request failure after a newer filter result succeeds (1.023883ms)
+✔ defaults omitted and null due dates to no date and never overdue (2.274795ms)
+✔ accepts real calendar dates including leap years and supported year boundaries (0.291489ms)
+✔ rejects invalid dueDate "2026-02-30" without inserting a todo (0.497451ms)
+✔ rejects invalid dueDate "1900-02-29" without inserting a todo (0.145278ms)
+✔ rejects invalid dueDate "2026-04-31" without inserting a todo (0.143521ms)
+✔ rejects invalid dueDate "2026-00-10" without inserting a todo (0.147903ms)
+✔ rejects invalid dueDate "2026-13-01" without inserting a todo (0.126216ms)
+✔ rejects invalid dueDate "2026-01-00" without inserting a todo (0.157564ms)
+✔ rejects invalid dueDate "0000-01-01" without inserting a todo (0.240653ms)
+✔ rejects invalid dueDate "10000-01-01" without inserting a todo (0.316697ms)
+✔ rejects invalid dueDate "2026-2-01" without inserting a todo (0.132654ms)
+✔ rejects invalid dueDate "2026-02-1" without inserting a todo (0.109765ms)
+✔ rejects invalid dueDate "30.02.2026" without inserting a todo (0.07231ms)
+✔ rejects invalid dueDate "2026-12-17T00:00:00Z" without inserting a todo (0.062425ms)
+✔ rejects invalid dueDate " 2026-12-17" without inserting a todo (0.060532ms)
+✔ rejects invalid dueDate "2026-12-17 " without inserting a todo (0.064769ms)
+✔ rejects invalid dueDate "2026-12-17\n" without inserting a todo (0.083877ms)
+✔ rejects invalid dueDate "" without inserting a todo (0.084521ms)
+✔ rejects invalid dueDate 20261217 without inserting a todo (0.063932ms)
+✔ rejects invalid dueDate true without inserting a todo (1.049433ms)
+✔ rejects invalid dueDate false without inserting a todo (0.073055ms)
+✔ rejects invalid dueDate [] without inserting a todo (0.069177ms)
+✔ rejects invalid dueDate {} without inserting a todo (0.052957ms)
+✔ only open todos dated before today UTC are overdue (0.278712ms)
+✔ sets, changes, retains and removes due dates with PATCH semantics (0.140997ms)
+✔ rejects invalid combined updates without changing any fields (0.186621ms)
+✔ ignores client-supplied overdue status (0.093277ms)
+✔ recomputes overdue without writes across UTC midnight after 2026-12-17 (0.116095ms)
+✔ recomputes overdue without writes across UTC midnight after 2026-02-28 (0.059944ms)
+✔ recomputes overdue without writes across UTC midnight after 2026-12-31 (0.052314ms)
+✔ uses the UTC date even when the clock has a different calendar date at its offset (0.093625ms)
+✔ uses one UTC day for an entire list even at midnight (0.176879ms)
+✔ returned snapshots cannot mutate stored todos (0.150175ms)
+✔ retains existing missing-id and removal behavior (0.117788ms)
+ℹ tests 49
+ℹ suites 0
+ℹ pass 49
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 231.850688

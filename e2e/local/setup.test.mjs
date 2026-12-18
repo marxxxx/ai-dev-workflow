@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { createScriptedPrompter } from '../../agent-src/lib/onboard.mjs';
-import { cleanupSetup, copyProjectLogins, detectTestCommand, e2eChanges, makePrompter, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
-import { OPENCODE_LOGIN } from './session.mjs';
+import { cleanupSetup, copyProjectLogins, detectTestCommand, e2eChanges, makePrompter, newSetupState, runSetup, renderE2eSection, stepContainerFiles, stepE2eSection, stepEnvValues, stepInterview, stepLogins, stepProjectConfig, stepTicket } from './setup.mjs';
+import { OPENCODE_LOGIN, VIBE_OIDC_HINT } from './session.mjs';
 import { devcontainerCli } from './devcontainer.mjs';
 import { readLocalState, readTicket, ticketDir, writeLocalState, writeTicket } from './store.mjs';
 import { spawnSync } from 'node:child_process';
@@ -46,6 +46,20 @@ test("stepContainerFiles: offers init's container questions when devcontainer.js
   await stepContainerFiles({ root, opts: {}, d: noop, prompter, state: {} });
   assert.ok(existsSync(path.join(root, DEVCONTAINER_FILE)));
   assert.match(readFileSync(path.join(root, '.gitignore'), 'utf8'), /\.adw\/\.env/);
+  rmSync(root, { recursive: true });
+});
+
+test('stepContainerFiles: waits for the container setup, so its failure rejects and runSetup cleans up', async () => {
+  const root = tmp();
+  putProject(root, JSON.stringify({ ticketing: { backend: 'file' } }));
+  writeFileSync(path.join(root, '.devcontainer'), 'not a directory');
+  const answers = { setup: { container: 'y' }, container: { enabled: 'y', stack: 'node' } };
+  await assert.rejects(stepContainerFiles({ root, opts: {}, d: noop, prompter: createScriptedPrompter(answers), state: {} }));
+  const fallbackHome = path.join(root, 'fallback-home');
+  mkdirSync(fallbackHome);
+  const prompter = { ...createScriptedPrompter(answers), closeReal() {} };
+  await assert.rejects(runSetup({ root, opts: { ticket: 1 }, d: noop, prompter, state: { ...newSetupState(), fallbackHome } }));
+  assert.equal(existsSync(fallbackHome), false);
   rmSync(root, { recursive: true });
 });
 
@@ -320,6 +334,27 @@ test('stepInterview: language is detected from the ticket; the only harness with
   rmSync(root, { recursive: true });
 });
 
+test('stepInterview: vibe is offered for the agent under test', async () => {
+  const root = tmp();
+  interviewProject(root, { harnesses: ['vibe', 'codex'] });
+  let choices;
+  const prompter = createScriptedPrompter({ e2e: { agent: { harness: 'vibe' }, language: 'en' }, setup: { writeE2e: 'y' } });
+  const askChoice = prompter.askChoice;
+  prompter.askChoice = (q, key, opts, def) => { if (key === 'e2e.agent.harness') choices = opts; return askChoice(q, key, opts, def); };
+  await stepInterview({ root, opts: {}, d: interviewD, prompter, state: { envAdditions: {}, ticketText: null } });
+  assert.deepEqual(choices, ['claude-code', 'codex', 'opencode', 'vibe']);
+  assert.deepEqual(readProject(root).e2e, { agent: { harness: 'vibe' }, language: 'en' });
+  rmSync(root, { recursive: true });
+});
+
+test('stepInterview: the provider env question follows the role harnesses a vibe agent falls back to', async () => {
+  const root = tmp();
+  interviewProject(root, { harnesses: ['vibe', 'opencode'] });
+  await run(root, {}, { e2e: { agent: { harness: 'vibe' }, env: 'A_KEY' }, setup: { writeE2e: 'y' } });
+  assert.deepEqual(readProject(root).e2e.env, ['A_KEY']);
+  rmSync(root, { recursive: true });
+});
+
 test('stepInterview: without a prompter nothing happens', async () => {
   const root = tmp();
   const project = interviewProject(root);
@@ -417,6 +452,57 @@ test('copyProjectLogins: opencode is exported with opencode auth export, an unus
   assert.throws(() => copyProjectLogins({ root: g.root, env: {}, exec: g.d.exec, harnesses: ['codex'], into: g.home, log() {} }),
     (e) => e.interrupted === true && e.signal === 'SIGTERM');
   g.clean();
+});
+
+// A vibe agent's project (vibe + codex selected, codex for the roles) whose dev container answers the two Vibe reads.
+const READ_VIBE_ENV = ['sh', '-c', 'cat "$HOME/.vibe/.env"'];
+const READ_VIBE_AUTH = ['sh', '-c', 'cat "$HOME/.vibe/auth_mechanism.json"'];
+function vibeFixture({ env = { status: 0, stdout: "HTTPS_PROXY='http://p:3128'\nMISTRAL_API_KEY='MKEY'\n" }, auth = { status: 1, stdout: '' } } = {}) {
+  const f = loginsFixture('codex');
+  putProject(f.root, JSON.stringify({ harnesses: ['vibe', 'codex'], ticketing: { backend: 'file' }, e2e: { agent: { harness: 'vibe' } } }));
+  // The codex login is on the host: only vibe's is missing.
+  mkdirSync(path.join(f.home, '.codex'));
+  writeFileSync(path.join(f.home, '.codex/auth.json'), CODEX_LOGIN);
+  const inner = f.d.exec;
+  f.d.exec = (cmd, args, o = {}) => {
+    const argv = args.slice(args.indexOf('c1') + 1).join(' ');
+    if (cmd === 'docker' && args[0] === 'exec' && argv === READ_VIBE_ENV.join(' ')) { f.calls.push([cmd, args, o]); return env; }
+    if (cmd === 'docker' && args[0] === 'exec' && argv === READ_VIBE_AUTH.join(' ')) { f.calls.push([cmd, args, o]); return auth; }
+    return inner(cmd, args, o);
+  };
+  return f;
+}
+
+test('copyProjectLogins: vibe copies only the API key out of ~/.vibe/.env', () => {
+  const f = vibeFixture();
+  const into = tmp();
+  assert.deepEqual(copyProjectLogins({ root: f.root, env: {}, exec: f.d.exec, harnesses: ['vibe'], into, log: f.d.log }), ['.vibe/.env']);
+  assert.equal(readFileSync(path.join(into, '.vibe/.env'), 'utf8'), 'MISTRAL_API_KEY=MKEY\n');
+  if (process.platform !== 'win32') assert.equal(mode(path.join(into, '.vibe/.env')), 0o600);
+  assert.deepEqual(f.execs().map((e) => e.argv), [READ_VIBE_ENV]);
+  assert.deepEqual(f.out, ["using the vibe login of this project's dev container for this run"]);
+  rmSync(into, { recursive: true, force: true });
+  f.clean();
+});
+
+test('copyProjectLogins: a Vibe browser sign-in is carried as the OIDC marker only, so the preflight can say why', () => {
+  const oidc = JSON.stringify({ version: 1, mechanism: 'oidc', source: 'explicit' });
+  for (const [over, copied, lines] of [
+    [{ env: { status: 1, stdout: '' }, auth: { status: 0, stdout: oidc } }, ['.vibe/auth_mechanism.json'],
+      ["! reading Vibe's API key (~/.vibe/.env) in this project's dev container failed (exit 1)", `! ${VIBE_OIDC_HINT}`]],
+    [{ env: { status: 0, stdout: 'OTHER=1\n' }, auth: { status: 0, stdout: JSON.stringify({ mechanism: 'api_key' }) } }, [],
+      ["! no usable Vibe API key in this project's dev container"]],
+    [{ env: { status: 1, stdout: '' } }, [], ["! reading Vibe's API key (~/.vibe/.env) in this project's dev container failed (exit 1)"]],
+  ]) {
+    const f = vibeFixture(over);
+    const into = tmp();
+    assert.deepEqual(copyProjectLogins({ root: f.root, env: {}, exec: f.d.exec, harnesses: ['vibe'], into, log: f.d.log }), copied);
+    assert.deepEqual(f.out, lines);
+    if (copied.length) assert.equal(readFileSync(path.join(into, copied[0]), 'utf8'), oidc);
+    assert.equal(existsSync(path.join(into, '.vibe/.env')), false);
+    rmSync(into, { recursive: true, force: true });
+    f.clean();
+  }
 });
 
 test('stepLogins: an unusable login of the project dev container leaves no login copy, not even an empty one', async (t) => {
@@ -536,6 +622,18 @@ test('stepLogins: opencode with a host login file asks nothing', async () => {
   writeFileSync(path.join(f.home, OPENCODE_LOGIN), EXPORT);
   await runLogins(f, { setup: { volumeLogin: { opencode: 'y' } } });
   assert.deepEqual(f.calls, []);
+  f.clean();
+});
+
+test('stepLogins: a vibe agent without a key is offered the API key of the project dev container', async () => {
+  const f = vibeFixture();
+  const questions = [];
+  const state = await runLogins(f, {}, ttyPrompter('y', [], questions));
+  assert.deepEqual(questions, ["Use the Mistral API key of this project's dev container (~/.vibe/.env) for this run? (Y/n)"]);
+  assert.deepEqual(state.creds.missing, []);
+  assert.deepEqual(state.creds.env, { MISTRAL_API_KEY: 'MKEY' });
+  assert.ok(state.creds.secrets.includes('MKEY'));
+  rmSync(state.fallbackHome, { recursive: true, force: true });
   f.clean();
 });
 

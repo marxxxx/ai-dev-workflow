@@ -8,10 +8,11 @@ import path from 'node:path';
 import { walk } from '../lib/fsutil.mjs';
 import { isCliQuota } from '../lib/llm.mjs';
 import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
+import { VIBE_SESSIONS } from '../lib/metrics.mjs';
 import { OPENCODE_CREDENTIALS, openCodeExport, removeOpenCodeDbCredentials, scrubSecretsInTree, secretLeaves } from '../lib/secrets.mjs';
 
 const HOME = '/home/dev';
-const CLI = { 'claude-code': 'claude', codex: 'codex', opencode: 'opencode' };
+const CLI = { 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', vibe: 'vibe' };
 const OPENCODE_MODEL_FILE = `${HOME}/.adw-e2e/opencode.json`;
 const CLAUDE_SETTINGS = `${HOME}/.claude/settings.json`;
 
@@ -20,6 +21,8 @@ const LOGS = {
   'claude-code': { from: `${HOME}/.claude/projects`, to: 'agent/sessions/projects' },
   codex: { from: `${HOME}/.codex/sessions`, to: 'agent/sessions' },
   opencode: { from: `${HOME}/.local/share/opencode`, to: 'agent/opencode/xdg-data/opencode' },
+  // Only the session store: Vibe's plugin store beside it is read-only, which makes docker cp fail on the host.
+  vibe: { from: `${HOME}/.vibe/logs/session/unified`, to: VIBE_SESSIONS },
 };
 
 // Env names a harness may log in with; only the agent's own go into its container.
@@ -27,13 +30,18 @@ const AUTH_ENV = {
   'claude-code': ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'],
   codex: ['OPENAI_API_KEY'],
   opencode: [],
+  vibe: ['MISTRAL_API_KEY'],
 };
+
+// The staged env names (creds.envNames) that `harnesses` log in with.
+export const authEnvNames = (creds, harnesses) => creds.envNames.filter((n) => harnesses.some((h) => AUTH_ENV[h]?.includes(n)));
 
 // No config/data dir overrides: adw-configure (the postStartCommand) configures MCP and tools in the default homes.
 // `cli` is the image's own claude/codex (resolved in the container), which the adapters run instead of their bundled ones.
 // The model: claude-agent-acp takes it from ANTHROPIC_MODEL (as Harbor also sets it), else settings.json (writeModelConfig),
 // codex-acp only from CODEX_CONFIG (it ignores argv), opencode from an OPENCODE_CONFIG file, since the image's
-// wrapper overwrites OPENCODE_CONFIG_CONTENT.
+// wrapper overwrites OPENCODE_CONFIG_CONTENT, vibe-acp from VIBE_ACTIVE_MODEL (ACP's set_config_option would persist it
+// into config.toml). Vibe runs without the Mistral account's connectors (mail, chat, … as tools) and telemetry.
 export function acpCommand(harness, model, { cli = null } = {}) {
   if (harness === 'claude-code') {
     return ['env', '-u', 'CLAUDECODE', ...(model ? [`ANTHROPIC_MODEL=${model}`] : []), ...(cli ? [`CLAUDE_CODE_EXECUTABLE=${cli}`] : []), 'claude-agent-acp'];
@@ -43,6 +51,7 @@ export function acpCommand(harness, model, { cli = null } = {}) {
       ...(cli ? [`CODEX_PATH=${cli}`] : []), 'codex-acp'];
   }
   if (harness === 'opencode') return ['env', ...(model ? [`OPENCODE_CONFIG=${OPENCODE_MODEL_FILE}`] : []), 'opencode', 'acp'];
+  if (harness === 'vibe') return ['env', 'VIBE_ENABLE_CONNECTORS=false', 'VIBE_ENABLE_TELEMETRY=false', ...(model ? [`VIBE_ACTIVE_MODEL=${model}`] : []), 'vibe-acp'];
   throw new Error(`unknown harness: ${harness}`);
 }
 
@@ -53,6 +62,25 @@ export const acpxConfig = ([command, ...args], timeoutSec = 1800) => ({
 // The OpenCode 2 login: an `opencode auth export` file, relative to the home directory.
 export const OPENCODE_LOGIN = '.config/adw/opencode-credentials.json';
 export const OPENCODE_LOGIN_HELP = 'No OpenCode login file (~/.config/adw/opencode-credentials.json); providers then come from e2e.env only. To use an OpenCode login: ./adw.sh opencode auth login, then rerun adw e2e and let it copy the login from the dev container, or with OpenCode 2 on the host: (umask 077; mkdir -p ~/.config/adw && opencode auth export > ~/.config/adw/opencode-credentials.json)';
+
+// Vibe's login: an API key (vibe --setup writes it to ~/.vibe/.env). A browser sign-in (OIDC) stays in the dev container.
+export const VIBE_KEY_MISSING = 'MISTRAL_API_KEY (e2e.env) or ~/.vibe/.env';
+export const VIBE_OIDC_HINT = "Vibe's browser sign-in (OIDC) is not carried into trials: give Vibe a Mistral API key (./adw.sh vibe --setup, or MISTRAL_API_KEY in .adw/.env)";
+
+// MISTRAL_API_KEY in dotenv text (python-dotenv quotes it); null when unset or empty.
+export function vibeApiKey(text) {
+  const m = String(text).match(/^[ \t]*(?:export[ \t]+)?MISTRAL_API_KEY[ \t]*=[ \t]*(.*)$/m);
+  if (!m) return null;
+  let v = m[1].trim();
+  const q = v.match(/^(['"])(.*)\1$/);
+  v = q ? q[2] : v.replace(/[ \t]+#.*$/, '');
+  return v || null;
+}
+
+// Vibe's auth_mechanism.json records a browser sign-in.
+export function vibeOidc(text) {
+  try { return JSON.parse(text)?.mechanism === 'oidc'; } catch { return false; }
+}
 
 const kebab = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
@@ -65,8 +93,10 @@ export function composeProject(root, trialId) {
 
 // Which logins exist for each harness; copies nothing. `secrets` are the values to scrub from collected logs.
 // A login missing under `home` is looked up under `fallbackHome` (a copy taken from the project's own dev container).
+// `env` holds values read from login files that go in by name like envNames (Vibe's key); `missing` entries may carry a `hint`.
 export function stageCredentials({ harnesses, env = process.env, home = homedir(), fallbackHome = null }) {
-  const out = { envNames: [], authFiles: [], secrets: [], missing: [] };
+  const out = { envNames: [], env: {}, authFiles: [], secrets: [], missing: [] };
+  const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
   const authFile = (harness, rel, to = path.posix.join(HOME, rel)) => {
     const from = [home, fallbackHome].filter(Boolean).map((h) => path.join(h, rel)).find((f) => existsSync(f));
     if (!from) return false;
@@ -92,6 +122,17 @@ export function stageCredentials({ harnesses, env = process.env, home = homedir(
     } else if (harness === 'opencode') {
       // Optional: opencode providers may be configured by env alone.
       authFile(harness, OPENCODE_LOGIN, OPENCODE_CREDENTIALS);
+    } else if (harness === 'vibe') {
+      // The key goes in by name at docker exec, never as a file: vibe-acp needs it in its environment.
+      const homes = [home, fallbackHome].filter(Boolean).map((h) => path.join(h, '.vibe'));
+      const key = env.MISTRAL_API_KEY || homes.map((d) => vibeApiKey(read(path.join(d, '.env')))).find(Boolean);
+      if (key) {
+        out.envNames.push('MISTRAL_API_KEY');
+        if (!env.MISTRAL_API_KEY) out.env.MISTRAL_API_KEY = key;
+        out.secrets.push(key);
+      } else if (homes.some((d) => vibeOidc(read(path.join(d, 'auth_mechanism.json'))))) {
+        out.missing.push({ harness, what: VIBE_KEY_MISSING, hint: VIBE_OIDC_HINT });
+      } else out.missing.push({ harness, what: VIBE_KEY_MISSING });
     } else throw new Error(`unknown harness: ${harness}`);
   }
   return out;
@@ -116,8 +157,8 @@ export function startSession({ root, work, origin = null, harness, model, projec
   turnTimeoutSec = 1800, devcontainer, tag, containerDir, warn = (m) => console.warn(m) }) {
   const label = `agent (${harness})`;
   const idLabel = trialIdLabel(project);
-  // The docker client's env: `docker exec -e NAME` copies the values from it.
-  const lenv = launchEnv(root, env);
+  // The docker client's env: `docker exec -e NAME` copies the values from it; a key read from a login file joins it.
+  const lenv = { ...launchEnv(root, env), ...creds.env };
   const dexec = (cmd, args, opts = {}) => exec(cmd, args, { ...opts, env: lenv });
   const run = (args, opts = {}) => {
     const r = dexec('docker', args, opts);
@@ -132,7 +173,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
   const teardown = () => removeDevcontainer({ containerId, composeProject: project, idLabel, checkout: work, dir, exec: dexec, warn });
 
   // Logins go in by name at every exec, never into the container config, so their values never reach argv or a file.
-  const names = [...creds.envNames.filter((n) => AUTH_ENV[harness].includes(n)), ...envNames];
+  const names = [...authEnvNames(creds, [harness]), ...envNames];
   try {
     const c = upDevcontainer({ dir, checkout: work, devcontainer, tag, idLabel, composeProject: project,
       mounts: origin ? [`source=${origin},target=${origin},type=bind`] : [], env: lenv, exec });
@@ -153,7 +194,8 @@ export function startSession({ root, work, origin = null, harness, model, projec
       writeIn(CLAUDE_SETTINGS, `${JSON.stringify(settings, null, 2)}\n`);
     }
     if (model && harness === 'opencode') writeIn(OPENCODE_MODEL_FILE, `${JSON.stringify({ model })}\n`);
-    const cli = harness === 'opencode' ? null : inAgent(['sh', '-c', `command -v ${CLI[harness]}`]).trim();
+    // Only the claude and codex adapters run a CLI of their own; opencode and vibe are their own ACP servers.
+    const cli = ['claude-code', 'codex'].includes(harness) ? inAgent(['sh', '-c', `command -v ${CLI[harness]}`]).trim() : null;
     writeFileSync(path.join(work, '.acpxrc.json'), `${JSON.stringify(acpxConfig(acpCommand(harness, model, { cli }), turnTimeoutSec), null, 2)}\n`);
     inAgent(['acpx', 'sessions', 'ensure']);
   } catch (e) {

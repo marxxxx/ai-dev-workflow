@@ -1,6 +1,6 @@
 // Host-side metrics from a Harbor trial directory. Target tokens come from the agent's native
 // session logs, because Harbor's own numbers cover the simulated user or only the last turn.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { readJsonl, walk } from './fsutil.mjs';
@@ -38,6 +38,80 @@ function openCodeRows(trialDir) {
 function openCodeTools(trialDir) {
   return openCodeRows(trialDir).parts.filter((c) => c.type === 'tool')
     .map((c) => ({ name: c.name, status: c.state?.status, input: c.state?.input ?? {} }));
+}
+
+// Vibe keeps one store per session (subagents are child sessions) under VIBE_HOME, which the Harbor agent puts in the
+// agent logs dir: CURRENT → generations/<g>/manifest.json → projection_state.chunks (chunks/<id>.json, JSON arrays of
+// entries) is a snapshot up to snapshot_sequence. The journal segments (journal/<first sequence>.jsonl) log every
+// record; the snapshot already holds the earlier ones, so only the segments from the manifest's recovery_journal_segment
+// on are replayed (a session cut off before its next snapshot; without a snapshot, all of them). Replay folds the
+// projection ops of projection_delta and session_relocated records as Vibe's apply_projection_delta does: append_entry
+// (an id already present is replaced), replace_entry and remove_entry by id, set_history_entries replaces the list.
+export const VIBE_SESSIONS = 'agent/vibe-home/logs/session/unified';
+const VIBE_PROJECTION_RECORDS = new Set(['projection_delta', 'session_relocated']);
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
+
+function vibeSession(dir) {
+  const current = readJson(path.join(dir, 'CURRENT'));
+  const manifest = current?.generation ? readJson(path.join(dir, 'generations', String(current.generation), 'manifest.json')) : null;
+  const isEntry = (e) => e && typeof e === 'object';
+  let entries = (manifest?.projection_state?.chunks ?? []).flatMap((c) => readJson(path.join(dir, 'chunks', `${c}.json`)) ?? []).filter(isEntry);
+  const after = manifest?.snapshot_sequence ?? 0;
+  const from = manifest?.recovery_journal_segment?.first_sequence ?? 0;
+  const records = walk(path.join(dir, 'journal')).filter((f) => /^\d+\.jsonl$/.test(path.basename(f)) && Number.parseInt(path.basename(f), 10) >= from)
+    .flatMap(readJsonl).filter((r) => VIBE_PROJECTION_RECORDS.has(r.type) && r.sequence > after).sort((a, b) => a.sequence - b.sequence);
+  for (const d of records.flatMap((r) => r.payload?.delta ?? [])) {
+    if (d.op === 'set_history_entries') entries = (d.entries ?? []).filter(isEntry);
+    else if (d.op === 'remove_entry') entries = entries.filter((e) => e.id !== d.id);
+    else if ((d.op === 'append_entry' || d.op === 'replace_entry') && isEntry(d.entry)) {
+      const at = entries.findIndex((e) => e.id === (d.id ?? d.entry.id));
+      if (at >= 0) entries[at] = d.entry; else entries.push(d.entry);
+    }
+  }
+  const meta = readJson(path.join(dir, 'meta.json'));
+  const listing = readJson(path.join(dir, 'listing-summary.json'))?.entry?.session;
+  return { meta: meta ?? {}, entries, usage: meta ? meta.token_usage : journalUsage(dir, listing), listing };
+}
+
+// A subagent session has no meta.json: its usage is in the journal, on the action_result record of each LLM turn
+// (payload.result.result.usage; the core_input record after it echoes it, so each action_id counts once). The journal
+// keeps every record since the first snapshot, which is all there is (the chunks hold projection entries, no usage);
+// the totals match the session's listing-summary tokenUsage. Without a usage record, that listing total is the fallback.
+function journalUsage(dir, listing) {
+  const byAction = new Map();
+  for (const r of walk(path.join(dir, 'journal')).filter((f) => /^\d+\.jsonl$/.test(path.basename(f))).flatMap(readJsonl)) {
+    const usage = r.type === 'action_result' ? r.payload?.result?.result?.usage : null;
+    if (usage) byAction.set(r.payload.action_id ?? r.sequence, usage);
+  }
+  if (byAction.size) {
+    const sum = (k) => [...byAction.values()].reduce((n, u) => n + (u[k] ?? 0), 0);
+    return { input_tokens: sum('input_tokens'), output_tokens: sum('output_tokens'), total_tokens: sum('total_tokens'), cached_input_tokens: sum('cached_input_tokens') };
+  }
+  const t = listing?.tokenUsage;
+  return t ? { input_tokens: t.inputTokens, output_tokens: t.outputTokens, total_tokens: t.totalTokens, cached_input_tokens: t.cachedInputTokens } : undefined;
+}
+
+// Every session, in start order (a subagent starts after its parent). A session without meta.json starts at its
+// listing-summary createdAt, failing that right after its parent (parentSessionId), failing that last.
+function vibeSessions(trialDir) {
+  const root = path.join(trialDir, VIBE_SESSIONS);
+  let ids;
+  try { ids = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; }
+  const sessions = ids.map((id) => ({ id, ...vibeSession(path.join(root, id)) }));
+  const own = (s) => Date.parse(s.meta?.start_time) || s.listing?.createdAt;
+  const start = (s, depth = 0) => own(s) ?? (depth < 8 && s.listing?.parentSessionId
+    ? start(sessions.find((p) => p.id === s.listing.parentSessionId) ?? {}, depth + 1) ?? Infinity : Infinity);
+  const rank = (s) => (own(s) === undefined && s.listing?.parentSessionId ? 1 : 0);
+  return sessions.sort((a, b) => start(a) - start(b) || rank(a) - rank(b) || a.id.localeCompare(b.id));
+}
+export function vibeEvents(trialDir) {
+  return vibeSessions(trialDir).flatMap((s) => s.entries);
+}
+
+// Every vibe tool call (a projection effect) as {name, status, input}: MCP tools are mcp_<server>.<tool>.
+function vibeTools(trialDir) {
+  return vibeEvents(trialDir).filter((e) => e?.type === 'effect' && e.detail?.toolName)
+    .map((e) => ({ name: e.detail.toolName, status: e.state?.status, input: e.detail.input ?? {} }));
 }
 
 // The entry skills agent-dev names; loading one of them is the proof that superpowers is active.
@@ -81,6 +155,17 @@ export function targetTokens(harness, trialDir) {
     }
     return finish(t);
   }
+  if (harness === 'vibe') {
+    // Each session's total (input includes the cached part; a subagent has a session of its own, see journalUsage).
+    const usages = vibeSessions(trialDir).map((s) => s.usage).filter(Boolean);
+    if (!usages.length) return null;
+    const t = zero();
+    for (const u of usages) {
+      t.input += (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0); t.output += u.output_tokens ?? 0;
+      t.cacheRead += u.cached_input_tokens ?? 0;
+    }
+    return finish(t);
+  }
   throw new Error(`unknown harness: ${harness}`);
 }
 
@@ -107,6 +192,7 @@ export function toolCalls(harness, trialDir) {
     return codexEvents(trialDir).filter((e) => e.type === 'response_item' && ['function_call', 'custom_tool_call'].includes(e.payload?.type))
       .map((e) => ({ name: e.payload.name ?? '', text: String(e.payload.arguments ?? e.payload.input ?? '') }));
   }
+  if (harness === 'vibe') return vibeTools(trialDir).map((c) => ({ name: c.name, text: JSON.stringify(c.input) }));
   return openCodeTools(trialDir).map((c) => ({ name: c.name, text: JSON.stringify(c.input) }));
 }
 
@@ -128,6 +214,13 @@ export function toolUsage(harness, trialDir, servers) {
       const item = e.payload?.type === 'item_completed' ? e.payload.item : null;
       if (item?.type === 'McpToolCall') mcp(item.server, item.tool);
       else if (item?.type && !CODEX_NON_TOOL_ITEMS.has(item.type)) count(usage.builtin, item.type);
+    }
+    return usage;
+  }
+  if (harness === 'vibe') {
+    for (const { name } of vibeTools(trialDir)) {
+      const [, server, tool] = name.match(/^mcp_([^.]+)\.(.+)$/) ?? [];
+      if (server) mcp(server, tool); else count(usage.builtin, name);
     }
     return usage;
   }
@@ -157,19 +250,24 @@ function toolErrorCount(harness, trialDir) {
     return codexEvents(trialDir).filter((e) => e.payload?.type === 'function_call_output'
       && /^(failed to|error:|Exit code [1-9])/i.test(String(e.payload.output ?? ''))).length;
   }
+  if (harness === 'vibe') return vibeTools(trialDir).filter((c) => c.status === 'failed').length;
   return openCodeTools(trialDir).filter((c) => c.status === 'error').length;
 }
 
+const VIBE_QUOTA = /"code":\s*-31001\b|"usage_limit"|completion_rate_limited|"(?:status|code)":\s*429\b/;
 export function errors(harness, trialDir, result) {
   const log = path.join(trialDir, 'user-agent/claude-code.txt');
   const text = existsSync(log) ? readFileSync(log, 'utf8') : '';
   const bridge = text.match(/BRIDGE FAILURE:[^"\\]*/)?.[0].trim() ?? null;
   const type = result.exception_info?.exception_type ?? null;
   // A usage-limit rejection of a subscription (the simulated user's Claude one, or the target
-  // agent's via the ACP bridge) voids the trial.
-  const trajectory = path.join(trialDir, 'agent/bridge-trajectory.json');
-  const quota = text.includes('"api_error":"usage_limit_reached"')
-    || (existsSync(trajectory) && /"codexErrorInfo":\s*"usageLimitExceeded"/.test(readFileSync(trajectory, 'utf8')));
+  // agent's via the ACP bridge) voids the trial. Vibe answers a Mistral rate limit (429) or a spent allowance with ACP
+  // error -31001 (code only: the message texts also occur in tool output) and marks the turn
+  // completion_rate_limited in its session store.
+  const trajectory = existsSync(path.join(trialDir, 'agent/bridge-trajectory.json'))
+    ? readFileSync(path.join(trialDir, 'agent/bridge-trajectory.json'), 'utf8') : '';
+  const quota = text.includes('"api_error":"usage_limit_reached"') || /"codexErrorInfo":\s*"usageLimitExceeded"/.test(trajectory)
+    || (harness === 'vibe' && (VIBE_QUOTA.test(trajectory) || JSON.stringify(vibeEvents(trialDir)).includes('"completion_rate_limited"')));
   return { harbor: type, bridge, tool: toolErrorCount(harness, trialDir), timeout: /Timeout/i.test(type ?? ''), quota };
 }
 
@@ -186,14 +284,21 @@ export function e2ePerformed(harness, trialDir, port) {
 }
 
 // agent-dev's spec/plan review hook: the agent read show-me's SKILL.md (user-invoked only, so read as a file).
+// Vibe may also load it with its skill tool (skill.read), which names the skill instead of the file.
 export function showMeRead(harness, trialDir) {
-  return toolCalls(harness, trialDir).some((c) => /show-me[\\/]+SKILL\.md/.test(c.text)) ? 1 : 0;
+  return toolCalls(harness, trialDir).some((c) => /show-me[\\/]+SKILL\.md/.test(c.text)
+    || (harness === 'vibe' && c.name === 'skill.read' && JSON.parse(c.text).name === 'show-me')) ? 1 : 0;
 }
 
 export function softSignals(harness, trialDir) {
   if (harness === 'opencode') {
     // The superpowers plugin injects its bootstrap per request and never stores it, so look for a skill call.
     return { superpowersActive: openCodeTools(trialDir).some((t) => t.name === 'skill' && t.status === 'completed' && SUPERPOWERS_ENTRY_SKILLS.includes(t.input?.id)) };
+  }
+  if (harness === 'vibe') {
+    // A skill the model loads, or the user invokes as /name, is a skill.read effect; superpowers' skills are namespaced.
+    return { superpowersActive: vibeTools(trialDir).some((t) => t.name === 'skill.read' && t.status === 'completed'
+      && SUPERPOWERS_ENTRY_SKILLS.includes(String(t.input.name ?? '').replace(/^superpowers:/, ''))) };
   }
   const events = harness === 'codex' ? codexEvents(trialDir) : claudeEvents(trialDir);
   return { superpowersActive: JSON.stringify(events).includes('using-superpowers') };

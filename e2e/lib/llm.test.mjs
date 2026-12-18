@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  HARNESSES, TOOL_PROFILES, answerJson, callLlm, dockerRunArgs, exitText, isCliQuota, isInterrupt, isQuotaError, oneShotCommand, parseOneShot,
+  AGENT_HARNESSES, HARNESSES, TOOL_PROFILES, answerJson, callLlm, dockerRunArgs, exitText, isCliQuota, isInterrupt, isQuotaError, oneShotCommand, parseOneShot,
   throwIfInterrupted,
 } from './llm.mjs';
 
@@ -20,6 +20,9 @@ const ocConfig = (cmd) => JSON.parse(cmd.env.ADW_OPENCODE_CONFIG);
 
 test('the harnesses and tool profiles', () => {
   assert.deepEqual(HARNESSES, ['claude-code', 'codex', 'opencode']);
+  // Vibe runs only as the agent under test: never one-shot (answerer, judges).
+  assert.deepEqual(AGENT_HARNESSES, ['claude-code', 'codex', 'opencode', 'vibe']);
+  assert.throws(() => oneShotCommand({ harness: 'vibe', tools: 'none' }), /unknown harness vibe/);
   assert.deepEqual(TOOL_PROFILES, ['none', 'read', 'verify']);
   assert.throws(() => oneShotCommand({ harness: 'gemini', tools: 'none' }), /unknown harness gemini/);
   assert.throws(() => oneShotCommand({ harness: 'codex', tools: 'all' }), /unknown tool profile all/);
@@ -112,6 +115,13 @@ test('isCliQuota knows each CLI\'s limit wording; claude-code keeps usage_limit_
   }
   for (const e of ['rate limit', 'HTTP 429', 'quota']) assert.equal(isCliQuota('claude-code', e), false, e);
   for (const h of HARNESSES) assert.equal(isCliQuota(h, null), false, h);
+});
+
+test('isCliQuota knows Vibe\'s ACP limit errors (the agent under test\'s prompt failures)', () => {
+  for (const e of ['{"code":-31001,"message":"Rate limit exceeded. Try again later."}', "You're out of Vibe allowance.", '"reason":"usage_limit"', 'HTTP 429']) {
+    assert.ok(isCliQuota('vibe', e), e);
+  }
+  for (const e of [null, 'tool_failed', 'connection reset']) assert.equal(isCliQuota('vibe', e), false, e);
 });
 
 test('isQuotaError recognises a marked judge error and claude\'s usage_limit_reached, never answer text', () => {

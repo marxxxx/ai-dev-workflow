@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Review Focus 4: a Feature the project drops. The container starts with playwright, then comes up again
 # without it (`devcontainer up --override-config`) on the same state volume: on that start adw-configure
-# removes playwright from all three harnesses and keeps serena.
+# removes playwright from every harness and keeps serena.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -12,7 +12,7 @@ config() {
 {
   "image": "$BASE_IMAGE",
   "remoteUser": "dev",
-  "features": { "./toolstack": {}, "./claude-code": {}, "./codex": {}, "./opencode": {}, "./serena": {}$extra }
+  "features": { "./toolstack": {}, "./claude-code": {}, "./codex": {}, "./opencode": {}, "./mistral-vibe": {}, "./serena": {}$extra }
 }
 JSON
 }
@@ -27,6 +27,9 @@ cd /tmp && opencode --standalone debug config | node -e '
 const names = new Set();
 for (const source of JSON.parse(require("fs").readFileSync(0, "utf8"))) for (const name of Object.keys(source.info?.mcp?.servers ?? {})) names.add(name);
 for (const name of names) console.log(`opencode ${name}`);'
+node --input-type=module -e '
+const { readVibeServers } = await import("/usr/local/share/adw/lib/harness-config.mjs");
+for (const name of Object.keys(readVibeServers(process.env.HOME))) console.log(`vibe ${name}`);'
 PROBE
 
 state_volume() {
@@ -35,7 +38,7 @@ state_volume() {
 }
 expect() {
   local servers="$1" want="$2" harness entry
-  for harness in claude codex opencode; do
+  for harness in claude codex opencode vibe; do
     for entry in $want; do
       case "$entry" in
         !*) ! grep -qx "$harness ${entry#!}" <<<"$servers" || fail "dropped-feature: $harness still lists ${entry#!}: $(tr '\n' ' ' <<<"$servers")" ;;
@@ -50,7 +53,7 @@ devcontainer up --workspace-folder "$WS" >"$WS/up-1.log" 2>&1 || { tail -n 40 "$
 volume="$(state_volume)"
 servers="$(devcontainer exec --workspace-folder "$WS" bash servers.sh 2>/dev/null)"
 expect "$servers" "playwright serena"
-pass "dropped-feature: with playwright, all three harnesses list playwright and serena (state volume $volume)"
+pass "dropped-feature: with playwright, every harness lists playwright and serena (state volume $volume)"
 
 echo "dropped-feature: second start, without playwright ..."
 override=(--override-config "$WS/.devcontainer/without-playwright.json")
@@ -61,4 +64,4 @@ devcontainer exec --workspace-folder "$WS" "${override[@]}" test ! -e /usr/local
   || fail "dropped-feature: the second container still has the playwright marker"
 servers="$(devcontainer exec --workspace-folder "$WS" "${override[@]}" bash servers.sh 2>/dev/null)"
 expect "$servers" "!playwright serena"
-pass "dropped-feature: without playwright, no harness lists playwright and all three still list serena (same state volume)"
+pass "dropped-feature: without playwright, no harness lists playwright and every harness still lists serena (same state volume)"

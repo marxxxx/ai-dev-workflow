@@ -10,7 +10,7 @@ import {
   HARNESSES, versionOf, resolveUpdates, renderPinsEnv, FEATURE_IDS, FEATURE_NPM, FEATURE_PINS, selectChanges, syncDerivedFiles,
   EXIT_REFRESH_DUE, pinGroup, npmAuditAdvisories, nodeSecurityAdvisories, coreRefreshStatus, outdatedReport,
   parseUpdateArgs, parseAuditOutput, runOutdated, runUpdate,
-  featureHash, bumpPatch, syncFeatureVersions, featureVersionDrift, renderFeaturesConfig, readVersions, syncFeatureVersionsAndConfig,
+  featureHash, bumpPatch, syncFeatureVersions, featureVersionDrift, renderFeaturesConfig, readVersions, latestFinalRelease, inventoryNames, syncFeatureVersionsAndConfig,
 } from '../tools/inventory.mjs';
 
 const dockerDir = fileURLToPath(new URL('..', import.meta.url));
@@ -80,7 +80,9 @@ test('findDrift no longer reads docker/Dockerfile or tools/package-lock.json', t
 test('harness CLIs are pinned in their own group, one Feature lockfile each', () => {
   const inventory = JSON.parse(readFileSync(path.join(dockerDir, 'tools/inventory.json'), 'utf8'));
   assert.deepEqual(Object.keys(inventory.harnessNpmPackages).sort(), ['@anthropic-ai/claude-code', '@openai/codex', '@opencode/cli']);
-  assert.deepEqual(Object.values(HARNESSES).sort(), Object.keys(inventory.harnessNpmPackages).sort());
+  assert.deepEqual(Object.values(HARNESSES).filter(name => name in inventory.harnessNpmPackages).sort(), Object.keys(inventory.harnessNpmPackages).sort());
+  assert.deepEqual(Object.keys(inventory.harnessPyPackages), ['mistral-vibe']);
+  assert.equal(HARNESSES.vibe, 'mistral-vibe');
   for (const name of Object.keys(inventory.harnessNpmPackages)) assert.ok(!(name in inventory.npmPackages), name);
   for (const id of harnessFeatures) {
     const manifest = JSON.parse(readFileSync(path.join(dockerDir, `../features/src/${id}/package.json`), 'utf8'));
@@ -334,6 +336,11 @@ function fakeSources(overrides = {}) {
     nodeReleases: async () => [],
     npmAudit: async () => ({ vulnerabilities: {} }),
     ghcrImageDigest: async () => null,
+    // The pinned release only: no PyPI harness update unless a test overrides it.
+    pypiProject: async name => {
+      assert.equal(name, 'mistral-vibe');
+      return { releases: { '3.2.4': [{ yanked: false }] } };
+    },
     ...overrides,
   };
 }
@@ -799,7 +806,42 @@ test("renderFeaturesConfig lists each harness Feature's package and pinned versi
   const harnessNpmPackages = { '@anthropic-ai/claude-code': '2.1.336', '@openai/codex': '0.174.0', '@opencode/cli': '2.4.4' };
   const { harnesses } = JSON.parse(renderFeaturesConfig({ ...inventory, harnessNpmPackages }, {}));
   assert.deepEqual(harnesses['claude-code'], { package: '@anthropic-ai/claude-code', version: '2.1.336' });
-  assert.deepEqual(Object.keys(harnesses), ['claude-code', 'codex', 'opencode']);
+  assert.deepEqual(Object.keys(harnesses), ['claude-code', 'codex', 'opencode', 'mistral-vibe']);
+  assert.ok(!('registry' in harnesses.codex));
+});
+
+test('mistral-vibe is a PyPI harness: pins.env with uv, a registry entry, no npm manifest', () => {
+  const inventory = JSON.parse(readFileSync(path.join(dockerDir, 'tools/inventory.json'), 'utf8'));
+  const lines = renderPinsEnv('mistral-vibe', inventory).split('\n').filter(line => !line.startsWith('#') && line);
+  assert.deepEqual(lines, ['PACKAGE=mistral-vibe', `UV_VERSION=${inventory.systemTools.uv}`, 'VERSION=3.2.4']);
+  const { harnesses } = JSON.parse(renderFeaturesConfig(inventory, {}));
+  assert.deepEqual(harnesses['mistral-vibe'], { package: 'mistral-vibe', version: '3.2.4', registry: 'pypi' });
+  const rendered = renderDerivedFiles(inventory, Object.fromEntries(pinnedFiles.map(file => [file, readFileSync(path.join(dockerDir, file), 'utf8')])));
+  assert.ok(!('../features/src/mistral-vibe/package.json' in rendered));
+  assert.ok('../features/src/mistral-vibe/pins.env' in rendered);
+  assert.ok(FEATURE_IDS.indexOf('mistral-vibe') === FEATURE_IDS.indexOf('opencode') + 1);
+});
+
+test('latestFinalRelease picks the highest X.Y.Z with a non-yanked file', () => {
+  const file = { yanked: false };
+  assert.equal(latestFinalRelease({
+    '3.2.4': [file], '3.3.0rc1': [file], '3.2.5.post1': [file], '3.3.0.dev2': [file], '3.2.5': [file], '3.2.10': [file],
+  }), '3.2.10');
+  assert.equal(latestFinalRelease({ '3.2.4': [file], '3.2.5': [{ yanked: true }, { yanked: true }], '3.2.6': [] }), '3.2.4');
+  assert.equal(latestFinalRelease({ '1.0.0rc1': [file] }), null);
+});
+
+test('resolveUpdates proposes a newer PyPI release of a PyPI harness; it counts as a harness pin', async () => {
+  const inventory = { ...sampleInventory(), harnessPyPackages: { 'mistral-vibe': '3.2.4' } };
+  const file = { yanked: false };
+  const sources = fakeSources({ pypiProject: async name => {
+    assert.equal(name, 'mistral-vibe');
+    return { releases: { '3.2.4': [file], '3.2.5': [file], '3.3.0rc1': [file] } };
+  } });
+  const change = (await resolveUpdates(inventory, sources)).find(c => c.name === 'mistral-vibe');
+  assert.deepEqual(change, { name: 'mistral-vibe', path: ['harnessPyPackages', 'mistral-vibe'], from: '3.2.4', to: '3.2.5' });
+  assert.equal(pinGroup(change), 'harness');
+  assert.ok(inventoryNames(inventory).includes('mistral-vibe'));
 });
 
 test('no Feature is named base', () => {

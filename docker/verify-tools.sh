@@ -18,7 +18,7 @@ fail() {
 foreign="$(find "$HOME" -xdev ! -user "$(id -un)" -print -quit)"
 [[ -z "$foreign" ]] || fail "$foreign in the home directory is not owned by $(id -un)"
 
-for command in node npm git gh rg tea az uv uvx playwright-mcp context7-mcp mcp-server-azuredevops ccusage claude codex opencode adw-configure; do
+for command in node npm git gh rg tea az uv uvx playwright-mcp context7-mcp mcp-server-azuredevops ccusage claude codex opencode vibe vibe-acp adw-configure; do
   command -v "$command" >/dev/null || fail "$command is not on PATH"
 done
 [[ -x /opt/uv/bin/serena ]] || fail "serena is missing from /opt/uv/bin"
@@ -26,7 +26,7 @@ done
 command -v ai-dev-workflow >/dev/null 2>&1 && fail "the host-side generator is present in the runtime image"
 
 node --version
-for command in claude codex opencode; do
+for command in claude codex opencode vibe; do
   "$command" --version || fail "$command --version failed"
 done
 playwright-mcp --help >/dev/null
@@ -43,7 +43,7 @@ tea --version
 # (harness/*.json). Every pins file needs a check here, so a new pin cannot go unverified.
 ADW="$adw" node - <<'NODE'
 const { execFileSync } = require('node:child_process');
-const { readdirSync, readFileSync } = require('node:fs');
+const { existsSync, readdirSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 const adw = process.env.ADW;
 const failures = [];
@@ -68,10 +68,13 @@ const harnesses = readdirSync(path.join(adw, 'harness')).filter(name => name.end
   .map(name => ({ short: path.basename(name, '.json'), ...JSON.parse(readFileSync(path.join(adw, 'harness', name), 'utf8')) }));
 for (const { short, package: name, version, bin } of harnesses) {
   check(`${bin} --version`, version, () => run(bin, '--version'));
-  check(`package ${name}`, version, () => JSON.parse(readFileSync(`/opt/agent-tools/harness/${short}/node_modules/${name}/package.json`, 'utf8')).version);
+  const prefix = `/opt/agent-tools/harness/${short}`;
+  // A uv tool (Vibe) has its own bin directory instead of an npm package.
+  if (existsSync(`${prefix}/tools`)) check(`uv tool ${name}`, version, () => run(`${prefix}/bin/${bin}`, '--version'));
+  else check(`package ${name}`, version, () => JSON.parse(readFileSync(`${prefix}/node_modules/${name}/package.json`, 'utf8')).version);
 }
 const PINS = {
-  'claude-code': harnessPin, codex: harnessPin, opencode: harnessPin,
+  'claude-code': harnessPin, codex: harnessPin, opencode: harnessPin, 'mistral-vibe': harnessPin,
   tea: pins => check('tea', pins.TEA_VERSION, () => run('tea', '--version')),
   serena: pins => {
     check('uv', pins.UV_VERSION, () => run('uv', '--version'));

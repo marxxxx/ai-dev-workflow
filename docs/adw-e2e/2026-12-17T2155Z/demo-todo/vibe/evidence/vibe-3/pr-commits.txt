@@ -1,0 +1,9 @@
+86a85b4 chore: discard plan documents for ticket #1 (discardPlan: true)
+c3d0fa8 fix: render due dates in UTC so they don't shift west of UTC
+2bcacac fix: validate PATCH fields before mutating the todo
+ac266b6 feat: list page shows due dates, overdue marker and filter button
+b145174 feat: API accepts due dates and filters overdue todos
+2acb231 feat: store supports due dates with derived overdue flag
+0095948 Add implementation plan for ticket #1: due date for todos
+a283067 Spec ticket #1: add overdue filter and 'nur überfällige' control
+b384b10 Add design spec for ticket #1: due date for todos

@@ -98,16 +98,20 @@ process.exit(1);
   return `${file}.cmd`;
 })();
 
+/** Where lib/refresh.mjs reads PyPI in tests (ADW_PYPI_URL): a port fetch refuses to use, so no test reaches the index. */
+export const FAKE_PYPI_URL = 'http://127.0.0.1:9/pypi';
+
 /**
  * Run the generator CLI as a subprocess. Returns { status, stdout, stderr }.
- * stdin is empty (never a TTY), matching how the tool runs in CI. `npx` is FAKE_NPX, `docker` FAKE_DOCKER.
+ * stdin is empty (never a TTY), matching how the tool runs in CI. `npx` is FAKE_NPX, `docker` FAKE_DOCKER, `npm`
+ * FAKE_NPM, PyPI FAKE_PYPI_URL.
  */
 export function runCli(args, { cwd, env = {} } = {}) {
   const res = spawnSync(process.execPath, [GENERATE, ...args], {
     cwd: cwd || process.cwd(),
     input: '',
     encoding: 'utf8',
-    env: { ...process.env, ADW_NPX: FAKE_NPX, ADW_DOCKER: FAKE_DOCKER, ADW_NPM: FAKE_NPM, ...env },
+    env: { ...process.env, ADW_NPX: FAKE_NPX, ADW_DOCKER: FAKE_DOCKER, ADW_NPM: FAKE_NPM, ADW_PYPI_URL: FAKE_PYPI_URL, ...env },
   });
   if (res.error) throw res.error;
   return { status: res.status, stdout: res.stdout || '', stderr: res.stderr || '' };

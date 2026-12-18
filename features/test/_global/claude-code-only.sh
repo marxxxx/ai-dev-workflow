@@ -9,6 +9,6 @@ check "claude mcp list shows serena, playwright and context7" claude_lists seren
 check "~/.claude.json references CONTEXT7_API_KEY by placeholder" claude_key_by_reference
 check "the CONTEXT7_API_KEY value is in no config" no_secret_in_configs
 check "claude has superpowers@superpowers-dev" claude_has_superpowers
-check "codex and opencode are absent" bash -c '! command -v codex && ! command -v opencode'
+check "codex, opencode and vibe are absent" bash -c '! command -v codex && ! command -v opencode && ! command -v vibe'
 
 reportResults

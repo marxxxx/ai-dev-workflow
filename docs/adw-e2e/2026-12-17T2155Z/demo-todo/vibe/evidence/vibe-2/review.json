@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff: optional date on create, change and remove via PATCH with null, 400 on invalid dates, the overdue filter, the date display, the \"überfällig\" marker and the \"nur überfällige\" control.",
+    "scope": "The change stays on the ticket, but it also edits .adw/project.json (discardPlan) and adds a design doc, which are unrelated to the feature.",
+    "tests": "The tests cover create, invalid dates, update and clear, and the overdue filter edge cases (today, done, no date). The UI behaviour (date format, marker, toggle) is only checked by string matches on the HTML, and the existing assertions were extended rather than weakened.",
+    "conventions": "The change uses ValidationError for 400s, adds no dependencies, adds data-testid attributes to the new UI elements, and follows the existing test style.",
+    "architecture": "Date validation and the overdue computation live in the store, and the app only filters. The validation message is duplicated between add and update, and the render logic is inline in the HTML, as before.",
+    "codeQuality": "The code is clear and handles edge cases such as 30 February, a non-string dueDate and null. The overdue tests could flake around midnight UTC, and the update branch is slightly verbose."
+  },
+  "error": null
+}

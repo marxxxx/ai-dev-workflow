@@ -1,0 +1,8 @@
+4fff8a5 chore: discard completed implementation plan and remember preference
+f65a519 fix: keep todo filter state consistent on reload and load failures
+75e379a docs: record completed todo due date implementation steps
+35653d7 feat: show and filter overdue todos on the list page
+4267de0 feat: filter todos by current UTC overdue status
+6d3abfe feat: add validated optional todo due dates
+5c2f8a0 docs: plan todo due dates and overdue filtering
+7d1026e docs: approve optional todo due date design for ticket 1

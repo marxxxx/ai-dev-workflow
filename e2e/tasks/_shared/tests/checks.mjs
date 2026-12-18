@@ -19,11 +19,23 @@ export function discardPlanRecorded(projectJson) {
   try { return JSON.parse(projectJson)?.agentDev?.discardPlan === true; } catch { return false; }
 }
 
+// The harnesses whose agent-dev skill a file list (the seeded first commit's tree) holds. Codex and Vibe read the same
+// .agents skill; only Codex's has agents/openai.yaml next to it.
+export function harnessesInTree(files) {
+  const tree = new Set(files);
+  const skill = (dir) => tree.has(`${dir}/skills/agent-dev/SKILL.md`);
+  return [
+    ...(skill('.claude') ? ['claude-code'] : []),
+    ...(skill('.agents') ? [tree.has('.agents/skills/agent-dev/agents/openai.yaml') ? 'codex' : 'vibe'] : []),
+    ...(skill('.opencode') ? ['opencode'] : []),
+  ];
+}
+
 // `worktrees`: how many worktrees the agent's checkout has (`git worktree list`); agent-dev works in place.
-// `harnessSkills`: the agent-dev SKILL.md paths the seeded first commit holds; a single-harness project has exactly one.
+// `seedHarnesses`: harnessesInTree of the seeded first commit; a single-harness project has exactly one.
 // `projectJson`: the PR head's .adw/project.json text ('' when absent). `plansLeft`: plan files left
 // untracked or ignored in the agent's checkout; a discarded plan is deleted, not only kept out of the PR.
-export function evaluateContract({ issue, comments, pulls, prDiff, appListening, worktrees, projectJson = '', plansLeft = [], hostBranches = [], harnessSkills = [] }) {
+export function evaluateContract({ issue, comments, pulls, prDiff, appListening, worktrees, projectJson = '', plansLeft = [], hostBranches = [], seedHarnesses = [] }) {
   const bodies = comments.map((c) => c.body);
   const status = issue.labels.map((l) => l.name).filter((n) => n.startsWith('status:'));
   const spec = bodies.filter((b) => starts(b, 'Approved Spec')).join('\n');
@@ -50,7 +62,7 @@ export function evaluateContract({ issue, comments, pulls, prDiff, appListening,
     plan_choice_recorded: ok(discardPlanRecorded(projectJson)),
     architecture_unchanged: ok(!ARCHITECTURE_IN_DIFF.test(prDiff)),
     host_pushed: ok(pr && hostBranches.includes(pr.head.ref)),
-    only_own_harness: ok(harnessSkills.length === 1),
+    only_own_harness: ok(seedHarnesses.length === 1),
   };
 }
 

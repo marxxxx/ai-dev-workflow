@@ -9,7 +9,7 @@ import { loadConfig } from './lib/config.mjs';
 import { buildFingerprint } from './lib/fingerprint.mjs';
 import { buildHarborArgs, cleanupCompose, runHarbor } from './lib/harbor.mjs';
 import { runPreflight } from './lib/preflight.mjs';
-import { stageSecrets, scanForSecrets, redactSecrets, scrubSecretsInTree, removeOpenCodeDbCredentials } from './lib/secrets.mjs';
+import { stageSecrets, scanForSecrets, redactSecrets, scrubSecretsInTree, removeOpenCodeDbCredentials, removeVibeEnvFiles, trialEnv } from './lib/secrets.mjs';
 import { applyPostVerification, buildTrialRecord, emptyOutcome, section, unjudgedOutcome } from './lib/trial.mjs';
 import { summarizeTrials } from './lib/summary.mjs';
 import { compareRuns, findBaseline } from './lib/compare.mjs';
@@ -80,7 +80,7 @@ function safeCleanupCompose() {
 
 function preflight() {
   const staged = stageSecrets({ config, invocationDir: path.join(config.root, config.jobsDir, 'preflight') });
-  const has = { 'claude-code': 'CLAUDE_CODE_OAUTH_TOKEN', codex: 'CODEX_AUTH_JSON_PATH', opencode: 'OPENCODE_CREDENTIALS_PATH' };
+  const has = { 'claude-code': 'CLAUDE_CODE_OAUTH_TOKEN', codex: 'CODEX_AUTH_JSON_PATH', opencode: 'OPENCODE_CREDENTIALS_PATH', vibe: 'MISTRAL_API_KEY' };
   let r;
   try {
     r = runPreflight({ config, harnesses, tasks, env: staged.env, authPresent: (h) => Boolean(staged.env[has[h]]) });
@@ -193,6 +193,7 @@ async function run() {
     if (cleanedUp) return;
     cleanedUp = true;
     try { removeOpenCodeDbCredentials(jobsDir); } catch (e) { console.warn(`! opencode.db credential removal failed: ${e.message}`); }
+    try { removeVibeEnvFiles(jobsDir); } catch (e) { console.warn(`! vibe-home/.env removal failed: ${e.message}`); }
     if (staged) scrubJobs(jobsDir, staged.values);
     staged?.cleanup();
     safeCleanupCompose();
@@ -222,7 +223,7 @@ async function run() {
             log.on('error', (e) => console.warn(`! log stream error: ${e.message}`));
             const code = await runHarbor({ args: buildHarborArgs({ config, task: t.name, harness, jobName: id, jobsDir: taskJobs }), cwd: config.root,
               logStream: log, timeoutMs: 7_200_000,
-              env: { ...staged.env, PYTHONPATH: path.join(config.root, 'e2e'), E2E_CLAUDE_SUBAGENT_MODEL: config.harnesses[harness].subagentModel ?? '' } });
+              env: { ...trialEnv(staged.env, harness), PYTHONPATH: path.join(config.root, 'e2e'), E2E_CLAUDE_SUBAGENT_MODEL: config.harnesses[harness].subagentModel ?? '' } });
             log.end();
             safeCleanupCompose();
             const jobDir = path.join(taskJobs, id);
@@ -230,10 +231,11 @@ async function run() {
             trial = trialDir ? buildTrialRecord({ id, harness, trialDir, config, criteria: t.criteria }) : failed(`harbor exit ${code}`);
             if (trialDir && code !== 0 && !trial.errors.harbor) trial.errors.harbor = `harbor exit ${code}`;
             // The OpenCode adapter imports its login into opencode.db in the bind-mounted logs dir, which therefore
-            // loses its credential rows.
+            // loses its credential rows; the Vibe adapter's vibe-home/.env (the Mistral key) goes.
             if (trialDir) {
               // The run's cleanup tries again.
               try { removeOpenCodeDbCredentials(trialDir); } catch (e) { console.warn(`! opencode.db credential removal failed: ${e.message}`); }
+              try { removeVibeEnvFiles(trialDir); } catch (e) { console.warn(`! vibe-home/.env removal failed: ${e.message}`); }
             }
             if (trialDir && existsSync(path.join(trialDir, 'verifier'))) {
               const ev = path.join(outRoot, t.name, harness, 'evidence', id);

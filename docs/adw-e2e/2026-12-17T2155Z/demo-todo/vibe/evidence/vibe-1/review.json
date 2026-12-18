@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are captured in the spec and implemented in the diff: optional date on create, change and remove via PATCH, 400 on invalid dates, the overdue filter with UTC semantics, and the list page's due date, \"überfällig\" marker and \"nur überfällige\" button.",
+    "scope": "The change stays on feature. The `.adw/project.json` discardPlan tweak and the spec doc come from the workflow, and the refactored `update` (collect values, then assign) is a small justified change for atomicity.",
+    "tests": "The tests cover the happy path, the 400 cases (format, 30 Feb, non-leap 29 Feb, wrong type), clearing, keeping the date, the done and due-today edges, and the filter. The UI test is only a regex on the HTML, nothing weaker was deleted, and the old test was correctly updated.",
+    "conventions": "It uses Node builtins only, throws `ValidationError` for 400s, adds `data-testid` attributes to the new elements, and follows TDD with matching test style.",
+    "architecture": "Validation and overdue logic live in the store, `app.mjs` only passes the query param through, and the server is the single source of truth for `overdue`. The date-validation helper is a module-level function, which fits the existing layout.",
+    "codeQuality": "The code is clear and handles edge cases, and the PATCH update is atomic. Minor issues: the `render` fetch has no error handling, and `todayUtc` is evaluated once per todo when filtering."
+  },
+  "error": null
+}

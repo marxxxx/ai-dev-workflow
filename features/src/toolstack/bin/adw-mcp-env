@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Starts an MCP server with variables of the harness that started it: adw-mcp-env COMMAND [ARG...].
+# Vibe starts its stdio MCP servers with only HOME, LOGNAME, PATH, SHELL, TERM and USER plus the server's
+# own env, and does not expand references there. adw-configure registers Vibe's servers through this
+# wrapper with ADW_MCP_ENV_VARS (comma-separated names) in that env: each named variable that the harness
+# has (its environment at start, /proc/$PPID/environ) and the server's own env lacks is passed on. So the
+# values, secrets among them, never land in a config file. This assumes the harness starts the server as
+# its direct child, which Vibe 3.2.4 (vibe, vibe-acp) does; from another parent the variables come from that one.
+set -uo pipefail
+
+# The wrapper's own variables are prefixed: a requested name counts as set only when the server's own
+# environment (/proc/self/environ, as Vibe started it) has it, never because the wrapper or bash uses it.
+if [[ -n "${ADW_MCP_ENV_VARS:-}" ]]; then
+  _adw_parent="/proc/$PPID/environ"
+  if [[ -r "$_adw_parent" ]]; then
+    declare -A _adw_wanted=() _adw_own=()
+    while IFS= read -r -d '' _adw_entry; do _adw_own[${_adw_entry%%=*}]=1; done < /proc/self/environ
+    IFS=, read -ra _adw_names <<< "$ADW_MCP_ENV_VARS"
+    for _adw_name in "${_adw_names[@]}"; do
+      [[ "$_adw_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && _adw_wanted[$_adw_name]=1
+    done
+    while IFS= read -r -d '' _adw_entry; do
+      _adw_name="${_adw_entry%%=*}"
+      [[ "$_adw_name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n "${_adw_wanted[$_adw_name]:-}" && -z "${_adw_own[$_adw_name]:-}" ]] || continue
+      export "$_adw_name=${_adw_entry#*=}"
+    done < "$_adw_parent"
+  else
+    echo "adw-mcp-env: cannot read $_adw_parent; variables not passed" >&2
+  fi
+fi
+unset ADW_MCP_ENV_VARS
+(( $# )) || { echo 'usage: adw-mcp-env COMMAND [ARG...]' >&2; exit 2; }
+exec "$@"

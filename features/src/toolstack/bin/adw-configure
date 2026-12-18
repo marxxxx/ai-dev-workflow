@@ -4,8 +4,8 @@
 // Exits 0 even when a harness fails, so a broken user config never blocks the container start;
 // the failure names the file.
 // Started as root while /usr/local/share/adw/remote-user names another user, it refuses (exit 1).
-// --register-only: only the registration (MCP servers, plugins, Codex base config), into the config
-// dirs of $CLAUDE_CONFIG_DIR / $CODEX_HOME, for a harness started with another one. Exits 1 on a failure.
+// --register-only: only the registration (MCP servers, plugins, Codex and Vibe base config), into the config
+// dirs of $CLAUDE_CONFIG_DIR / $CODEX_HOME / $VIBE_HOME, for a harness started with another one. Exits 1 on a failure.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -52,7 +52,7 @@ let failed = false;
 try {
   const result = configure({
     home: homedir(),
-    env: { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME },
+    env: { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME, VIBE_HOME: process.env.VIBE_HOME },
     state: process.env.ADW_STATE || STATE_DIR,
     workspace: resolveWorkspace({ env: process.env, run, cwd: process.cwd() }),
     markersDir: MARKERS_DIR,

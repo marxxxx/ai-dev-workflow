@@ -1,0 +1,6 @@
+b505454 chore: discard completed plan and remember agent-dev preference
+6179b02 fix: show filter loading failures and ignore stale errors
+c69d4e8 feat: show due dates and add overdue list filter
+75a4a59 feat: filter todos by current overdue status
+ca300da feat: add optional todo due dates and UTC overdue status
+49219a2 docs: record approved due date design and implementation plan

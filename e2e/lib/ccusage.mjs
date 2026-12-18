@@ -29,6 +29,7 @@ function modelBreakdown(sessions) {
 }
 
 export function ccusageUsage(harness, trialDir, tokens, { run = spawnSync, version = '20' } = {}) {
+  if (harness === 'vibe') return { ...EMPTY, warning: 'ccusage cannot read Vibe sessions; cost not counted' };
   const layout = LAYOUT[harness];
   if (!layout || !tokens) return EMPTY;
   let home;

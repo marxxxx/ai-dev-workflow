@@ -15,8 +15,8 @@ test('the table lists the four harnesses in order', () => {
   assert.equal(HARNESS_TABLE.opencode.showMe, '.agents/skills/show-me/SKILL.md');
 });
 
-test('the vibe row shares the .agents show-me copy and has no Feature', () => {
-  assert.deepEqual(HARNESS_TABLE.vibe, { platform: 'vibe', feature: null, skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' });
+test('the vibe row shares the .agents show-me copy and installs the mistral-vibe Feature', () => {
+  assert.deepEqual(HARNESS_TABLE.vibe, { platform: 'vibe', feature: 'mistral-vibe', skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' });
   assert.equal(harnessOfPlatform('vibe'), 'vibe');
 });
 
@@ -75,15 +75,19 @@ test('harnessFeatureWarnings compares devcontainer.json Features with the select
   }
 });
 
-test('harnessFeatureWarnings never asks for a Feature of a harness that has none', () => {
+test('harnessFeatureWarnings reports a vibe selection whose devcontainer.json lacks the mistral-vibe Feature', () => {
   const reg = 'ghcr.io/x/y';
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adw-hw-'));
   try {
     fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.devcontainer/devcontainer.json'), `{"features": {"${reg}/claude-code:1.0.0": {}}}`);
+    const write = (text) => fs.writeFileSync(path.join(root, '.devcontainer/devcontainer.json'), text);
+    write(`{"features": {"${reg}/claude-code:1.0.0": {}}}`);
+    assert.deepEqual(harnessFeatureWarnings(root, ['claude-code', 'vibe'], reg), [
+      'Note: "harnesses" selects vibe, but .devcontainer/devcontainer.json lacks the mistral-vibe Feature; add it, or remove vibe from "harnesses".']);
+    write(`{"features": {"${reg}/claude-code:1.0.0": {}, "${reg}/mistral-vibe:1.0.0": {}}}`);
     assert.deepEqual(harnessFeatureWarnings(root, ['claude-code', 'vibe'], reg), []);
-    assert.deepEqual(harnessFeatureWarnings(root, ['vibe'], reg), [
-      'Note: .devcontainer/devcontainer.json installs the claude-code Feature, but "harnesses" does not select claude-code; remove it from devcontainer.json.']);
+    assert.deepEqual(harnessFeatureWarnings(root, ['claude-code'], reg), [
+      'Note: .devcontainer/devcontainer.json installs the mistral-vibe Feature, but "harnesses" does not select vibe; remove it from devcontainer.json.']);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

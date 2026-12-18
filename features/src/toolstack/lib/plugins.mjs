@@ -1,9 +1,13 @@
 // Plugin registration (today: Superpowers) per harness. Claude and Codex install from a local
 // marketplace through their CLIs; OpenCode's `plugin add` takes only npm or Git specifiers, so
-// the plugin path goes into `plugins` of the global config instead.
+// the plugin path goes into `plugins` of the global config instead. Vibe loads every plugin in
+// $VIBE_HOME/plugins/: there the plugin is a link to its path.
+import { lstatSync, readdirSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { HarnessConfigError, editOpenCodeConfig, isObject, readCodexConfig, readJsonc, readOpenCodeConfig } from './harness-config.mjs';
+import {
+  HarnessConfigError, editOpenCodeConfig, isObject, readCodexConfig, readJsonc, readOpenCodeConfig, vibeHome,
+} from './harness-config.mjs';
 
 // The name in the static Codex marketplace the superpowers Feature builds (as the old image did).
 export const CODEX_MARKETPLACE_NAME = 'agent-runtime';
@@ -28,7 +32,25 @@ export function pluginId(harness, plugin) {
   if (harness === 'claude') return `${plugin.name}@${plugin.claudeMarketplace}`;
   if (harness === 'codex') return `${plugin.name}@${CODEX_MARKETPLACE_NAME}`;
   if (harness === 'opencode') return plugin.path;
+  if (harness === 'vibe') return plugin.name;
   throw new Error(`unknown harness ${harness}`);
+}
+
+// env: VIBE_HOME (as for vibeConfigFile).
+export function vibePluginLink(home, env, name) {
+  return path.join(vibeHome(home, env), 'plugins', name);
+}
+
+// What $VIBE_HOME/plugins/ holds, by name: a link's absolute target, null for anything else.
+export function vibePluginLinks(home, env = {}) {
+  const dir = path.join(vibeHome(home, env), 'plugins');
+  let names;
+  try { names = readdirSync(dir); }
+  catch (error) { if (error.code === 'ENOENT') return {}; throw error; }
+  return Object.fromEntries(names.sort().map(name => {
+    const entry = path.join(dir, name);
+    return [name, lstatSync(entry).isSymbolicLink() ? path.resolve(dir, readlinkSync(entry)) : null];
+  }));
 }
 
 const marketplaceName = (harness, plugin) => (harness === 'codex' ? CODEX_MARKETPLACE_NAME : plugin.claudeMarketplace);
@@ -42,27 +64,39 @@ const ownSource = (harness, plugin) => (harness === 'codex' ? plugin.codexMarket
 // the user's: adw neither installs from it (`marketplace add` would repoint it) nor removes it.
 // The Codex id (agent-runtime) and the OpenCode entry (the plugin path) are adw's own: an installed
 // plugin adw does not manage (a lost managed.json) is reinstalled, so it comes from the pin.
-export function planPlugins({ harness, markers, managed = {}, installed = new Set(), marketplaces = {} }) {
+//
+// For Vibe, marketplaces holds vibePluginLinks: a link to the plugin path (or to the path adw linked
+// before) is adw's, even without a record; anything else there is the user's and stays. linkLabel
+// names the link in that warning. Only a link to another path is replaced.
+export function planPlugins({ harness, markers, managed = {}, installed = new Set(), marketplaces = {}, linkLabel = name => name }) {
   const actions = [];
   const next = {};
   const warnings = [];
-  const source = plugin => marketplaces[marketplaceName(harness, plugin)];
-  const foreign = plugin => harness === 'claude' && source(plugin) !== undefined && source(plugin) !== plugin.path;
+  const source = plugin => marketplaces[harness === 'vibe' ? plugin.name : marketplaceName(harness, plugin)];
+  const foreign = plugin => {
+    if (harness === 'claude') return source(plugin) !== undefined && source(plugin) !== plugin.path;
+    if (harness === 'vibe') return source(plugin) !== undefined && ![plugin.path, managed[plugin.name]?.path].includes(source(plugin));
+    return false;
+  };
   const skipped = new Set();
   for (const { plugin } of markers) {
     if (!plugin) continue;
     if (foreign(plugin)) {
-      warnings.push(`claude: plugin marketplace ${plugin.claudeMarketplace} comes from ${source(plugin) ?? 'a remote source'}, `
-        + `not ${plugin.path}; ${pluginId(harness, plugin)} left as is`);
+      warnings.push(harness === 'vibe'
+        ? `vibe: ${linkLabel(plugin.name)} exists and is not managed by adw; left as is`
+        : `claude: plugin marketplace ${plugin.claudeMarketplace} comes from ${source(plugin) ?? 'a remote source'}, `
+          + `not ${plugin.path}; ${pluginId(harness, plugin)} left as is`);
       skipped.add(plugin.name);
       continue;
     }
     const before = managed[plugin.name];
     // A Claude reinstall updates the marketplace, so without one it is an install.
     const missing = !installed.has(pluginId(harness, plugin)) || (harness === 'claude' && source(plugin) === undefined);
+    // OpenCode's entry is only the path and Vibe's link points at it: a new revision changes nothing there.
+    const outdated = harness === 'vibe' ? source(plugin) !== plugin.path
+      : harness !== 'opencode' && !isDeepStrictEqual(before, plugin);
     if (missing) actions.push({ kind: 'install', plugin });
-    // OpenCode's entry is only the path: a new revision changes nothing there.
-    else if (harness !== 'opencode' && !isDeepStrictEqual(before, plugin)) actions.push({ kind: 'reinstall', plugin });
+    else if (outdated) actions.push({ kind: 'reinstall', plugin });
     next[plugin.name] = plugin;
   }
   for (const [name, plugin] of Object.entries(managed)) {
@@ -94,7 +128,8 @@ export function pluginCommands(harness, action, { marketplaces = {} } = {}) {
       ['codex', 'plugin', 'add', id, '--json'],
     ];
   }
-  if (harness === 'opencode') return [];
+  // A config edit (OpenCode) or a link (Vibe) instead.
+  if (harness === 'opencode' || harness === 'vibe') return [];
   throw new Error(`unknown harness ${harness}`);
 }
 
@@ -143,7 +178,7 @@ function list(run, harness, sub = ['list']) {
   catch (error) { throw new Error(`${label} printed no JSON (${error.message})`); }
 }
 
-// env: CODEX_HOME (as for readCodexConfig); the CLIs get it from their own environment.
+// env: CODEX_HOME and VIBE_HOME (as for readCodexConfig and vibeConfigFile); the CLIs get them from their own environment.
 export function installedPlugins(harness, run, home, env = {}) {
   if (harness === 'claude') {
     const plugins = list(run, harness);
@@ -162,6 +197,9 @@ export function installedPlugins(harness, run, home, env = {}) {
   if (harness === 'opencode') {
     const { file, value } = readOpenCodeConfig(home);
     return new Set(openCodePlugins(value, `~/.config/opencode/${path.basename(file)}`));
+  }
+  if (harness === 'vibe') {
+    return new Set(Object.entries(vibePluginLinks(home, env)).filter(([, target]) => target !== null).map(([name]) => name));
   }
   throw new Error(`unknown harness ${harness}`);
 }

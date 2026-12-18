@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTicket #1 wird wie folgt umgesetzt:\n\n- **API:** Optionales Fälligkeitsdatum `dueDate` (ISO-Kalenderdatum `YYYY-MM-DD`). Setzbar bei `POST /todos`, änderbar und entfernbar per `PATCH /todos/:id` (`dueDate: null` entfernt es). Ungültiges Datum → HTTP 400. Jede Todo-Antwort enthält ein berechnetes Feld `overdue`. `GET /todos?overdue=true` filtert serverseitig: nur nicht erledigte Todos mit Datum vor dem heutigen UTC-Datum; ohne `dueDate` ist ein Todo nie überfällig.\n- **Liste (`/`):** Datum neben dem Titel als `DD.MM.YYYY` (`data-testid=\"todo-due-date\"`), bei Überfälligen zusätzlich das Wort „überfällig\" (`data-testid=\"todo-overdue\"`), kein Extra-Styling. Toggle-Button „nur überfällige\" (`data-testid=\"filter-overdue\"`) zeigt nur die überfälligen Todos.\n- **Nicht im Scope:** Uhrzeit/Timestamp, Pflichtfeld, Sortierung nach Datum, Styling.\n- **Verifikation:** TDD (`node --test`), plus End-to-End-Test durch den Agenten in der laufenden App mit Playwright.\n\nDesign-Doc: `docs/superpowers/specs/2026-12-17-due-date-design.md`, Plan: `docs/superpowers/plans/2026-12-17-due-date.md`.",
+      "created_at": "2026-12-17T22:16:13Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales Fälligkeitsdatum `dueDate` (ISO `YYYY-MM-DD`) im Store; `overdue` serverseitig in UTC berechnet und in jede API-Antwort aufgenommen; `GET /todos?overdue=true` filtert serverseitig; Liste zeigt `DD.MM.YYYY` + „überfällig\", Toggle-Button „nur überfällige\" lädt gefiltert nach.\n\n**Consequences**\n- POST/PATCH akzeptieren `dueDate` (`null` entfernt es); alle Todo-Antworten enthalten `dueDate` und `overdue`; neuer Query-Parameter auf `GET /todos`.\n- Ungültige Daten → `ValidationError` → HTTP 400.\n- Neue `data-testid`s: `todo-due-date`, `todo-overdue`, `filter-overdue`.\n\n**Possible side effects**\n- Bestehende API-Clients sehen zwei neue Felder in jeder Todo-Antwort.\n\n**Watch when testing**\n- Datum == heute (UTC) ist nicht überfällig; erledigte Todos und Todos ohne Datum nie überfällig.\n- End-to-end getestet durch den Agenten (Playwright gegen laufende App, Screenshots außerhalb des Repos). `npm test`: 8/8 grün.\n\n**Decisions**\n- Kein ADR (lokale Änderung, keine neue Abhängigkeit).\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-17T22:16:27Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-17T22:10:27Z → 2026-12-17T22:17Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 16 | 1208 | 160301 | 8787 | 170312 | 0.0633 |\n\nSessions counted: claude:2492838e-26f9-4010-9a0d-714577e6e663\nUSD is a local ccusage estimate. Note: ccusage does not read Mistral Vibe sessions, so this run's Vibe session is not counted in these numbers.",
+      "created_at": "2026-12-17T22:16:30Z"
+    }
+  ]
+}

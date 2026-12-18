@@ -1,6 +1,6 @@
 # Agent dev container
 
-Coding agents (Claude Code, Codex, OpenCode) with the ai-dev-workflow tool stack, running in a
+Coding agents (Claude Code, Codex, OpenCode, Mistral Vibe) with the ai-dev-workflow tool stack, running in a
 Dev Container that sees only this project. Written by `adw` (`init`, or `upgrade` from the old compose
 setup) and project-owned from then on: this file and `.devcontainer/` are yours to edit; `adw.sh`,
 `adw.ps1` and `.adw/launch.mjs` are generated, do not edit them. Requires Docker (Docker Desktop on
@@ -81,6 +81,7 @@ Once per agent you use:
 ./adw.sh claude                       # follow the login prompts, then /exit
 ./adw.sh codex login --device-auth    # opens a device code for your host browser
 ./adw.sh opencode auth login
+./adw.sh vibe --setup                 # Mistral Vibe: an API key or a browser sign-in
 ```
 
 Then work with:
@@ -89,6 +90,7 @@ Then work with:
 ./adw.sh claude --dangerously-skip-permissions
 ./adw.sh codex --yolo
 ./adw.sh opencode
+./adw.sh vibe
 ```
 
 and ask the agent to work on a ticket with `agent-dev`.

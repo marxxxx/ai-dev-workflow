@@ -1,0 +1,59 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (32.164067ms)
+✔ rejects an empty title (6.927812ms)
+✔ marks a todo done (5.68011ms)
+✔ serves the list page (4.726027ms)
+✔ exposes and edits optional due dates through every todo endpoint (15.16104ms)
+✔ HTTP 400 for invalid due date "30.02.2026" preserves stored data (7.001491ms)
+✔ HTTP 400 for invalid due date "2026-02-30" preserves stored data (7.087884ms)
+✔ HTTP 400 for invalid due date "2026-02-29" preserves stored data (5.603735ms)
+✔ HTTP 400 for invalid due date "2026-12-17T12:00:00Z" preserves stored data (5.627185ms)
+✔ HTTP 400 for invalid due date "" preserves stored data (6.089274ms)
+✔ HTTP 400 for invalid due date 42 preserves stored data (5.201134ms)
+✔ HTTP 400 for invalid due date false preserves stored data (7.869074ms)
+✔ HTTP 400 for invalid due date [] preserves stored data (6.263943ms)
+✔ HTTP 400 for invalid due date {} preserves stored data (5.081255ms)
+✔ filters only open overdue todos in order and reflects edits and UTC rollover (14.565577ms)
+✔ overdue filter returns an empty array when the store is empty (1.804181ms)
+✔ undated todos expose a null due date and are never overdue (2.418372ms)
+✔ sets, retains, replaces, and removes a calendar due date (0.381048ms)
+✔ rejects invalid date "2026-02-30" without changing todos (0.600474ms)
+✔ rejects invalid date "2026-02-29" without changing todos (0.23607ms)
+✔ rejects invalid date "1900-02-29" without changing todos (0.232692ms)
+✔ rejects invalid date "0000-01-01" without changing todos (0.204475ms)
+✔ rejects invalid date "2026-13-01" without changing todos (0.194599ms)
+✔ rejects invalid date "2026-04-31" without changing todos (0.213587ms)
+✔ rejects invalid date "2026-12-00" without changing todos (0.24404ms)
+✔ rejects invalid date "2026-00-01" without changing todos (0.312922ms)
+✔ rejects invalid date "2026-12-32" without changing todos (0.173015ms)
+✔ rejects invalid date "2026-1-01" without changing todos (0.14549ms)
+✔ rejects invalid date "17.12.2026" without changing todos (0.941454ms)
+✔ rejects invalid date "2026-12-17T00:00:00Z" without changing todos (0.119233ms)
+✔ rejects invalid date " 2026-12-17" without changing todos (0.09453ms)
+✔ rejects invalid date "2026-12-17 " without changing todos (0.102286ms)
+✔ rejects invalid date "2026-12-17\n" without changing todos (0.091815ms)
+✔ rejects invalid date "" without changing todos (0.084944ms)
+✔ rejects invalid date 42 without changing todos (0.096967ms)
+✔ rejects invalid date false without changing todos (0.093799ms)
+✔ rejects invalid date [] without changing todos (0.081841ms)
+✔ rejects invalid date {} without changing todos (0.087885ms)
+✔ preserves real calendar date 2000-02-29 on create and update (0.100318ms)
+✔ preserves real calendar date 2024-02-29 on create and update (0.045202ms)
+✔ preserves real calendar date 0001-01-01 on create and update (0.048081ms)
+✔ preserves real calendar date 9999-12-31 on create and update (0.048494ms)
+✔ rejects the entire patch when {"title":"","dueDate":"2026-12-18"} is invalid (0.132972ms)
+✔ rejects the entire patch when {"title":"Changed","done":"true","dueDate":"2026-12-18"} is invalid (0.078554ms)
+✔ only open todos dated before today UTC are overdue (0.152259ms)
+✔ recomputes overdue on reads after UTC midnight without a write (0.162603ms)
+✔ ignores client-supplied overdue flags (0.128223ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 234.093195

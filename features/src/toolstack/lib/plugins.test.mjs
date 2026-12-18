@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
   CODEX_MARKETPLACE_NAME, claudeMarketplaces, installedPlugins, pluginCommands, pluginId, pluginProblem, planPlugins,
-  staleCodexMarketplace, withOpenCodePlugin,
+  staleCodexMarketplace, vibePluginLink, vibePluginLinks, withOpenCodePlugin,
 } from './plugins.mjs';
 
 const plugin = {
@@ -21,9 +21,11 @@ test('pluginId per harness', () => {
   assert.equal(pluginId('claude', plugin), 'superpowers@superpowers-dev');
   assert.equal(pluginId('codex', plugin), 'superpowers@agent-runtime');
   assert.equal(pluginId('opencode', plugin), '/opt/superpowers');
+  assert.equal(pluginId('vibe', plugin), 'superpowers');
 });
 
 test('pluginProblem validates the plugin marker', () => {
+  // The marker the superpowers Feature writes today serves Vibe as well: no new field.
   assert.equal(pluginProblem(plugin), null);
   assert.match(pluginProblem({ ...plugin, name: 'a b' }), /plugin\.name/);
   assert.match(pluginProblem({ ...plugin, path: 'relative' }), /plugin\.path/);
@@ -222,4 +224,72 @@ test('installedPlugins reads each harness', t => {
   assert.deepEqual([...installedPlugins('opencode', run, home)], ['/opt/superpowers']);
   assert.throws(() => installedPlugins('claude', () => ({ status: 1, stdout: '', stderr: 'boom' }), home), /claude plugin list failed: boom/);
   assert.throws(() => installedPlugins('codex', () => ({ status: 0, stdout: 'nope', stderr: '' }), home), /codex plugin list/);
+});
+
+test('vibePluginLink is plugins/<name> in VIBE_HOME, else in ~/.vibe', () => {
+  assert.equal(vibePluginLink('/home/dev', {}, 'superpowers'), '/home/dev/.vibe/plugins/superpowers');
+  assert.equal(vibePluginLink('/home/dev', { VIBE_HOME: '' }, 'superpowers'), '/home/dev/.vibe/plugins/superpowers');
+  assert.equal(vibePluginLink('/home/dev', { VIBE_HOME: '/logs/vibe' }, 'superpowers'), '/logs/vibe/plugins/superpowers');
+});
+
+// links: what is in $VIBE_HOME/plugins/, by name: a link's target, null for anything else.
+const vibeLabel = name => `~/.vibe/plugins/${name}`;
+const vibePlan = options => planPlugins({ harness: 'vibe', linkLabel: vibeLabel, ...options });
+
+test('planPlugins vibe: no link → install, a link to the plugin path → nothing (adopted when unmanaged)', () => {
+  assert.deepEqual(vibePlan({ markers: [marker] }), { actions: [{ kind: 'install', plugin }], managed: { superpowers: plugin }, warnings: [] });
+  const links = { superpowers: '/opt/superpowers' };
+  const installed = new Set(['superpowers']);
+  assert.deepEqual(vibePlan({ markers: [marker], managed: { superpowers: plugin }, installed, marketplaces: links }),
+    { actions: [], managed: { superpowers: plugin }, warnings: [] });
+  // A new revision behind the same path, or a link adw made before managed.json was written: nothing to do.
+  assert.deepEqual(vibePlan({ markers: [newer], managed: { superpowers: plugin }, installed, marketplaces: links }),
+    { actions: [], managed: { superpowers: newer.plugin }, warnings: [] });
+  assert.deepEqual(vibePlan({ markers: [marker], installed, marketplaces: links }), { actions: [], managed: { superpowers: plugin }, warnings: [] });
+});
+
+test('planPlugins vibe: a directory, or a link elsewhere, at the link path is the user\'s: left alone with a warning, not managed', () => {
+  const warning = 'vibe: ~/.vibe/plugins/superpowers exists and is not managed by adw; left as is';
+  for (const [installed, target] of [[new Set(), null], [new Set(['superpowers']), '/home/dev/src/superpowers']]) {
+    for (const managed of [{}, { superpowers: plugin }]) {
+      const plan = vibePlan({ markers: [marker], managed, installed, marketplaces: { superpowers: target } });
+      assert.deepEqual(plan, { actions: [], managed: {}, warnings: [warning] });
+      // Without the marker it is not removed either, and not warned about.
+      assert.deepEqual(vibePlan({ markers: [], managed, installed, marketplaces: { superpowers: target } }), { actions: [], managed: {}, warnings: [] });
+    }
+  }
+});
+
+test('planPlugins vibe: a managed link whose marker is gone is removed; one to an old plugin path is replaced', () => {
+  const links = { superpowers: '/opt/superpowers' };
+  const installed = new Set(['superpowers']);
+  assert.deepEqual(vibePlan({ markers: [], managed: { superpowers: plugin }, installed, marketplaces: links }),
+    { actions: [{ kind: 'uninstall', plugin }], managed: {}, warnings: [] });
+  assert.deepEqual(vibePlan({ markers: [], managed: { superpowers: plugin } }), { actions: [], managed: {}, warnings: [] });
+  const moved = { id: 'superpowers', plugin: { ...plugin, path: '/opt/superpowers-2' } };
+  assert.deepEqual(vibePlan({ markers: [moved], managed: { superpowers: plugin }, installed, marketplaces: links }),
+    { actions: [{ kind: 'reinstall', plugin: moved.plugin }], managed: { superpowers: moved.plugin }, warnings: [] });
+});
+
+test('pluginCommands: vibe has none (a link instead)', () => {
+  for (const kind of ['install', 'reinstall', 'uninstall']) assert.deepEqual(pluginCommands('vibe', { kind, plugin }), []);
+});
+
+test('installedPlugins vibe: the links in $VIBE_HOME/plugins/; vibePluginLinks names each entry\'s target', t => {
+  const home = mkdtempSync(path.join(tmpdir(), 'adw-plugins-vibe-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const noCli = () => assert.fail('no CLI call');
+  assert.deepEqual([...installedPlugins('vibe', noCli, home)], []);
+  assert.deepEqual(vibePluginLinks(home), {});
+  const dir = path.join(home, '.vibe', 'plugins');
+  mkdirSync(path.join(dir, 'mine'), { recursive: true });
+  symlinkSync('/opt/superpowers', path.join(dir, 'superpowers'));
+  symlinkSync('../../src/other', path.join(dir, 'other'));
+  assert.deepEqual([...installedPlugins('vibe', noCli, home)].sort(), ['other', 'superpowers']);
+  assert.deepEqual(vibePluginLinks(home), { mine: null, other: path.join(home, 'src', 'other'), superpowers: '/opt/superpowers' });
+  const vibeHome = path.join(home, 'vibe-acp-home');
+  mkdirSync(path.join(vibeHome, 'plugins'), { recursive: true });
+  symlinkSync('/opt/superpowers', path.join(vibeHome, 'plugins', 'superpowers'));
+  assert.deepEqual([...installedPlugins('vibe', noCli, home, { VIBE_HOME: vibeHome })], ['superpowers']);
+  assert.deepEqual(vibePluginLinks(home, { VIBE_HOME: vibeHome }), { superpowers: '/opt/superpowers' });
 });

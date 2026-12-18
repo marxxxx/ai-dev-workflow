@@ -109,6 +109,11 @@ test('parseE2eArgs: positionals and flags; the harness is optional', () => {
       noInput: false, answers: null, reconfigure: false });
 });
 
+test('parseE2eArgs: vibe is a harness for the agent under test; USAGE lists it', () => {
+  assert.equal(parseE2eArgs(['HEAD', '7', 'vibe']).harness, 'vibe');
+  assert.match(USAGE, /\[claude-code\|codex\|opencode\|vibe\]/);
+});
+
 test('parseE2eArgs: --no-input, --answers and --reconfigure', () => {
   assert.deepEqual(
     (({ noInput, answers, reconfigure }) => ({ noInput, answers, reconfigure }))(parseE2eArgs(['HEAD', '7', '--no-input', '--answers', 'a.json', '--reconfigure'])),
@@ -371,6 +376,85 @@ test('runE2e: judges and answerer get their own role harness and provider env by
     assert.equal(env.FROM_FILE, '1');
     assert.equal(env.AZURE_API_KEY, 'az');
     assert.equal(env.A, '1');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// A project selecting vibe and codex, with a vibe agent.
+function vibeProject(e2e = {}) {
+  const root = project({ agent: { harness: 'vibe' }, ...e2e });
+  const file = path.join(root, PROJECT_FILE);
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), harnesses: ['vibe', 'codex'] }));
+  return root;
+}
+
+test('runE2e: vibe as the agent; the roles run on codex, only the session gets the Mistral key', async () => {
+  const root = vibeProject();
+  try {
+    const s = stubs(root);
+    s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x', MISTRAL_API_KEY: 'mk-secret' };
+    assert.equal(await runE2e(opts(root, { harness: null }), s.deps), 0);
+    assert.equal(s.seen.session.harness, 'vibe');
+    assert.equal(s.seen.decide.harness, 'codex');
+    assert.equal(s.seen.postVerify.config.verifier.harness, 'codex');
+    assert.equal(s.seen.postVerify.config.review.harness, 'codex');
+    assert.deepEqual(s.seen.probes.map((p) => p.harness), ['codex']);
+    assert.ok(s.seen.session.creds.envNames.includes('MISTRAL_API_KEY'));
+    assert.ok(s.seen.session.creds.secrets.includes('mk-secret'), 'the key is redacted and scrubbed like a login');
+    // The judges get the logins of their own harnesses, never the agent's Mistral key.
+    const argv = s.seen.postVerify.buildArgs({ name: 'n', checkout: '/c', readOnly: true, argv: ['x'] });
+    assert.equal(argv[argv.indexOf('OPENAI_API_KEY') - 1], '-e');
+    assert.equal(argv.includes('MISTRAL_API_KEY'), false);
+    assert.ok(s.out.some((l) => /^agent\s+vibe\/default$/.test(l)), s.out.join('\n'));
+    assert.ok(existsSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/vibe/run.json')));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+// The `-e NAME` names (no value) of a judge-side docker run.
+const envNamesOf = (argv) => argv.flatMap((a, i) => (argv[i - 1] === '-e' && !a.includes('=') ? [a] : []));
+
+test('runE2e: role containers get every staged login name of the other harnesses, as before; never the Mistral key', async () => {
+  // Roles on opencode, which has no login names of its own: it still gets the agent's (an OpenAI provider uses OPENAI_API_KEY).
+  for (const [agent, staged] of [['claude-code', ['CLAUDE_CODE_OAUTH_TOKEN']], ['codex', ['OPENAI_API_KEY']], ['opencode', []], ['vibe', []]]) {
+    const roles = { answerer: { harness: 'opencode' }, verifier: { harness: 'opencode' }, review: { harness: 'opencode' } };
+    const root = agent === 'vibe' ? vibeProject(roles) : project(roles);
+    try {
+      const s = stubs(root);
+      s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x', MISTRAL_API_KEY: 'mk-secret' };
+      assert.equal(await runE2e(opts(root, { harness: agent }), s.deps), 0, agent);
+      const argv = s.seen.postVerify.buildArgs({ name: 'n', checkout: '/c', readOnly: true, argv: ['x'] });
+      assert.deepEqual(envNamesOf(argv), ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', ...staged], agent);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+});
+
+test('preflight: a vibe agent without a key fails naming the agent and both sources; a browser sign-in says why', async () => {
+  const root = vibeProject();
+  try {
+    let s = stubs(root);
+    s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x' };
+    assert.equal(await runE2e(opts(root, { harness: null }), s.deps), 1);
+    assert.ok(s.out.includes('✗ preflight: agent uses vibe: MISTRAL_API_KEY (e2e.env) or ~/.vibe/.env not found'), s.out.join('\n'));
+    assert.deepEqual(s.calls, []);
+
+    mkdirSync(path.join(root, 'home', '.vibe'));
+    writeFileSync(path.join(root, 'home', '.vibe/auth_mechanism.json'), '{"version":1,"mechanism":"oidc"}');
+    s = stubs(root);
+    s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x' };
+    assert.equal(await runE2e(opts(root, { harness: null }), s.deps), 1);
+    assert.ok(s.out.some((l) => l.startsWith('✗ preflight: agent uses vibe: MISTRAL_API_KEY (e2e.env) or ~/.vibe/.env not found; ')
+      && l.includes('browser sign-in (OIDC) is not carried into trials')), s.out.join('\n'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runE2e: a vibe agent in a vibe-only project is refused with the role to set', async () => {
+  const root = project({ agent: { harness: 'vibe' } });
+  try {
+    const file = path.join(root, PROJECT_FILE);
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), harnesses: ['vibe'] }));
+    const s = stubs(root);
+    await assert.rejects(runE2e(opts(root, { harness: null }), s.deps),
+      /no harness for the answerer: Vibe runs only as the agent under test; select a second harness or set e2e\.answerer\.harness/);
+    assert.deepEqual(s.calls, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

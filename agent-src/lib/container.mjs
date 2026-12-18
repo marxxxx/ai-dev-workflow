@@ -55,7 +55,7 @@ export function loadFeaturesConfig(file = FEATURES_CONFIG) {
 }
 
 /** Feature ids of a setup, in devcontainer.json order. */
-export function featureIds({ stack, harnesses = HARNESSES, backend, dind }) {
+export function featureIds({ stack, harnesses = DEFAULT_HARNESSES, backend, dind }) {
   if (!(backend in BACKEND_FEATURE)) throw new Error(`Unknown ticketing backend '${backend}' (${Object.keys(BACKEND_FEATURE).join(', ')})`);
   if (!(stack in STACK_FEATURE)) throw new Error(`Unknown container stack '${stack}' (${STACKS.join(', ')})`);
   return [
@@ -70,7 +70,7 @@ export function featureIds({ stack, harnesses = HARNESSES, backend, dind }) {
 
 /** The devcontainer.json content of a setup as an object. */
 export function devcontainerConfig({
-  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, features = loadFeaturesConfig(),
+  name, stack, harnesses = DEFAULT_HARNESSES, backend, dind = false, certs = false, features = loadFeaturesConfig(),
 }) {
   const proxy = Object.fromEntries(PROXY_VARS.map((v) => [v, `\${localEnv:${v}}`]));
   const config = { name };
@@ -126,7 +126,7 @@ export function renderContainerTemplate(rel, values = {}) {
  * placeholder after rendering.
  */
 export function renderDevcontainerFiles({
-  name, stack, harnesses = HARNESSES, backend, dind = false, certs = false, giteaLogin = '',
+  name, stack, harnesses = DEFAULT_HARNESSES, backend, dind = false, certs = false, giteaLogin = '',
   features = loadFeaturesConfig(),
 }) {
   const config = devcontainerConfig({ name, stack, harnesses, backend, dind, certs, features });
@@ -251,25 +251,19 @@ const HARNESS_COMMANDS = {
   'claude-code': { login: './adw.sh claude', start: './adw.sh claude --dangerously-skip-permissions' },
   codex: { login: './adw.sh codex login --device-auth', start: './adw.sh codex' },
   opencode: { login: './adw.sh opencode auth login', start: './adw.sh opencode' },
+  vibe: { login: './adw.sh vibe --setup', start: './adw.sh vibe' },
 };
 
 /** The numbered next steps printed by `init` after a container setup, specific to `backend` and the selected `harnesses`. */
 export function nextSteps({ backend, version, harnesses = DEFAULT_HARNESSES }) {
-  // Harnesses without a Feature (vibe) have no command in the container.
-  const inContainer = harnesses.filter((h) => HARNESS_COMMANDS[h]);
   const steps = [
     `npx @strobl_dev/adw@${version} generate  (renders .claude/.codex/.opencode/.agents)`,
     'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs. The first start clones /workspace from your committed state.',
-    inContainer.length ? `Log in once: ${inContainer.map((h) => HARNESS_COMMANDS[h].login).join(' / ')}` : null,
+    `Log in once: ${harnesses.map((h) => HARNESS_COMMANDS[h].login).join(' / ')}`,
     TICKETING_LOGIN[backend],
     'Create AGENTS.md: ./adw.sh claude, then /init (add an "End-to-end testing" section for agent-dev\'s e2e check). '
       + 'Commit it in the container and run git push host <branch> there; on the host: git fetch adw && git merge adw/<branch>',
-    harnesses.includes('vibe')
-      ? 'Mistral Vibe is not in the Dev Container yet: run vibe on the host in the project folder, trust the folder, and install superpowers (README, "Using Mistral Vibe").'
-      : null,
-    inContainer.length
-      ? `Start working: ${HARNESS_COMMANDS[inContainer[0]].start}, then ask for agent-dev on a ticket.`
-      : 'Start working: vibe on the host, then ask for agent-dev on a ticket.',
+    `Start working: ${HARNESS_COMMANDS[harnesses[0]].start}, then ask for agent-dev on a ticket.`,
     'VS Code: run "Dev Containers: Reopen in Container" to work in the same container.',
   ].filter(Boolean);
   return [

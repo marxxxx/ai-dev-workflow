@@ -33,6 +33,7 @@ jobs:
           - { name: claude-code, kind: feature, features: toolstack claude-code }
           - { name: codex, kind: feature, features: toolstack codex }
           - { name: opencode, kind: feature, features: toolstack opencode }
+          - { name: mistral-vibe, kind: feature, features: toolstack mistral-vibe }
           - { name: superpowers, kind: feature, features: toolstack superpowers }
           - { name: serena, kind: feature, features: toolstack dotnet-stack serena }
           - { name: playwright, kind: feature, features: toolstack playwright }

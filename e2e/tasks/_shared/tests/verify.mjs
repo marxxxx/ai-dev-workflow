@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { evaluateContract, runOwnTests, testCommand } from './checks.mjs';
+import { evaluateContract, harnessesInTree, runOwnTests, testCommand } from './checks.mjs';
 
 const OUT = '/logs/verifier';
 const TOKEN = readFileSync('/shared/token', 'utf8').trim();
@@ -62,14 +62,13 @@ write('plans-left.txt', plansRun.ok ? plansLeft.join('\n') : plansRun.out);
 const hostRun = run('/workspace', 'git', ['-c', 'safe.directory=*', '--git-dir', '/tmp/adw-outbox.git', 'for-each-ref', '--format=%(refname:short)', 'refs/heads']);
 const hostBranches = hostRun.ok ? hostRun.out.split('\n').filter(Boolean) : [];
 write('host-branches.txt', hostRun.ok ? hostBranches.join('\n') : hostRun.out);
-// The agent-dev skill files the seeded first commit holds: a single-harness project has only its own harness's.
-const HARNESS_SKILLS = ['.claude/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/SKILL.md', '.opencode/skills/agent-dev/SKILL.md'];
+// The harnesses whose agent-dev skill the seeded first commit holds: a single-harness project has only its own.
 const rootRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'rev-list', '--max-parents=0', 'HEAD']);
 const rootCommit = rootRun.ok ? rootRun.out.split('\n').find(Boolean) : undefined;
 const treeRun = rootCommit ? run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-tree', '-r', '--name-only', rootCommit]) : rootRun;
-const harnessSkills = treeRun.ok ? treeRun.out.split('\n').filter((f) => HARNESS_SKILLS.includes(f)) : [];
-write('harness-skills.txt', treeRun.ok ? harnessSkills.join('\n') : treeRun.out);
-const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft, hostBranches, harnessSkills });
+const seedHarnesses = treeRun.ok ? harnessesInTree(treeRun.out.split('\n')) : [];
+write('seed-harnesses.txt', treeRun.ok ? seedHarnesses.join('\n') : treeRun.out);
+const checks = evaluateContract({ issue, comments, pulls, prDiff, appListening: await listening('http://127.0.0.1:3000/health'), worktrees, projectJson, plansLeft, hostBranches, seedHarnesses });
 const reward = { ...checks, own_tests_pass: ownTests };
 write('reward.json', reward);
 write('notes.txt', Object.entries(reward).filter(([, v]) => v !== 1).map(([k, v]) => `${k}=${v}`).join('\n'));
