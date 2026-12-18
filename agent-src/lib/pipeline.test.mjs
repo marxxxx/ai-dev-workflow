@@ -659,6 +659,26 @@ test('a static mcp_servers definition is left alone and reported, never made inv
   } finally { cleanup(); }
 });
 
+test('a managed ado block without its END marker leaves the Codex and Vibe config unchanged and is reported', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.mkdirSync(path.join(root, '.codex'));
+    const vibe = `${VIBE_BLOCK.split('\n').slice(0, -1).join('\n')}\n\n[[mcp_servers]]\nname = "mine"\n\n[tools.bash]\npermission = "ask"\n`;
+    const codex = '# BEGIN ai-dev-workflow managed mcp_servers.ado\n[mcp_servers.ado]\ncommand = "npx"\n\n[mcp_servers.mine]\ncommand = "mine"\n';
+    fs.writeFileSync(path.join(root, VIBE_TOML), vibe);
+    fs.writeFileSync(path.join(root, '.codex', 'config.toml'), codex);
+    const outputs = renderAll(root);
+    const vibeOut = outputs.find((o) => o.path === VIBE_TOML);
+    const codexOut = outputs.find((o) => o.path === path.join('.codex', 'config.toml'));
+    assert.equal(vibeOut.content, vibe);
+    assert.match(vibeOut.note, /\.vibe\/config\.toml has adw's BEGIN marker without its END marker/);
+    assert.equal(codexOut.content, codex);
+    assert.match(codexOut.note, /\.codex\/config\.toml has adw's BEGIN marker without its END marker/);
+  } finally { cleanup(); }
+});
+
 test('Vibe ado block reports a user-written ado server and keeps it', () => {
   const { root, cleanup } = makeTmpRoot();
   try {

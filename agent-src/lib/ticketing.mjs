@@ -59,6 +59,19 @@ export function renderMcpJson(config, projectRoot) {
 export const CODEX_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers.ado';
 const CODEX_ADO_END = '# END ai-dev-workflow managed mcp_servers.ado';
 
+/** True when adw's BEGIN marker has no END marker after it: a merge would not know where the user's lines resume. */
+function unterminatedBlock(content, begin, end) {
+  let open = false;
+  for (const line of normalizeLF(content || '').split('\n')) {
+    if (line.trim() === begin) open = true;
+    else if (line.trim() === end) open = false;
+  }
+  return open;
+}
+
+const unterminatedNote = (file) =>
+  `Note: ${file} has adw's BEGIN marker without its END marker, so adw left the file unchanged; restore the END marker or remove adw's block and run generate again.`;
+
 export function renderCodexAdoMcpBlock(org) {
   return [
     CODEX_ADO_BEGIN,
@@ -70,6 +83,7 @@ export function renderCodexAdoMcpBlock(org) {
 }
 
 export function mergeCodexAdoMcpBlock(existingContent, org) {
+  if (unterminatedBlock(existingContent, CODEX_ADO_BEGIN, CODEX_ADO_END)) return existingContent;
   const lines = normalizeLF(existingContent || '').split('\n');
   const kept = [];
   let skippingManaged = false;
@@ -110,11 +124,9 @@ export function renderCodexAdoMcpToml(config, projectRoot) {
   }
   const configPath = path.join(projectRoot, '.codex', 'config.toml');
   const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
-  return {
-    path: path.join('.codex', 'config.toml'),
-    content: mergeCodexAdoMcpBlock(existing, org),
-    merged: true,
-  };
+  const out = { path: path.join('.codex', 'config.toml'), content: mergeCodexAdoMcpBlock(existing, org), merged: true };
+  if (unterminatedBlock(existing, CODEX_ADO_BEGIN, CODEX_ADO_END)) out.note = unterminatedNote('.codex/config.toml');
+  return out;
 }
 
 export const VIBE_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers ado';
@@ -138,9 +150,12 @@ export function renderVibeAdoMcpBlock(org) {
  * (lines after it belong to that array element in TOML), appended when missing. A user's own `[[mcp_servers]]`
  * table named `ado` is kept and reported as `foreignAdo`. When the file defines `mcp_servers` statically (an
  * inline array, a plain or dotted table), appending would make it invalid TOML: the file is returned unchanged
- * with `staticServers`.
+ * with `staticServers`. A BEGIN marker without its END marker also returns it unchanged, with `unterminated`.
  */
 export function mergeVibeAdoMcpBlock(existingContent, org) {
+  if (unterminatedBlock(existingContent, VIBE_ADO_BEGIN, VIBE_ADO_END)) {
+    return { content: existingContent, foreignAdo: false, staticServers: false, unterminated: true };
+  }
   const block = renderVibeAdoMcpBlock(org);
   const kept = [];
   let skippingManaged = false;
@@ -189,9 +204,11 @@ export function renderVibeAdoMcpToml(config, projectRoot) {
   }
   const configPath = path.join(projectRoot, VIBE_CONFIG);
   const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
-  const { content, foreignAdo, staticServers } = mergeVibeAdoMcpBlock(existing, org);
+  const { content, foreignAdo, staticServers, unterminated } = mergeVibeAdoMcpBlock(existing, org);
   const out = { path: VIBE_CONFIG, content, merged: true };
-  if (staticServers) {
+  if (unterminated) {
+    out.note = unterminatedNote('.vibe/config.toml');
+  } else if (staticServers) {
     out.note = `Note: .vibe/config.toml defines mcp_servers without [[mcp_servers]] tables, so adw cannot add its "ado" server; write your servers as [[mcp_servers]] tables and run generate again.`;
   } else if (foreignAdo) {
     out.note = `Note: .vibe/config.toml defines an "ado" MCP server outside adw's managed block; remove yours so Vibe loads only adw's.`;
