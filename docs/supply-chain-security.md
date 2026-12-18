@@ -73,7 +73,8 @@ Work through these in order and stop at the first that applies:
    That's a decision, not a routine update: open an issue (the `dependency-update-check` skill routes it), and
    accept the finding meanwhile (step 4).
 3. **The fix is upstream but not in our pin yet**, e.g. Go's standard library inside a vendor binary
-   (`tea`, TypeScript's native `tsc`, docker plugins) or libraries bundled in `azure-cli`, npm or pnpm.
+   (`tea`, TypeScript's native `tsc`, docker plugins), libraries bundled in `azure-cli`, npm or pnpm, or a
+   Python package of Mistral Vibe (it pins every dependency exactly, so only a Vibe release moves one).
    Nothing to change on our side until the vendor ships a new build. Accept it (step 4).
 4. **Accept it** in `docker/.trivyignore.yaml`, scoped to the reported file, so a new vendor build
    drops out of the entry:

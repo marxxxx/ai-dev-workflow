@@ -85,5 +85,5 @@
       "GHSA-xcx6-jx8p-x3h5"
     ]
   },
-  "reproducibility": "Node packages are locked by integrity and source tools use immutable revisions. PyPI harnesses (Mistral Vibe) are pinned at their own version only, so their Python dependencies float and the image scan is the safety net (docs/adr/0001). Debian and vendor apt repositories remain mutable, so builds are version-pinned but are not claimed to be byte-identical."
+  "reproducibility": "Node packages are locked by integrity and source tools use immutable revisions. PyPI harnesses (Mistral Vibe) are pinned at their own version only: Vibe pins its Python dependencies exactly itself, so their versions are fixed but their files are not hash-checked, and a CVE in one is fixed only by a Vibe release (docs/adr/0001). Debian and vendor apt repositories remain mutable, so builds are version-pinned but are not claimed to be byte-identical."
 }

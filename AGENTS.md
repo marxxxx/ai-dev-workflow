@@ -170,7 +170,7 @@ publishes to npm via trusted publishing (it skips versions already on npm).
 
 Hand-maintained, not generated. `docker/tools/inventory.json` is the single source for tool pins;
 `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
-`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile, the `mistral-vibe` pin of its Feature (`harnessPyPackages`, a uv tool from PyPI; only Vibe is pinned, its dependencies float),
+`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile, the `mistral-vibe` pin of its Feature (`harnessPyPackages`, a uv tool from PyPI; only Vibe's version is pinned here, Vibe pins its dependencies itself),
 the `ARG` pins of `docker/base/Dockerfile`, `agent-src/config/skills.json` (`agentSkills`) and
 `agent-src/config/features.json` are derived — never hand-edit them
 (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.

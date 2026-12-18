@@ -493,7 +493,7 @@ Limits:
 ## Tool inventory, updates and verification
 
 `tools/inventory.json` is the single source for every pin: base image digest and its
-Node version, all Node CLIs and MCP servers (they live in the Features), the PyPI harness `mistral-vibe` (`harnessPyPackages`; only Vibe is pinned, its Python dependencies float), uv, `tea`, Azure CLI and its `azure-devops`
+Node version, all Node CLIs and MCP servers (they live in the Features), the PyPI harness `mistral-vibe` (`harnessPyPackages`; only Vibe's version is pinned here, Vibe pins its Python dependencies exactly itself), uv, `tea`, Azure CLI and its `azure-devops`
 extension, the Docker CLI packages, Serena/Superpowers
 revisions, the .NET SDK and `dotnet-ef`, and — outside the image — the `skills` CLI version and the
 commit of each third-party skill (`agentSkills`, today `show-me`) that `adw init`/`upgrade` install
