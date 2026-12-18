@@ -11,6 +11,7 @@ import { PassThrough } from 'node:stream';
 import { cmdInit, createScriptedPrompter, buildProjectConfig } from '../generate.mjs';
 import { createReadlinePrompter, parseHarnesses } from './onboard.mjs';
 import { refresh } from './refresh.mjs';
+import { loadFeaturesConfig } from './container.mjs';
 import { makeTmpRoot, FAKE_NPM, FAKE_PYPI_URL } from '../test-helpers.mjs';
 
 // In-process init runs the real refresh unless a test injects one: every lookup tool fails, none reaches the network.
@@ -638,6 +639,84 @@ test('init without a container, or declining the overwrite, writes no container.
     assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh: () => ({ changes: [], problems: [], majors: [] }) }), 0);
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8')).container, undefined);
   } finally {
+    cleanup();
+  }
+});
+
+/** A devcontainer.json with the three default harness Features, as `upgrade` writes it. */
+function writeDefaultDevcontainer(root) {
+  const R = loadFeaturesConfig().registry;
+  fs.mkdirSync(path.join(root, '.devcontainer'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.devcontainer/devcontainer.json'), `// mine
+{
+  "name": "demo",
+  "features": {
+    "${R}/toolstack:1.0.20": {},
+    "${R}/claude-code:1.0.2": {},
+    "${R}/codex:1.0.2": {},
+    "${R}/opencode:1.0.2": {},
+    "${R}/serena:1.0.5": {}
+  }
+}
+`);
+}
+const hasFeature = (text, feature) => text.includes(`/${feature}:`);
+
+test('cmdInit with declined overwrite syncs the harness Features even without the container step', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const dest = path.join(root, PROJECT_FILE);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, JSON.stringify({ ...buildProjectConfig(GITHUB_ANSWERS), harnesses: ['claude-code', 'codex', 'opencode'] }, null, 2) + '\n');
+    writeDefaultDevcontainer(root);
+    const answers = { overwrite: 'N', harnesses: 'claude-code,opencode,vibe', container: { enabled: 'n' } };
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers) }), 0);
+    out.restore();
+    const text = readDevcontainer(root);
+    assert.deepEqual(['claude-code', 'codex', 'opencode', 'mistral-vibe'].map((f) => hasFeature(text, f)), [true, false, true, true]);
+    assert.match(text, /^\/\/ mine\n/);
+    assert.match(out.text(), /Added the mistral-vibe Feature to \.devcontainer\/devcontainer\.json\./);
+    assert.match(out.text(), /Removed the codex Feature from \.devcontainer\/devcontainer\.json\./);
+    assert.match(out.text(), /\.\/adw\.sh recreates the container with the changed Features on its next start\./);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit with declined overwrite and the container step does not call a synced devcontainer.json untouched', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    const dest = path.join(root, PROJECT_FILE);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, JSON.stringify(buildProjectConfig(GITHUB_ANSWERS), null, 2) + '\n');
+    writeDefaultDevcontainer(root);
+    const answers = { overwrite: 'N', harnesses: 'claude-code', container: { enabled: 'y', stack: 'generic' } };
+    const runRefresh = () => ({ changes: [], problems: [], majors: [] });
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter(answers), runRefresh }), 0);
+    out.restore();
+    assert.match(out.text(), /Removed the codex Feature/);
+    assert.doesNotMatch(out.text(), /devcontainer\.json exists .* left untouched/);
+  } finally {
+    out.restore();
+    cleanup();
+  }
+});
+
+test('cmdInit interview syncs an existing devcontainer.json', async () => {
+  const { root, cleanup } = makeTmpRoot();
+  const out = captureLog();
+  try {
+    writeDefaultDevcontainer(root);
+    assert.equal(await cmdInit(root, { prompter: createScriptedPrompter({ ...GITHUB_ANSWERS, harnesses: 'codex' }) }), 0);
+    out.restore();
+    assert.deepEqual(harnessFeatures(readDevcontainer(root)), ['codex']);
+    assert.match(out.text(), /Removed the claude-code Feature/);
+    assert.match(out.text(), /Removed the opencode Feature/);
+  } finally {
+    out.restore();
     cleanup();
   }
 });
