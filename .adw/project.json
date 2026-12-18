@@ -19,5 +19,10 @@
   },
   "agentDev": {
     "discardPlan": true
-  }
+  },
+  "harnesses": [
+    "claude-code",
+    "codex",
+    "opencode"
+  ]
 }
