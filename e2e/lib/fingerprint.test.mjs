@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { TASK_EXCLUDE, buildFingerprint, diffFingerprints } from './fingerprint.mjs';
@@ -77,4 +77,25 @@ test('a single-harness seed fingerprints: the absent harnesses are null', () => 
     assert.equal(fp.skill.codex, null);
     assert.equal(fp.skill.opencode, null);
   } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('a vibe seed records its .agents skill as skill.vibe; the other harnesses keep their skill keys', () => {
+  const repo = demoRepo();
+  const d = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
+  try {
+    const config = loadConfig();
+    const codex = buildFingerprint({ config, harness: 'codex', task: 'demo-todo', seed: repo, verifierHash: 'vh', exec });
+    assert.deepEqual(Object.keys(codex.skill), ['claude', 'codex', 'opencode', 'includes']);
+    assert.match(codex.skill.codex, /^[0-9a-f]{64}$/);
+    for (const [p, c] of [['.agents/skills/agent-dev/SKILL.md', 'v'], ['.agents/includes/ticketing.md', 't']]) {
+      mkdirSync(path.dirname(path.join(d, p)), { recursive: true });
+      writeFileSync(path.join(d, p), c);
+    }
+    const vibe = buildFingerprint({ config, harness: 'vibe', task: 'demo-todo', seed: d, verifierHash: 'vh', exec });
+    assert.deepEqual(Object.keys(vibe.skill), ['claude', 'codex', 'opencode', 'vibe', 'includes']);
+    assert.match(vibe.skill.vibe, /^[0-9a-f]{64}$/);
+    assert.equal(vibe.skill.codex, null);
+    assert.equal(vibe.image.harnessVersion, JSON.parse(readFileSync(path.join(config.root, 'docker/tools/inventory.json'), 'utf8')).harnessPyPackages['mistral-vibe']);
+    assert.equal(vibe.models.target, config.harnesses.vibe.model);
+  } finally { rmSync(repo, { recursive: true, force: true }); rmSync(d, { recursive: true, force: true }); }
 });

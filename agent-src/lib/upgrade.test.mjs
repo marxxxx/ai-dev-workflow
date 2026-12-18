@@ -241,7 +241,7 @@ test('findCustomLeftovers names project-owned leftovers of the removed units', (
   }
 });
 
-test('recordHarnesses records all three harnesses when the key is missing, keeping the other keys', () => {
+test('recordHarnesses records the three default harnesses (not vibe) when the key is missing, keeping the other keys', () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {
     const file = path.join(root, PROJECT_FILE);

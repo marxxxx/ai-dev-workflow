@@ -29,7 +29,9 @@ incomplete.
 ## Report
 
 Sum the kept rows and post one `{{artifact.costSummary}}` comment (see `{{ticketing.include}}`), or
-print it when there is no ticket:
+print it when there is no ticket. ccusage does not read Mistral Vibe sessions: when you run in Vibe,
+post the comment anyway and add a line saying Vibe sessions are not counted, so the numbers do not
+cover this run:
 
 ```markdown
 ## {{artifact.costSummary}}

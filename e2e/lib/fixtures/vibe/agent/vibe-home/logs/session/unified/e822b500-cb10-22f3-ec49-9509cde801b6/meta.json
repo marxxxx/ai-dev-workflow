@@ -1,0 +1,62 @@
+{
+  "session_id": "e822b500-cb10-22f3-ec49-9509cde801b6",
+  "parent_session_id": null,
+  "start_time": "2026-12-17T12:46:09.299000+00:00",
+  "end_time": "2026-12-17T12:46:31.268000+00:00",
+  "git_commit": null,
+  "git_branch": null,
+  "environment": {
+    "working_directory": "/workspace"
+  },
+  "origin_directory": "/workspace",
+  "username": "dev",
+  "child_sessions": [],
+  "loops": [],
+  "title": "Hello skill invocation",
+  "title_source": "auto",
+  "bumped_at": "2026-12-17T12:46:10.163267+00:00",
+  "pinned_at": null,
+  "archived_at": null,
+  "unseen_at": "2026-12-17T12:46:31.299680+00:00",
+  "seen_at": null,
+  "experiments": null,
+  "config": {
+    "active_model": "mistral-large-4-0",
+    "model_name": "mistral-large-4-0"
+  },
+  "runtime_path": "session_api",
+  "context_tokens": 17238,
+  "context_tokens_position": 22,
+  "runtime": "local",
+  "first_prompt_preview": null,
+  "import_provenance": null,
+  "created_worktree": null,
+  "project": null,
+  "artifacts": [],
+  "dismissed_artifacts": [],
+  "worktrees": [],
+  "owed_replies": [],
+  "retried_turn_ids": [],
+  "awaiting_answer_from": null,
+  "spawned_by_session_id": null,
+  "started_by_session_id": null,
+  "earlier_session_ids": [],
+  "cleared_into": null,
+  "started_session_ids": [],
+  "pending_context_notes": [],
+  "repository_root": "/workspace",
+  "checkout_root": "/workspace",
+  "skill_pins": [],
+  "token_usage": {
+    "input_tokens": 105211,
+    "output_tokens": 691,
+    "total_tokens": 105902,
+    "cached_input_tokens": 91136
+  },
+  "context_usage": {
+    "input_tokens": 17238,
+    "output_tokens": 0,
+    "total_tokens": 17238,
+    "cached_input_tokens": 0
+  }
+}

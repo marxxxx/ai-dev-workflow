@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ENV_FILE } from '../../agent-src/lib/constants.mjs';
 import { OPENCODE_CREDENTIALS, scanForSecrets } from '../lib/secrets.mjs';
-import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, acpCommand, acpxConfig, authMounts, composeProject, listening, stageCredentials, startSession } from './session.mjs';
+import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, VIBE_KEY_MISSING, VIBE_OIDC_HINT, acpCommand, authEnvNames, acpxConfig, authMounts, composeProject, listening, stageCredentials, startSession } from './session.mjs';
+import { VIBE_SESSIONS } from '../lib/metrics.mjs';
 import { cliDataFolder, devcontainerId, uidImageName } from './devcontainer.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-session-'));
@@ -20,6 +21,14 @@ test('acpCommand per harness, with and without a model or the image CLI', () => 
   assert.deepEqual(acpCommand('opencode', null), ['env', 'opencode', 'acp']);
   assert.deepEqual(acpCommand('opencode', 'anthropic/x'), ['env', 'OPENCODE_CONFIG=/home/dev/.adw-e2e/opencode.json', 'opencode', 'acp']);
   assert.throws(() => acpCommand('gemini', null), /unknown harness/);
+});
+
+// The Mistral account's connectors (mail, chat, …) would become the agent's tools; telemetry is off as in the Feature.
+// The model goes in by VIBE_ACTIVE_MODEL: ACP's set_config_option would persist it into config.toml.
+test('acpCommand for vibe: vibe-acp without connectors and telemetry, the model by VIBE_ACTIVE_MODEL', () => {
+  assert.deepEqual(acpCommand('vibe', null), ['env', 'VIBE_ENABLE_CONNECTORS=false', 'VIBE_ENABLE_TELEMETRY=false', 'vibe-acp']);
+  assert.deepEqual(acpCommand('vibe', 'mistral-large-4-0', { cli: '/ignored' }),
+    ['env', 'VIBE_ENABLE_CONNECTORS=false', 'VIBE_ENABLE_TELEMETRY=false', 'VIBE_ACTIVE_MODEL=mistral-large-4-0', 'vibe-acp']);
 });
 
 test('acpxConfig shape', () => {
@@ -79,6 +88,59 @@ test('stageCredentials: a login under fallbackHome counts; the host file wins', 
     assert.equal(c.authFiles[0].from, path.join(home, '.codex/auth.json'));
     assert.deepEqual(c.secrets, ['HOST']);
   } finally { rmSync(home, { recursive: true, force: true }); rmSync(fb, { recursive: true, force: true }); }
+});
+
+test('stageCredentials: vibe takes MISTRAL_API_KEY from the env, else the key in ~/.vibe/.env (host, then fallbackHome)', () => {
+  const home = tmp(); const fb = tmp();
+  try {
+    let c = stageCredentials({ harnesses: ['vibe'], env: { MISTRAL_API_KEY: 'k' }, home });
+    assert.deepEqual(c.missing, []);
+    assert.deepEqual(c.envNames, ['MISTRAL_API_KEY']);
+    assert.deepEqual(c.secrets, ['k']);
+    assert.deepEqual(c.env, {}, 'the env value is passed by name as it is');
+
+    c = stageCredentials({ harnesses: ['vibe'], env: {}, home, fallbackHome: fb });
+    assert.deepEqual(c.missing, [{ harness: 'vibe', what: 'MISTRAL_API_KEY (e2e.env) or ~/.vibe/.env' }]);
+    assert.equal(VIBE_KEY_MISSING, 'MISTRAL_API_KEY (e2e.env) or ~/.vibe/.env');
+
+    // vibe --setup writes the key quoted (python-dotenv); the rest of the file is not the trial's.
+    mkdirSync(path.join(fb, '.vibe'));
+    writeFileSync(path.join(fb, '.vibe/.env'), "HTTPS_PROXY='http://proxy:3128'\nMISTRAL_API_KEY='FBKEY'\n");
+    c = stageCredentials({ harnesses: ['vibe'], env: {}, home, fallbackHome: fb });
+    assert.deepEqual(c.missing, []);
+    assert.deepEqual(c.envNames, ['MISTRAL_API_KEY']);
+    assert.deepEqual(c.env, { MISTRAL_API_KEY: 'FBKEY' });
+    assert.deepEqual(c.secrets, ['FBKEY']);
+    assert.deepEqual(c.authFiles, [], 'the key goes in by name, never as a file');
+
+    mkdirSync(path.join(home, '.vibe'));
+    writeFileSync(path.join(home, '.vibe/.env'), 'export MISTRAL_API_KEY="HOSTKEY"\n');
+    assert.deepEqual(stageCredentials({ harnesses: ['vibe'], env: {}, home, fallbackHome: fb }).env, { MISTRAL_API_KEY: 'HOSTKEY' });
+    assert.deepEqual(stageCredentials({ harnesses: ['vibe'], env: { MISTRAL_API_KEY: 'ENV' }, home }).env, {}, 'the env wins');
+  } finally { rmSync(home, { recursive: true, force: true }); rmSync(fb, { recursive: true, force: true }); }
+});
+
+test('stageCredentials: a Vibe browser sign-in (OIDC) without a key is not carried into trials; the hint asks for an API key', () => {
+  const home = tmp();
+  try {
+    mkdirSync(path.join(home, '.vibe'));
+    writeFileSync(path.join(home, '.vibe/auth_mechanism.json'), JSON.stringify({ version: 1, mechanism: 'oidc', source: 'explicit' }));
+    writeFileSync(path.join(home, '.vibe/.env'), "MISTRAL_API_KEY=''\n");
+    const c = stageCredentials({ harnesses: ['vibe'], env: {}, home });
+    assert.deepEqual(c.missing, [{ harness: 'vibe', what: VIBE_KEY_MISSING, hint: VIBE_OIDC_HINT }]);
+    assert.match(VIBE_OIDC_HINT, /browser sign-in \(OIDC\) is not carried into trials/);
+    assert.match(VIBE_OIDC_HINT, /API key/);
+    // An API-key mechanism without a key is the plain missing key.
+    writeFileSync(path.join(home, '.vibe/auth_mechanism.json'), JSON.stringify({ version: 1, mechanism: 'api_key' }));
+    assert.deepEqual(stageCredentials({ harnesses: ['vibe'], env: {}, home }).missing, [{ harness: 'vibe', what: VIBE_KEY_MISSING }]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('authEnvNames keeps the staged env names of the given harnesses only', () => {
+  const creds = { envNames: ['CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'MISTRAL_API_KEY'] };
+  assert.deepEqual(authEnvNames(creds, ['codex', 'claude-code']), ['CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY']);
+  assert.deepEqual(authEnvNames(creds, ['vibe']), ['MISTRAL_API_KEY']);
+  assert.deepEqual(authEnvNames(creds, ['opencode']), []);
 });
 
 const UP_OK = { status: 0, stdout: '{"outcome":"success","containerId":"c1","remoteUser":"dev","remoteWorkspaceFolder":"/workspace"}\n' };
@@ -451,6 +513,42 @@ test('listening parses /proc/net/tcp LISTEN sockets', () => {
   ].join('\n');
   assert.equal(listening(tcp, 3000), 1);
   assert.equal(listening(tcp, 8080), 0);
+});
+
+test('vibe: the key goes in by name at every exec, its value only in the docker client env; no CLI lookup', async () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    const KEY = 'mistral-SECRET';
+    const vibeCreds = { ...creds, envNames: [...creds.envNames, 'MISTRAL_API_KEY'], env: { MISTRAL_API_KEY: KEY }, secrets: [...creds.secrets, KEY] };
+    let next = { status: 0, stdout: 'ok', stderr: '' };
+    const { calls, exec } = recorder({ results: (a) => (a.includes('prompt') ? next : null) });
+    const s = startSession({ root, work, harness: 'vibe', model: 'mistral-large-4-0', project: 'p1', ...dc, creds: vibeCreds, exec,
+      env: { OPENAI_API_KEY: 'sk-openai' } });
+    await s.prompt('Hallo');
+    assert.ok(calls.filter(agentExec).length > 0);
+    for (const c of calls.filter(agentExec)) {
+      assert.deepEqual(execEnvNames(c), ['MISTRAL_API_KEY'], "only vibe's login, never codex's");
+      assert.equal(c.opts.env.MISTRAL_API_KEY, KEY);
+    }
+    for (const c of calls) assert.ok(!c.args.some((a) => String(a).includes(KEY)), c.args.join(' '));
+    assert.ok(!calls.some((c) => c.args.some((a) => String(a).startsWith('command -v'))));
+    assert.ok(!calls.some((c) => c.opts.input), 'nothing written into the container');
+    const rc = JSON.parse(readFileSync(path.join(work, '.acpxrc.json'), 'utf8'));
+    assert.deepEqual([rc.agents.target.command, ...rc.agents.target.args],
+      ['env', 'VIBE_ENABLE_CONNECTORS=false', 'VIBE_ENABLE_TELEMETRY=false', 'VIBE_ACTIVE_MODEL=mistral-large-4-0', 'vibe-acp']);
+    assert.ok(!readFileSync(path.join(dc.containerDir, 'p1', 'devcontainer.json'), 'utf8').includes('MISTRAL'));
+    next = { status: 1, stdout: '', stderr: 'Error: {"code":-31001,"message":"Rate limit exceeded"}' };
+    await assert.rejects(s.prompt('x'), /^Error: agent \(vibe\): quota: /);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('close copies only the vibe session store (not its read-only plugin store) into the layout metrics.mjs reads', () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    const { calls, exec } = recorder();
+    startSession({ root, work, harness: 'vibe', model: null, project: 'p1', ...dc, creds, exec, env: {} }).close(path.join(dir, 't'));
+    assert.deepEqual(calls.find((c) => c.args[0] === 'cp').args, ['cp', 'c1:/home/dev/.vibe/logs/session/unified/.', path.join(dir, 't', VIBE_SESSIONS)]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('appListening and cliVersion exec in the agent container', () => {

@@ -27,6 +27,10 @@
     "version": "1.0.0",
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
+  "mistral-vibe": {
+    "version": "1.0.2",
+    "hash": "sha256:316f4b79279d3d24f0c3c840174b6ea490d0b1e5ab6e09a353f6688b41c32659"
+  },
   "node-stack": {
     "version": "1.0.3",
     "hash": "sha256:294364276d4030bcfd660679a9b57761367ae56d485961015946e35c437d6ba3"
@@ -40,8 +44,8 @@
     "hash": "sha256:02660ded23725c1e04b7fc7526a7a1bdca29293db096271da9aa89dc0c58e43f"
   },
   "serena": {
-    "version": "1.0.4",
-    "hash": "sha256:fb1c54a6e375cbae9db4fa00b5e5ee0d5d7c35302d0af0d71780f205c4296ac2"
+    "version": "1.0.5",
+    "hash": "sha256:531afd6b3eed6e430fb5ab6286bdf31e1bf3fd10b97cf1daf0c36cca376bbaee"
   },
   "superpowers": {
     "version": "1.0.2",
@@ -52,7 +56,7 @@
     "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
   },
   "toolstack": {
-    "version": "1.0.14",
-    "hash": "sha256:6838ff273c3b0144415acf05e8261fade50e86525b798b022360bc38c4241bed"
+    "version": "1.0.20",
+    "hash": "sha256:7072b6f247888b6392995867cdd4a6bb9765543e944117cccbe334a7f032f529"
   }
 }

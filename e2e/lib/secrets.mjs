@@ -46,12 +46,29 @@ export function stageSecrets({ config, invocationDir }) {
       chmodSync(to, 0o600);
       env[key] = to;
       values.push(...secretLeaves(auth));
+      // Vibe's trials and its preflight probe use the Mistral API key OpenCode's trials already bill.
+      const mistral = key === 'OPENCODE_CREDENTIALS_PATH' ? mistralKey(auth) : undefined;
+      if (mistral) { env.MISTRAL_API_KEY = mistral; if (!values.includes(mistral)) values.push(mistral); }
     }
     return { env, values, cleanup };
   } catch (e) {
     cleanup();
     throw e;
   }
+}
+
+// The API key of the `mistral` login in an `opencode auth export` (entries { integrationID, value: { type: 'key', key } }).
+function mistralKey(entries) {
+  const key = entries.find((e) => e?.integrationID === 'mistral' && typeof e.value?.key === 'string' && e.value.key)?.value.key;
+  return key || undefined;
+}
+
+// The staged env one Harbor trial gets: the Mistral key only for a vibe trial. Harbor's OpenCode passes a MISTRAL_API_KEY
+// it finds through to its target, which would change how OpenCode's trials log in.
+export function trialEnv(env, harness) {
+  if (harness === 'vibe') return { ...env };
+  const { MISTRAL_API_KEY, ...rest } = env;
+  return rest;
 }
 
 export function scanForSecrets(dir, values) {
@@ -111,6 +128,14 @@ export function removeOpenCodeDbCredentials(dir) {
     }
   }
   if (failed.length) throw new Error(failed.join('; '));
+  return found;
+}
+
+// The Vibe adapter writes the Mistral key into <agent logs>/vibe-home/.env, which lies in the bind-mounted logs dir; its
+// teardown removes it, and this removes whatever a failed trial left behind.
+export function removeVibeEnvFiles(dir) {
+  const found = walk(dir).filter((f) => path.basename(f) === '.env' && path.basename(path.dirname(f)) === 'vibe-home');
+  for (const f of found) rmSync(f, { force: true });
   return found;
 }
 

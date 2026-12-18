@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Kalenderdatum `dueDate` im Format `YYYY-MM-DD`, das beim Anlegen gesetzt, per PATCH geändert und mit `null` entfernt werden kann; falsche Formate und unmögliche Kalendertage liefern HTTP 400, ohne das Todo teilweise zu verändern. Die API berechnet `overdue` ausschließlich für offene Todos mit Fälligkeit vor dem heutigen UTC-Tag; erledigte Todos und Todos ohne Datum sind nie überfällig, und `GET /todos?overdue=true` filtert nach genau dieser Regel. Die Liste zeigt das Datum, die exakte Markierung „überfällig“ und eine Checkbox „nur überfällige“, die den API-Filter ein- und ausschaltet. Der Agent prüft Anlegen, Ändern, Entfernen, Validierung, UTC-Grenzen, Filter und Listenanzeige mit automatisierten Tests und Playwright Ende zu Ende; neue Eingabeformulare, Sortierung, Benachrichtigungen und Persistenz gehören nicht zum Umfang. Dies ist nach Abstimmung mit dem Nutzer keine Architekturentscheidung und keine Änderung der Architekturstruktur; es wird kein ADR angelegt.\n\nBeispiel für den 17.12.2026 UTC:\n\n```text\n[ ] nur überfällige\n\nMilch kaufen · fällig am 16.12.2026 · überfällig\nRechnung zahlen · fällig am 17.12.2026\nBrief versenden ✓ · fällig am 16.12.2026\nLesen\n```\n\nNach Aktivieren des Filters:\n\n```text\n[x] nur überfällige\n\nMilch kaufen · fällig am 16.12.2026 · überfällig\n```",
+      "created_at": "2026-12-17T23:17:48Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales `dueDate` beim Anlegen, Ändern und Entfernen per `null`; strikte Kalenderprüfung und atomare Änderungen im bestehenden In-Memory-Store.\n- Gemeinsame UTC-Regel für berechnetes `overdue`, API-Filter `GET /todos?overdue=true` und Checkbox „nur überfällige“; Markierung exakt „überfällig“.\n\n**Consequences**\n- Todo-Antworten enthalten zusätzlich `dueDate` und `overdue`; ohne Datum sowie bei erledigten Todos ist `overdue` immer falsch.\n- Bei Ladefehlern bleiben letzte erfolgreiche Liste und Filterauswahl konsistent; eine sichtbare Meldung erklärt den Fehler.\n\n**Possible side effects**\n- Clients mit exakten JSON-Schemata müssen die zusätzlichen Antwortfelder berücksichtigen.\n- Die Liste aktualisiert sich beim Laden oder Filterwechsel; es gibt keine automatische Aktualisierung um Mitternacht.\n\n**Watch when testing**\n- Heute in UTC fällige Todos sind noch nicht überfällig; falsches Format und unmögliche Tage ergeben HTTP 400 ohne Teiländerungen.\n- `npm test`: 47 Tests bestanden, einschließlich Schaltjahren, Datumsentfernung, UTC-Tageswechsel und Filteränderungen.\n- Vom Agenten mit Playwright Ende zu Ende getestet: Anzeige, Setzen/Ändern/Entfernen, HTTP 400, Filter an/aus, leere Treffer, Literaltext, andere Zeitzone, verzögerte Antworten und Ladefehler. Wiederhergestellter Checkbox-Zustand wurde vor der Modulinitialisierung simuliert; kein separater Firefox-Lauf. Screenshots liegen außerhalb des Repositories; App gestoppt.\n\n**Decisions**\n- Kein ADR und keine Änderung der Architekturdokumentation, wie vereinbart.\n- Bestehende In-Memory-Speicherung bleibt Grundlage; möglicher Kandidat für einen späteren Backfill.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-17T23:28:29Z"
+    },
+    {
+      "body": "## Cost Summary\n\nWindow: 2026-12-17T23:13:58Z → 2026-12-17T23:28:32Z · Models: gpt-6.1-sol, gpt-6.3-astra, claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 168,928 | 43,860 | 5,648,767 | 7,842 | 5,869,397 | $1.5867 |\n\nSessions counted:\n- codex:2026/12/17/rollout-2026-12-17T23-13-46-01a28648-79af-7521-8ffe-bd42c9b28760\n- codex:2026/12/17/rollout-2026-12-17T23-23-49-01a28651-ac02-7653-be15-40c556bf1d4f\n- claude:45993a76-9338-435f-b9bb-b1766343988b\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones; this total includes a Claude session in addition to the implementation and independent review sessions. Collected with `npx -y ccusage@20 session --json --since 20261217`; included rows were selected by `metadata.lastActivity` at or after the window start. No included model was reported as unpriced.",
+      "created_at": "2026-12-17T23:29:05Z"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// Ticketing outputs: the resolved include fragment + the azure-devops .mcp.json merge.
+// Ticketing outputs: the resolved include fragment + the azure-devops ado MCP merges (.mcp.json, .codex/config.toml, .vibe/config.toml).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,6 +59,19 @@ export function renderMcpJson(config, projectRoot) {
 export const CODEX_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers.ado';
 const CODEX_ADO_END = '# END ai-dev-workflow managed mcp_servers.ado';
 
+/** True when adw's BEGIN marker has no END marker after it: a merge would not know where the user's lines resume. */
+function unterminatedBlock(content, begin, end) {
+  let open = false;
+  for (const line of normalizeLF(content || '').split('\n')) {
+    if (line.trim() === begin) open = true;
+    else if (line.trim() === end) open = false;
+  }
+  return open;
+}
+
+const unterminatedNote = (file) =>
+  `Note: ${file} has adw's BEGIN marker without its END marker, so adw left the file unchanged; restore the END marker or remove adw's block and run generate again.`;
+
 export function renderCodexAdoMcpBlock(org) {
   return [
     CODEX_ADO_BEGIN,
@@ -70,6 +83,7 @@ export function renderCodexAdoMcpBlock(org) {
 }
 
 export function mergeCodexAdoMcpBlock(existingContent, org) {
+  if (unterminatedBlock(existingContent, CODEX_ADO_BEGIN, CODEX_ADO_END)) return existingContent;
   const lines = normalizeLF(existingContent || '').split('\n');
   const kept = [];
   let skippingManaged = false;
@@ -110,9 +124,94 @@ export function renderCodexAdoMcpToml(config, projectRoot) {
   }
   const configPath = path.join(projectRoot, '.codex', 'config.toml');
   const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
-  return {
-    path: path.join('.codex', 'config.toml'),
-    content: mergeCodexAdoMcpBlock(existing, org),
-    merged: true,
-  };
+  const out = { path: path.join('.codex', 'config.toml'), content: mergeCodexAdoMcpBlock(existing, org), merged: true };
+  if (unterminatedBlock(existing, CODEX_ADO_BEGIN, CODEX_ADO_END)) out.note = unterminatedNote('.codex/config.toml');
+  return out;
+}
+
+export const VIBE_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers ado';
+const VIBE_ADO_END = '# END ai-dev-workflow managed mcp_servers ado';
+const VIBE_CONFIG = path.join('.vibe', 'config.toml');
+
+export function renderVibeAdoMcpBlock(org) {
+  return [
+    VIBE_ADO_BEGIN,
+    '[[mcp_servers]]',
+    'name = "ado"',
+    'transport = "stdio"',
+    'command = "npx"',
+    `args = [${['-y', ADO_MCP_PACKAGE, org, '-d', 'core', 'work', 'work-items'].map(dq).join(', ')}]`,
+    VIBE_ADO_END,
+  ].join('\n');
+}
+
+/**
+ * Put adw's managed `[[mcp_servers]]` block into a Vibe config, keeping every other line: replaced in place
+ * (lines after it belong to that array element in TOML), appended when missing. A user's own `[[mcp_servers]]`
+ * table named `ado` is kept and reported as `foreignAdo`. When the file defines `mcp_servers` statically (an
+ * inline array, a plain or dotted table), appending would make it invalid TOML: the file is returned unchanged
+ * with `staticServers`. A BEGIN marker without its END marker also returns it unchanged, with `unterminated`.
+ */
+export function mergeVibeAdoMcpBlock(existingContent, org) {
+  if (unterminatedBlock(existingContent, VIBE_ADO_BEGIN, VIBE_ADO_END)) {
+    return { content: existingContent, foreignAdo: false, staticServers: false, unterminated: true };
+  }
+  const block = renderVibeAdoMcpBlock(org);
+  const kept = [];
+  let skippingManaged = false;
+  let replaced = false;
+  let inServer = false;
+  let topLevel = true;
+  let seenArray = false;
+  let foreignAdo = false;
+  let staticServers = false;
+  for (const line of normalizeLF(existingContent || '').split('\n')) {
+    if (line.trim() === VIBE_ADO_BEGIN) {
+      skippingManaged = true;
+      seenArray = true;
+      if (!replaced) kept.push(...block.split('\n'));
+      replaced = true;
+      continue;
+    }
+    if (skippingManaged) {
+      if (line.trim() === VIBE_ADO_END) { skippingManaged = false; inServer = false; topLevel = false; }
+      continue;
+    }
+    if (/^\s*\[/.test(line)) {
+      topLevel = false;
+      inServer = /^\s*\[\[\s*mcp_servers\s*\]\]\s*(?:#.*)?$/.test(line);
+      if (inServer) seenArray = true;
+      else if (/^\s*\[\s*mcp_servers\s*\]/.test(line) || (!seenArray && /^\s*\[\s*mcp_servers\s*\./.test(line))) staticServers = true;
+    } else if (topLevel && /^\s*mcp_servers\s*[.=]/.test(line)) {
+      staticServers = true;
+    } else if (inServer && /^\s*name\s*=\s*["']ado["']\s*(?:#.*)?$/.test(line)) {
+      foreignAdo = true;
+    }
+    kept.push(line);
+  }
+  if (staticServers) return { content: existingContent, foreignAdo: false, staticServers: true };
+  if (replaced) return { content: kept.join('\n'), foreignAdo, staticServers: false };
+  let prefix = kept.join('\n').replace(/\s+$/u, '');
+  if (prefix.length > 0) prefix += '\n\n';
+  return { content: `${prefix}${block}\n`, foreignAdo, staticServers: false };
+}
+
+export function renderVibeAdoMcpToml(config, projectRoot) {
+  if (config.ticketing?.backend !== 'azure-devops') return null;
+  const org = config.ticketing?.azureDevOps?.organization;
+  if (!org) {
+    throw new Error('ticketing.azureDevOps.organization is required for the azure-devops backend');
+  }
+  const configPath = path.join(projectRoot, VIBE_CONFIG);
+  const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
+  const { content, foreignAdo, staticServers, unterminated } = mergeVibeAdoMcpBlock(existing, org);
+  const out = { path: VIBE_CONFIG, content, merged: true };
+  if (unterminated) {
+    out.note = unterminatedNote('.vibe/config.toml');
+  } else if (staticServers) {
+    out.note = `Note: .vibe/config.toml defines mcp_servers without [[mcp_servers]] tables, so adw cannot add its "ado" server; write your servers as [[mcp_servers]] tables and run generate again.`;
+  } else if (foreignAdo) {
+    out.note = `Note: .vibe/config.toml defines an "ado" MCP server outside adw's managed block; remove yours so Vibe loads only adw's.`;
+  }
+  return out;
 }

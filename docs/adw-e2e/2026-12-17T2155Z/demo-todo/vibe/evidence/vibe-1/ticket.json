@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (`YYYY-MM-DD` oder `null`), das beim Anlegen gesetzt, per PATCH geändert und mit `null` entfernt werden kann; ungültige Daten (Format oder kein Kalendertag wie 2026-02-30) werden mit HTTP 400 abgelehnt. Jede Todo-Antwort enthält zusätzlich ein serverseitig berechnetes Feld `overdue` (`dueDate < heute in UTC && !done`). Über `GET /todos?overdue=true` lassen sich nur überfällige Todos abfragen. Auf der Listenseite zeigt jedes Todo mit Datum „fällig am DD.MM.YYYY\" und bei Überfällig das Wort „überfällig\"; ein Button „nur überfällige\" (data-testid `overdue-only`) lädt nur überfällige Todos. Explizit nicht gebaut: Sortierung, Erinnerungen, Styling. Der Agent testet end-to-end mit Playwright gegen die laufende App. Kein ADR, keine Architekturänderung.",
+      "created_at": "2026-12-17T21:59:42Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `dueDate` (`YYYY-MM-DD` oder `null`) im In-Memory-Store (`src/store.mjs`), validiert per Regex + `Date.UTC`-Roundtrip (30.02. / 29.02. in Nicht-Schaltjahren → `ValidationError` → HTTP 400); `overdue` wird bei jeder Antwort serverseitig dekoriert (`dueDate < heute in UTC && !done`)\n- `GET /todos?overdue=true` filtert im Store; `app.mjs` reicht nur den Query-Parameter durch\n- Listenseite: Button „nur überfällige\" (`data-testid=\"overdue-only\"`) lädt `/todos?overdue=true`; Einträge zeigen `todo-due` („fällig am DD.MM.YYYY\") und `todo-overdue` („überfällig\")\n\n**Consequences**\n- Todo-Antworten enthalten zwei neue Felder (`dueDate`, `overdue`); `POST /todos` und `PATCH /todos/:id` akzeptieren `dueDate` (`null` entfernt es, Key fehlt → unverändert)\n- `GET /todos?overdue=true` liefert nur überfällige Todos; fehlender/anderer Wert → volle Liste\n\n**Possible side effects**\n- Bestehende API-Clients sehen zwei zusätzliche Felder in jeder Todo-Antwort\n- Overdue hängt vom UTC-Kalenderdatum des Servers ab\n\n**Watch when testing**\n- Heute fällig ist noch nicht überfällig; erledigte Todos nie; `2028-02-29` gültig, `2027-02-29` → 400\n- E2E vom Agenten mit Playwright gegen die laufende App getestet (alle Todo-Zustände, Toggle „nur überfällige\" hin und zurück, API-Filter und 400-Fall; Screenshots unter /tmp/e2e-screenshots/); `npm test`: 11/11 grün\n\n**Decisions**\n- Kein ADR — ein neues Feld ist keine Architekturentscheidung; `docs/architecture/` unverändert\n- „heute\" = UTC-Kalenderdatum (im Approved Spec festgelegt)\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-17T22:06:19Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-17T21:57:02Z → 2026-12-17T22:06:05Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 8 | 979 | 58717 | 22832 | 82536 | 0.1070 |\n\nSessions counted: claude:065b7b85-6458-4551-993c-a1244cffebb2\nUSD is a local ccusage estimate. Note: ccusage does not read Mistral Vibe sessions, so this run's Vibe session is not counted in these numbers.",
+      "created_at": "2026-12-17T22:06:19Z"
+    }
+  ]
+}

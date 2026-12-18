@@ -83,8 +83,8 @@ The check passes only for an artifact this repository's CI built from a commit.
 The tools are also packaged as Dev Container Features, built from this repository and published to
 GHCR next to a base image. A consuming project's Dev Container is built from them (see below).
 
-- `features/src/<id>/` holds the 14 Features (`toolstack`, `node-stack`, `dotnet-stack`,
-  `claude-code`, `codex`, `opencode`, `superpowers`, `serena`, `playwright`, `context7`,
+- `features/src/<id>/` holds the 15 Features (`toolstack`, `node-stack`, `dotnet-stack`,
+  `claude-code`, `codex`, `opencode`, `mistral-vibe`, `superpowers`, `serena`, `playwright`, `context7`,
   `azure-cli`, `github-cli`, `tea`, `docker-in-docker`), published as
   `ghcr.io/marxxxx/ai-dev-workflow/<id>`. The base image (`docker/base/Dockerfile`) is published as
   `ghcr.io/marxxxx/ai-dev-workflow/base`.
@@ -241,7 +241,7 @@ rebuilds. `npm test` (`node --test`) runs inside `bash` just as it does on the h
 
 The `toolstack` Feature keeps the harness logins and settings in the named volume
 `adw-state-<devcontainerId>` at `/var/lib/adw/state`; the home directory links into it
-(`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.azure`,
+(`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.vibe`, `~/.azure`,
 `~/.config/gh`, `~/.config/tea`). It persists across restarts, rebuilds and image updates, and every
 project folder gets its own. `docker volume rm adw-state-<id>` (find the name with `docker volume ls`) deletes
 it and therefore the saved credentials and sessions.
@@ -252,7 +252,8 @@ authentication. Project definitions contain agent instructions, not user credent
 Claude authentication/config lives in `.claude` and `.claude.json`; use its interactive
 login inside the runtime. OpenCode uses `.config/opencode` for configuration and
 `.local/share/opencode` for data; use `opencode auth login`. OpenCode 2 keeps logins in
-`opencode.db`.
+`opencode.db`. Mistral Vibe keeps its login and settings in `.vibe`; run `vibe --setup` (API key or browser sign-in).
+The Feature sets Vibe's telemetry and update checks off; the Mistral connectors of your account stay at Vibe's default.
 The state volume also persists Azure CLI state (`.azure`). Project Serena metadata remains under
 `/workspace/.serena`.
 
@@ -309,9 +310,9 @@ Add `--git-credentials` to also register `tea` as the Git credential helper for 
 
 ## Configuration and diagnostics
 
-Run `codex`, `claude` and `opencode` as installed. On every start `adw-configure` (the `toolstack`
+Run `codex`, `claude`, `opencode` and `vibe` as installed. On every start `adw-configure` (the `toolstack`
 Feature) registers the managed MCP servers and plugins into each harness's own configuration in the
-state volume; Claude Code loads the project's `.mcp.json` natively, with its usual approval prompt.
+state volume (Vibe: `~/.vibe/config.toml`, started through `adw-mcp-env` so no secret lands in it; superpowers as `~/.vibe/plugins/superpowers`; `/workspace` trusted); Claude Code loads the project's `.mcp.json` natively, with its usual approval prompt.
 Host-side generated `npx` definitions stay portable and unchanged. Custom servers such as `dxdocs` remain available.
 
 ```text
@@ -492,7 +493,7 @@ Limits:
 ## Tool inventory, updates and verification
 
 `tools/inventory.json` is the single source for every pin: base image digest and its
-Node version, all Node CLIs and MCP servers (they live in the Features), uv, `tea`, Azure CLI and its `azure-devops`
+Node version, all Node CLIs and MCP servers (they live in the Features), the PyPI harness `mistral-vibe` (`harnessPyPackages`; only Vibe's version is pinned here, Vibe pins its Python dependencies exactly itself), uv, `tea`, Azure CLI and its `azure-devops`
 extension, the Docker CLI packages, Serena/Superpowers
 revisions, the .NET SDK and `dotnet-ef`, and — outside the image — the `skills` CLI version and the
 commit of each third-party skill (`agentSkills`, today `show-me`) that `adw init`/`upgrade` install
@@ -505,7 +506,7 @@ this is a versioned tool runtime, not a claim of byte-identical rebuilds.
 ```text
 node docker/tools/inventory.mjs outdated     # newer upstream versions, advisories, refresh status (read-only)
 node docker/tools/inventory.mjs outdated --json
-node docker/tools/inventory.mjs update --harnesses   # harness Features, their e2e pins and the pins outside the image
+node docker/tools/inventory.mjs update --harnesses   # harness Features (PyPI looked up for Vibe), their e2e pins and the pins outside the image
 node docker/tools/inventory.mjs update --core        # full core refresh: the other Features, plus a build
 node docker/tools/inventory.mjs update               # both
 node docker/tools/inventory.mjs update --only @anthropic-ai/claude-code,@openai/codex

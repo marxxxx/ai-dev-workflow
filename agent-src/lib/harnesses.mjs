@@ -7,8 +7,12 @@ export const HARNESS_TABLE = {
   'claude-code': { platform: 'claude', feature: 'claude-code', skillsAgent: 'claude-code', showMe: '.claude/skills/show-me/SKILL.md' },
   codex: { platform: 'codex', feature: 'codex', skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' },
   opencode: { platform: 'opencode', feature: 'opencode', skillsAgent: 'opencode', showMe: '.agents/skills/show-me/SKILL.md' },
+  // Reads the .agents/skills/ files Codex gets, so show-me installs through Codex's target.
+  vibe: { platform: 'vibe', feature: 'mistral-vibe', skillsAgent: 'codex', showMe: '.agents/skills/show-me/SKILL.md' },
 };
 export const HARNESS_IDS = Object.keys(HARNESS_TABLE);
+/** The selection of a project without `harnesses`; vibe is opt-in. */
+export const DEFAULT_HARNESSES = ['claude-code', 'codex', 'opencode'];
 
 export function harnessOfPlatform(platform) {
   const id = HARNESS_IDS.find((h) => HARNESS_TABLE[h].platform === platform);
@@ -26,9 +30,9 @@ export function validateHarnesses(value) {
   return value;
 }
 
-/** The harnesses a project uses; a missing key means all. */
+/** The harnesses a project uses; a missing key means DEFAULT_HARNESSES. */
 export function selectedHarnesses(project) {
-  return project && 'harnesses' in project ? validateHarnesses(project.harnesses) : [...HARNESS_IDS];
+  return project && 'harnesses' in project ? validateHarnesses(project.harnesses) : [...DEFAULT_HARNESSES];
 }
 
 // Mirrors DEVCONTAINER_FILE in constants.mjs (which imports this module); a test keeps them equal.
@@ -44,13 +48,14 @@ export function harnessFeatureWarnings(projectRoot, selected, registry) {
     return []; // absent or unparseable: other commands report a broken file
   }
   const present = (feature) => keys.some((k) => k.startsWith(`${registry}/${feature}:`));
-  const found = HARNESS_IDS.filter((id) => present(HARNESS_TABLE[id].feature));
+  const withFeature = HARNESS_IDS.filter((id) => HARNESS_TABLE[id].feature);
+  const found = withFeature.filter((id) => present(HARNESS_TABLE[id].feature));
   if (!found.length) return [];
   const notes = [];
   for (const id of found.filter((h) => !selected.includes(h))) {
     notes.push(`Note: ${DEVCONTAINER} installs the ${HARNESS_TABLE[id].feature} Feature, but "harnesses" does not select ${id}; remove it from devcontainer.json.`);
   }
-  for (const id of selected.filter((h) => !found.includes(h))) {
+  for (const id of selected.filter((h) => withFeature.includes(h) && !found.includes(h))) {
     notes.push(`Note: "harnesses" selects ${id}, but ${DEVCONTAINER} lacks the ${HARNESS_TABLE[id].feature} Feature; add it, or remove ${id} from "harnesses".`);
   }
   return notes;

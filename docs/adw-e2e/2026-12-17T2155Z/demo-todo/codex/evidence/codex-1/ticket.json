@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Kalenderdatum `dueDate` im exakten Format YYYY-MM-DD, das beim Anlegen und per PATCH gesetzt, geändert oder mit null entfernt werden kann; falsche Formate und unmögliche Kalenderdaten werden mit HTTP 400 abgelehnt. Die API liefert den dynamischen Status `overdue`: nur nicht erledigte Todos mit Datum vor heute in UTC sind überfällig; heute fällige, zukünftige, undatierte und erledigte Todos sind es nie. `GET /todos?overdue=true` filtert diese Todos, und die Liste zeigt Datum, Überfälligkeitsmarkierung sowie eine anfangs ausgeschaltete Checkbox „nur überfällig“, die den API-Filter ein- und ausschaltet. Der Agent prüft API und Oberfläche einschließlich Filter selbst end to end mit Playwright; Datumseingaben in der UI, automatische Aktualisierung und weitere Filter sind nicht vorgesehen. Nach ausdrücklicher Einordnung des Nutzers gibt es keine Architekturentscheidung und keine Architekturänderung; es wird kein ADR angelegt.\n\n```text\noverdue = !done && dueDate != null && dueDate < todayUTC\n\n[ ] nur überfällig → GET /todos             → alle Todos\n[x] nur überfällig → GET /todos?overdue=true → nur überfällige Todos\n```",
+      "created_at": "2026-12-17T22:38:58Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionale Fälligkeitsdaten mit strenger Kalenderprüfung und bei jedem Zugriff neu berechnetem UTC-Überfälligkeitsstatus ergänzt.\n- API-Filter `GET /todos?overdue=true` und Checkbox „nur überfällig“ mit derselben serverseitigen Regel umgesetzt.\n\n**Consequences**\n- Erledigten Plan entfernt und automatisches Entfernen künftiger Pläne mit `agentDev.discardPlan: true` gespeichert; Entfernen des Schlüssels stellt die Rückfrage wieder her.\n- Todo-Antworten enthalten zusätzlich `dueDate` und `overdue`; POST und PATCH akzeptieren Datum oder `null`, ungültige Daten ergeben HTTP 400.\n- Abgelehnte kombinierte Änderungen lassen vorhandene Todos unverändert.\n\n**Possible side effects**\n- Clients mit strikten Vergleichen kompletter JSON-Antworten müssen die zusätzlichen Felder berücksichtigen.\n- Die Liste aktualisiert sich beim Laden und Umschalten des Filters; bei Ladefehlern werden alte Treffer geleert und eine Fehlermeldung angezeigt.\n\n**Watch when testing**\n- UTC-Tagesgrenze, Schaltjahre, undatierte und erledigte Todos sowie Datum setzen, ändern und entfernen prüfen.\n- 49 automatisierte Tests bestanden; unabhängige Branch-Prüfung durchgeführt und deren Fehlerbefund mit RED→GREEN-Regressionstests behoben.\n- End to end vom Agent mit Playwright getestet: fünf Datum-/Statuskategorien, Checkbox ein/aus mit API-Abfrage, leere Trefferliste, Datumsänderung/-entfernung, Erledigen sowie HTTP 400 ohne Teiländerung bei falschem Format und unmöglichem Datum. Auch HTTP-/Netzwerk-/JSON-Fehler mit Wiederherstellung geprüft; vier Screenshots außerhalb des Repositories und Server anschließend gestoppt.\n\n**Decisions**\n- Nach ausdrücklicher Nutzereinordnung keine Architekturentscheidung und keine Architekturänderung; kein ADR.\n- Bestehender flüchtiger In-Memory-Speicher ist ein möglicher Kandidat für eine spätere rückwirkende Dokumentation.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-17T22:50:25Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-17T22:33:45Z → 2026-12-17T22:51:11Z · Models: claude-sonnet-5-5, gpt-6.1-sol, gpt-6.3-astra\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 173,286 | 46,174 | 5,877,997 | 15,252 | 6,112,709 | $1.662767 |\n\nSessions counted: codex:2026/12/17/rollout-2026-12-17T22-33-32-01a28623-a4bb-73d0-81e6-3868a00ca1ed, codex:2026/12/17/rollout-2026-12-17T22-44-58-01a2862e-1a7e-76e3-a992-152b82383515, claude:dadb8ff0-1c76-4f35-b924-e9f591880123\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-17T22:51:11Z"
+    }
+  ]
+}

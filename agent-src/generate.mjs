@@ -112,7 +112,8 @@ function main() {
   }
 
   if (command === 'refresh') {
-    process.exit(runRefresh(projectRoot, process.argv.includes('--dry-run')));
+    runRefresh(projectRoot, process.argv.includes('--dry-run')).then((code) => process.exit(code));
+    return;
   }
 
   if (command === 'upgrade') {
@@ -168,10 +169,10 @@ function main() {
 }
 
 /** `refresh`: print what moved (or would), the failed lookups and the held-back majors. Exit 1 only when it could not run. */
-function runRefresh(projectRoot, dryRun) {
+async function runRefresh(projectRoot, dryRun) {
   try {
     assertCurrentLayout(projectRoot);
-    const { mode, changes, problems, majors } = refresh(projectRoot, { dryRun });
+    const { mode, changes, problems, majors } = await refresh(projectRoot, { dryRun });
     if (mode === 'pinned') {
       console.log('container.updates is "pinned": versions move with upgrade or your own bot.');
       return 0;

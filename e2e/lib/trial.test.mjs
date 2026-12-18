@@ -4,7 +4,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { applyPostVerification, buildTrialRecord, CONTRACT_CHECKS, emptyOutcome, rewardOf, section, unjudgedOutcome } from './trial.mjs';
-import { RESULT } from './fixtures/make.mjs';
+import { RESULT, makeVibeTrial } from './fixtures/make.mjs';
+import { summarizeTrials } from './summary.mjs';
+import { renderRunReport, renderSummary } from './report.mjs';
+import { compareRuns } from './compare.mjs';
 
 const criteria = [{ id: 'AC1', text: 'a' }, { id: 'AC2', text: 'b' }];
 const config = { app: { port: 3000 }, mcpServers: ['serena'] };
@@ -102,5 +105,31 @@ test('trial record carries the tool usage for the configured MCP servers', () =>
   try {
     const t = buildTrialRecord({ id: 'codex-1', harness: 'codex', trialDir: dir, config, criteria, deps: DEPS });
     assert.deepEqual(t.tools, { builtin: { Bash: 2 }, mcp: { serena: {} } });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a vibe trial record reads the session store and has no cost; reports and compare show no cost and no regression', () => {
+  const dir = makeVibeTrial(mkdtempSync(path.join(tmpdir(), 'adw-e2e-')));
+  try {
+    const t = buildTrialRecord({ id: 'vibe-1', harness: 'vibe', trialDir: dir, config: { ...config, mcpServers: ['context7'] }, criteria });
+    assert.equal(t.cost, null);
+    assert.equal(t.ccusage.cost, null);
+    assert.equal(t.tokens.total, 105902 + 134819);
+    assert.equal(t.checks.e2e_performed, 1);
+    assert.equal(t.checks.show_me_read, 0);
+    assert.equal(t.soft.superpowersActive, true);
+    assert.equal(t.errors.tool, 1);
+    assert.deepEqual(t.tools.mcp, { context7: { resolve_library_id: 1 }, playwright: { browser_navigate: 1 } });
+    const run = { schema: 2, task: 'demo-todo', harness: 'vibe', config: { model: 'mistral-large-4-0' },
+      fingerprint: { adw: { version: '0.0.0', sha: 'a' }, models: {} }, trials: [t], summary: summarizeTrials([t]) };
+    assert.equal(run.summary.median.cost, null);
+    assert.match(renderSummary([run]), /\| demo-todo \| vibe \| 0 \| 240,721 \| — \|/);
+    assert.match(renderRunReport(run), /cost —/);
+    const priced = { ...run, trials: [{ ...t, cost: 0.5 }], summary: summarizeTrials([{ ...t, cost: 0.5 }]) };
+    for (const [base, cand] of [[priced, run], [run, run]]) {
+      const r = compareRuns(base, cand, { tokensMedianRise: 0.5, costMedianRise: 0.5, agentTimeMedianRise: 0.5, judgeMedianDrop: 1 });
+      assert.equal(r.signals.some((s) => s.signal === 'median:cost'), false);
+      assert.equal(r.verdict, 'same');
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

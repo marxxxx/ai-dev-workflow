@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
+import { AGENT_HARNESSES, HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
 import { median } from '../lib/summary.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
@@ -25,12 +25,12 @@ import { ensureE2eImage } from './image.mjs';
 import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
 import { collectSandbox, createSandbox, snapshotWorkingTree } from './sandbox.mjs';
 import { appPortFromAgentsMd, e2eSectionOf, evaluateLocalContract, hasE2eSection } from './contract.mjs';
-import { OPENCODE_LOGIN_HELP, authMounts, composeProject, stageCredentials, startSession } from './session.mjs';
+import { OPENCODE_LOGIN_HELP, authEnvNames, authMounts, composeProject, stageCredentials, startSession } from './session.mjs';
 import { askHumanTty, makeDecide, runConversation } from './answerer.mjs';
 import { confirmAcceptance, draftAcceptance, renderAcceptance, spawnEditor } from './acceptance.mjs';
 import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, localReward, writeRun } from './record.mjs';
 
-export const USAGE = 'usage: adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode] [--repetitions n] [--model m] [--ticket-file f] [--baseline runDir] [--root dir] [--no-input] [--answers file] [--reconfigure]';
+export const USAGE = 'usage: adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode|vibe] [--repetitions n] [--model m] [--ticket-file f] [--baseline runDir] [--root dir] [--no-input] [--answers file] [--reconfigure]';
 const ROLES = ['agent', 'answerer', 'verifier', 'review'];
 // YYYY-MM-DDTHHMMSSZ: a quick re-run gets its own run dir and compose names; sorts by time.
 export const timestamp = (date = new Date()) => date.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '');
@@ -54,7 +54,7 @@ export function parseE2eArgs(argv) {
   if (!baseCommit || !ticket) throw usageError('base commit and ticket are required');
   if (extra.length) throw usageError(`unexpected argument: ${extra.join(' ')}`);
   if (!/^[1-9]\d*$/.test(ticket)) throw usageError(`the ticket must be a positive integer, got "${ticket}"`);
-  if (harness !== null && !HARNESSES.includes(harness)) throw usageError(`unknown harness "${harness}" (${HARNESSES.join(', ')})`);
+  if (harness !== null && !AGENT_HARNESSES.includes(harness)) throw usageError(`unknown harness "${harness}" (${AGENT_HARNESSES.join(', ')})`);
   if (v.repetitions !== undefined && !/^[1-9]\d*$/.test(v.repetitions)) throw usageError(`--repetitions must be a positive integer, got "${v.repetitions}"`);
   return { baseCommit, ticket: Number(ticket), harness, repetitions: Number(v.repetitions ?? 1), model: v.model ?? null,
     ticketFile: v['ticket-file'] ?? null, baseline: v.baseline ?? null, root: v.root ?? null,
@@ -96,7 +96,9 @@ function preflight({ root, config, baseCommit, d, env, fallbackHome = null }) {
   // Optional, so no problem: providers may come from e2e.env alone.
   if (ROLES.some((r) => config[r].harness === 'opencode') && !creds.authFiles.some((f) => f.harness === 'opencode')) d.log(OPENCODE_LOGIN_HELP);
   for (const role of ROLES) {
-    for (const m of creds.missing.filter((x) => x.harness === config[role].harness)) problems.push(`${role} uses ${m.harness}: ${m.what} not found`);
+    for (const m of creds.missing.filter((x) => x.harness === config[role].harness)) {
+      problems.push(`${role} uses ${m.harness}: ${m.what} not found${m.hint ? `; ${m.hint}` : ''}`);
+    }
   }
   for (const name of config.env) if (!env[name]) problems.push(`e2e.env: ${name} is not set`);
   // `.` is the working tree: a snapshot commit on top of HEAD; `head` is what the run records as its base commit.
@@ -227,7 +229,8 @@ async function runPrepared({ opts, d, root, setup }) {
   const runDir = newRunDir(dir, harness, ts);
   const store = { list: () => readAnswers(dir, texts.defaultAnswers), append: (a) => appendAnswer(dir, a, texts.defaultAnswers) };
   const containerDir = path.join(runDir, 'containers');
-  const envNames = [...config.env, ...creds.envNames];
+  // The judge-side calls get every staged login name of the role harnesses (HARNESSES): Vibe's Mistral key stays with the agent.
+  const envNames = [...config.env, ...authEnvNames(creds, HARNESSES)];
   let layer;
   const buildArgsWith = (judgeContainer) => judgeArgs({ layerTag: layer.tag, uid: d.uid, gid: d.gid, envNames, creds, judgeContainer });
 

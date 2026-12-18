@@ -10,7 +10,7 @@ import { readJson, buildProjectConfig } from './config.mjs';
 import { STACKS, DIND_WARNING, detectStack, writeContainerFiles, nextSteps } from './container.mjs';
 import { isUsableCaDir } from '../container/launch.mjs';
 import { assertCurrentLayout } from './layout.mjs';
-import { HARNESS_IDS, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
+import { HARNESS_IDS, DEFAULT_HARNESSES, selectedHarnesses, validateHarnesses } from './harnesses.mjs';
 import { loadSkillPins, installSkills, reportSkills } from './skills.mjs';
 import { majorHint, refresh } from './refresh.mjs';
 
@@ -182,7 +182,7 @@ export async function runInterview(prompter, { detectRepoSlug, projectRoot }) {
     };
   }
   answers.prTarget = await prompter.ask('PR target branch', 'prTarget', 'main');
-  answers.harnesses = await askHarnesses(prompter, HARNESS_IDS);
+  answers.harnesses = await askHarnesses(prompter, DEFAULT_HARNESSES);
   return answers;
 }
 
@@ -251,10 +251,10 @@ function packageVersion() {
 }
 
 /** Move the freshly written devcontainer.json to the newest allowed versions. Only ever a warning: init still succeeds. */
-function refreshNewContainer(projectRoot, runRefresh) {
+async function refreshNewContainer(projectRoot, runRefresh) {
   const warn = (reason) => console.warn(`Warning: ${reason} — the release's pins stay; ./adw.sh rebuild retries.`);
   try {
-    const { changes, problems, majors } = runRefresh(projectRoot);
+    const { changes, problems, majors } = await runRefresh(projectRoot);
     for (const line of changes) console.log(`Moved ${line}`);
     for (const line of majors) console.log(majorHint(line));
     for (const line of problems) warn(line);
@@ -264,7 +264,7 @@ function refreshNewContainer(projectRoot, runRefresh) {
 }
 
 /** Write the container files for `config` and print what happened plus the next steps. */
-export function setUpContainer(projectRoot, { stack, dind, certs, env }, config, { runRefresh = refresh } = {}) {
+export async function setUpContainer(projectRoot, { stack, dind, certs, env }, config, { runRefresh = refresh } = {}) {
   const backend = config.ticketing?.backend || 'file';
   const { written, skipped, kept, synced, remote } = writeContainerFiles(projectRoot, {
     name: config.project?.name || path.basename(projectRoot),
@@ -278,7 +278,7 @@ export function setUpContainer(projectRoot, { stack, dind, certs, env }, config,
   });
   for (const f of written) console.log(`Wrote ${f}`);
   for (const f of skipped) console.log(`${f} exists — left untouched.`);
-  if (written.includes(DEVCONTAINER_FILE)) refreshNewContainer(projectRoot, runRefresh);
+  if (written.includes(DEVCONTAINER_FILE)) await refreshNewContainer(projectRoot, runRefresh);
   if (remote === 'added') console.log(`Added the git remote ${HOST_REMOTE}: the work the container pushes arrives with git fetch ${HOST_REMOTE}.`);
   if (!fs.existsSync(path.join(projectRoot, '.git'))) {
     console.log('\nWarning: this folder is not a git repository. The Dev Container mounts its .git: run git init and commit before ./adw.sh.');
@@ -338,7 +338,7 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
           console.log('.adw/project.json kept as it is; only the harness selection was asked again.');
         }
         const container = await askContainer(active, projectRoot);
-        if (container.enabled) setUpContainer(projectRoot, container, { ...existing, harnesses }, { runRefresh });
+        if (container.enabled) await setUpContainer(projectRoot, container, { ...existing, harnesses }, { runRefresh });
         return 0;
       }
     }
@@ -354,7 +354,7 @@ export async function cmdInit(projectRoot, { prompter, runSkill, runRefresh } = 
     const wanted = Object.keys(config.skills).filter((name) => config.skills[name]);
     reportSkills(installSkills(projectRoot, wanted, { harnesses: selectedHarnesses(config), ...(runSkill ? { run: runSkill } : {}) }));
     if (container.enabled) {
-      setUpContainer(projectRoot, container, config, { runRefresh });
+      await setUpContainer(projectRoot, container, config, { runRefresh });
       return 0;
     }
 

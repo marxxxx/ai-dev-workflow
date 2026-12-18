@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ADW_DIR, COMPOSE_FILES, CUSTOM_DIR, ENV_FILE, LAUNCHERS, PROJECT_FILE, README_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
-import { HARNESSES, ensureLine, renderDevcontainerFiles, replaceLine } from './container.mjs';
+import { ensureLine, renderDevcontainerFiles, replaceLine } from './container.mjs';
+import { DEFAULT_HARNESSES } from './harnesses.mjs';
 
 export const LEGACY_MOVES = [
   ['ai-project.json', PROJECT_FILE],
@@ -97,7 +98,7 @@ export function migrateLayout(projectRoot, { dryRun = false } = {}) {
     rendered ??= renderDevcontainerFiles({
       name: project.project?.name || '',
       stack: 'generic',
-      harnesses: HARNESSES,
+      harnesses: DEFAULT_HARNESSES,
       backend: project.ticketing?.backend || 'file',
       giteaLogin: project.ticketing?.gitea?.login || '',
       projectDir: projectRoot,

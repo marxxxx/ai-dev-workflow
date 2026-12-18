@@ -1,0 +1,20 @@
+{
+  "id": "mistral-vibe",
+  "version": "1.0.2",
+  "name": "ADW Mistral Vibe",
+  "description": "The Mistral Vibe CLI (vibe, vibe-acp) at the version pinned by the ADW Feature collection, installed with uv, root-owned, with its update checks and telemetry switched off.",
+  "options": {
+    "version": {
+      "type": "string",
+      "default": "pinned",
+      "description": "pinned installs the version from the Feature's pins; any other value installs that PyPI version and bypasses the pin."
+    }
+  },
+  "containerEnv": {
+    "PATH": "/opt/agent-tools/node_modules/.bin:${PATH}",
+    "VIBE_ENABLE_UPDATE_CHECKS": "false",
+    "VIBE_ENABLE_TELEMETRY": "false",
+    "VIBE_TOKEN_STORE": "file"
+  },
+  "installsAfter": ["ghcr.io/marxxxx/ai-dev-workflow/toolstack"]
+}

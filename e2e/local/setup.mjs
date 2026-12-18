@@ -7,18 +7,19 @@ import path from 'node:path';
 import { setEnvVar } from '../../agent-src/lib/container.mjs';
 import { askContainer, createReadlinePrompter, createScriptedPrompter, setUpContainer } from '../../agent-src/lib/onboard.mjs';
 import { confirmDraft, spawnEditor } from './acceptance.mjs';
-import { HARNESSES, callLlm, dockerRunArgs, exitText, isInterrupt, throwIfInterrupted } from '../lib/llm.mjs';
+import { AGENT_HARNESSES, callLlm, dockerRunArgs, exitText, isInterrupt, throwIfInterrupted } from '../lib/llm.mjs';
 import { ISOLATE } from '../lib/bundle.mjs';
 import { createMountPoints } from '../lib/postverify.mjs';
 import { e2eSectionOf } from './contract.mjs';
 import { LANGUAGES, detectLanguage, textsFor } from './language.mjs';
-import { loadLocalConfig } from './config.mjs';
+import { defaultRoleHarness, loadLocalConfig } from './config.mjs';
 import { launchEnv, projectContainerExists, projectExec } from './devcontainer.mjs';
-import { OPENCODE_LOGIN, authMounts, composeProject, stageCredentials } from './session.mjs';
+import { OPENCODE_LOGIN, VIBE_OIDC_HINT, authMounts, composeProject, stageCredentials, vibeApiKey, vibeOidc } from './session.mjs';
 import { openCodeExport } from '../lib/secrets.mjs';
 import { readLocalState, readTicket, ticketDir, writeLocalState, writeTicket } from './store.mjs';
 import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { assertCurrentLayout } from '../../agent-src/lib/layout.mjs';
+import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
 
 const DEFAULTS = JSON.parse(readFileSync(new URL('./defaults.json', import.meta.url), 'utf8'));
 
@@ -59,7 +60,7 @@ export async function stepContainerFiles({ root, d, prompter }) {
   const answer = await prompter.ask('No dev container (.devcontainer/devcontainer.json). Set it up now? (Y/n)', 'setup.container', prompter.scripted ? 'n' : 'y');
   if (!yes(answer)) return;
   const container = await askContainer(prompter, root);
-  if (container.enabled) setUpContainer(root, container, readJson(path.join(root, PROJECT_FILE)));
+  if (container.enabled) await setUpContainer(root, container, readJson(path.join(root, PROJECT_FILE)));
 }
 
 const PLACEHOLDER = '# <title>\n\n<body>\n';
@@ -167,14 +168,17 @@ export async function stepInterview({ root, opts, d, prompter, state }) {
   const env = launchEnv(root, { ...d.env, ...state.envAdditions });
   const loggedIn = ['claude-code', 'codex'].filter((h) => !stageCredentials({ harnesses: [h], env, home: d.home }).missing.length);
 
-  const harness = await prompter.askChoice('Harness for the agent under test', 'e2e.agent.harness', HARNESSES,
+  const harness = await prompter.askChoice('Harness for the agent under test', 'e2e.agent.harness', AGENT_HARNESSES,
     opts.harness ?? current.agent?.harness ?? (loggedIn.length === 1 ? loggedIn[0] : ''));
   const model = await prompter.ask("Model for the agent (blank: the CLI's default)", 'e2e.agent.model', opts.model ?? current.agent?.model ?? '');
-  const judgeModel = await prompter.ask("Model for the verifier and the review judge (blank: the agent's; the report will warn about self-judging)",
+  const judgeModel = await prompter.ask("Model for the verifier and the review judge (blank: the agent's, or the fallback harness's default for a vibe agent; the report will warn about self-judging)",
     'e2e.judgeModel', current.verifier?.model ?? current.review?.model ?? '');
   const testCommand = await prompter.ask('Command that runs your tests in the dev container (blank: none)', 'e2e.testCommand',
     current.testCommand ?? detectTestCommand(root) ?? '');
-  const roles = [harness, ...['answerer', 'verifier', 'review'].map((r) => current[r]?.harness ?? harness)];
+  let selected;
+  try { selected = selectedHarnesses(project); } catch { selected = []; } // a broken selection is the run's error to report
+  const fallback = defaultRoleHarness(harness, selected);
+  const roles = [harness, ...['answerer', 'verifier', 'review'].map((r) => current[r]?.harness ?? fallback)];
   let envNames = current.env ?? [];
   let secretEnv = current.secretEnv ?? [];
   if (roles.includes('opencode') || env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX) {
@@ -196,39 +200,70 @@ export async function stepInterview({ root, opts, d, prompter, state }) {
 const LOGIN_ROLES = ['agent', 'answerer', 'verifier', 'review'];
 
 // The logins of the project's own dev container, read inside it: codex's file from its state volume; opencode's
-// login is not in the state volume, so it is exported. `the`/`label` name it in the log; the content never is.
+// login is not in the state volume, so it is exported; of Vibe's ~/.vibe/.env only the API key. `content` turns the
+// output into the file to write, or throws when it is unusable. `orElse` is read when the login is not usable: Vibe's
+// browser sign-in marker, so the preflight can say why it is missing. `the`/`label` name it in the log; the content never is.
 const PROJECT_LOGINS = {
-  codex: { rel: '.codex/auth.json', the: '.codex/auth.json', label: '.codex/auth.json', argv: ['sh', '-c', 'cat "$HOME/.codex/auth.json"'], check: (text) => JSON.parse(text) },
+  codex: { rel: '.codex/auth.json', the: '.codex/auth.json', label: '.codex/auth.json', argv: ['sh', '-c', 'cat "$HOME/.codex/auth.json"'],
+    content: (text) => { JSON.parse(text); return text; } },
   opencode: { rel: OPENCODE_LOGIN, the: 'the OpenCode login', label: 'OpenCode login', argv: ['sh', '-c', 'cd /tmp && opencode --standalone auth export'],
-    check: (text) => openCodeExport(text, 'opencode auth export') },
+    content: (text) => { openCodeExport(text, 'opencode auth export'); return text; } },
+  vibe: { rel: '.vibe/.env', the: "Vibe's API key (~/.vibe/.env)", label: 'Vibe API key', argv: ['sh', '-c', 'cat "$HOME/.vibe/.env"'],
+    content: (text) => {
+      const key = vibeApiKey(text);
+      if (!key) throw new Error('no key');
+      return `MISTRAL_API_KEY=${key}\n`;
+    },
+    orElse: { rel: '.vibe/auth_mechanism.json', argv: ['sh', '-c', 'cat "$HOME/.vibe/auth_mechanism.json"'], note: `! ${VIBE_OIDC_HINT}`,
+      content: (text) => { if (!vibeOidc(text)) throw new Error('not oidc'); return text; } } },
+};
+
+const writeLogin = (into, rel, text) => {
+  const target = path.join(into, rel);
+  mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  writeFileSync(target, text, { mode: 0o600 });
 };
 
 /**
- * Copies the logins of `harnesses` (codex, opencode) out of the project's own dev container (the one ./adw.sh starts
+ * Copies the logins of `harnesses` (codex, opencode, vibe) out of the project's own dev container (the one ./adw.sh starts
  * and logs into) to `<into>/<rel>`, mode 600, where stageCredentials finds them as `fallbackHome`. A missing or unusable
  * login is logged and skipped. Returns the relative paths copied. The caller removes `into` after the run.
  */
 export function copyProjectLogins({ root, env, exec, harnesses, into, log }) {
   const copied = [];
+  // The output of `argv` in the project's dev container; null (with `fail` called) when the read failed.
+  const read = (argv, fail) => {
+    let r;
+    try { r = projectExec({ root, env, exec, argv, log }); } catch (err) {
+      if (isInterrupt(err)) throw err;
+      fail(`: ${err.message}`);
+      return null;
+    }
+    throwIfInterrupted(r);
+    if (r.error || r.status !== 0) { fail(` (${r.error?.message ?? exitText(r)})`); return null; }
+    return String(r.stdout ?? '');
+  };
   for (const harness of harnesses) {
     const login = PROJECT_LOGINS[harness];
     if (!login) continue;
-    let r;
-    try { r = projectExec({ root, env, exec, argv: login.argv, log }); } catch (err) {
-      if (isInterrupt(err)) throw err;
-      log(`! reading ${login.the} in this project's dev container failed: ${err.message}`);
+    const text = read(login.argv, (why) => log(`! reading ${login.the} in this project's dev container failed${why}`));
+    let content = null;
+    // The parse error would quote the content: only the label is logged.
+    if (text !== null) {
+      try { content = login.content(text); } catch { log(`! no usable ${login.label} in this project's dev container`); }
+    }
+    if (content !== null) {
+      writeLogin(into, login.rel, content);
+      log(`using the ${harness} login of this project's dev container for this run`);
+      copied.push(login.rel);
       continue;
     }
-    throwIfInterrupted(r);
-    if (r.error || r.status !== 0) { log(`! reading ${login.the} in this project's dev container failed (${r.error?.message ?? exitText(r)})`); continue; }
-    const text = String(r.stdout ?? '');
-    // The parse error would quote the content: only the label is logged.
-    try { login.check(text); } catch { log(`! no usable ${login.label} in this project's dev container`); continue; }
-    const target = path.join(into, login.rel);
-    mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-    writeFileSync(target, text, { mode: 0o600 });
-    log(`using the ${harness} login of this project's dev container for this run`);
-    copied.push(login.rel);
+    const other = login.orElse;
+    const marker = other && read(other.argv, () => {});
+    if (marker == null) continue;
+    try { writeLogin(into, other.rel, other.content(marker)); } catch { continue; }
+    log(other.note);
+    copied.push(other.rel);
   }
   return copied;
 }
@@ -285,9 +320,10 @@ export async function stepLogins({ root, opts, d, prompter, state }) {
       container ??= projectContainerExists({ root, env: env(), exec: d.exec });
       if (!container) continue;
       if (stored !== true) {
-        const question = harness === 'opencode'
-          ? "Export the OpenCode login of this project's dev container? A trial may refresh it; then log in again with ./adw.sh. (Y/n)"
-          : `Use the ${harness} login of this project's dev container? A trial may refresh it; then log in again with ./adw.sh. (Y/n)`;
+        const question = {
+          opencode: "Export the OpenCode login of this project's dev container? A trial may refresh it; then log in again with ./adw.sh. (Y/n)",
+          vibe: "Use the Mistral API key of this project's dev container (~/.vibe/.env) for this run? (Y/n)",
+        }[harness] ?? `Use the ${harness} login of this project's dev container? A trial may refresh it; then log in again with ./adw.sh. (Y/n)`;
         const answer = yes(await ask(question, `setup.volumeLogin.${harness}`));
         // Only a typed answer is remembered: a scripted run's default "no" must not stick on this machine.
         if (!prompter.scripted) writeLocalState(root, { loginFromVolume: { [harness]: answer } });

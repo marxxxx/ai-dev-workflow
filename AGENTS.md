@@ -5,8 +5,8 @@ Guidance for coding agents working in this repository.
 ## What this repo is
 
 A **generator**, not an application. It renders a lean `agent-dev` skill (a thin wrapper around the
-[superpowers](https://github.com/obra/superpowers) workflow) for **Claude Code**, **Codex**, and
-**OpenCode** from one canonical source (`agent-src/`) plus a small per-project config
+[superpowers](https://github.com/obra/superpowers) workflow) for **Claude Code**, **Codex**,
+**OpenCode** and, opt-in, **Mistral Vibe** from one canonical source (`agent-src/`) plus a small per-project config
 (`.adw/project.json` in the consuming project). Zero-dependency Node (builtins only, `>=24`),
 published to npm as `@strobl_dev/adw` (`npx @strobl_dev/adw@X.Y.Z`), and
 language-agnostic — consuming projects need not be Node projects.
@@ -34,7 +34,7 @@ node agent-src/generate.mjs refresh  --root <project>  # move the Dev Container 
 
 `agent-src/` is the single source of truth. Everything the generator writes into a consuming project
 (`.claude/`, `.codex/`, `.opencode/`, `.agents/`, the launchers `adw.sh`, `adw.ps1` and `.adw/launch.mjs`, plus
-the merged `.mcp.json` / `.codex/config.toml` for azure-devops) is generated; files carry a `DO NOT EDIT` banner. Change behavior in `agent-src/`:
+the merged `.mcp.json` / `.codex/config.toml` / `.vibe/config.toml` for azure-devops) is generated; files carry a `DO NOT EDIT` banner. Change behavior in `agent-src/`:
 a unit's `body.md`, `manifest.json`, `overlays/<platform>.md`, or an `includes/*.md`.
 
 ## Rule 2: keep the `package.json` `files` allowlist in sync
@@ -51,10 +51,12 @@ commit.** Verify with `npm pack --dry-run`.
 pipeline: **config → tokens → units → renderers → outputs**.
 
 - **`harnesses.mjs`** — the one table of supported harnesses (id, output dirs, Dev Container Feature, show-me copy) and the
-  project's selection (`.adw/project.json` `harnesses`, missing = all three, invalid fails with the valid ids). Every pipeline output
+  project's selection (`.adw/project.json` `harnesses`, missing = `DEFAULT_HARNESSES`: claude-code, codex, opencode; `vibe` is opt-in
+  and installs the `mistral-vibe` Feature, invalid fails with the valid ids). `vibe` reads the `.agents/skills/<name>/SKILL.md` Codex gets
+  (its renderer emits it byte-identical, so the file is owned by both) and installs show-me through Codex's skills target. Every pipeline output
   is tagged with the harnesses that read it; shared outputs (`.agents/includes/`, launchers) are always written. `generate` deletes the
-  banner-carrying files of unselected harnesses (a same-named file without the banner is kept and reported; `.mcp.json` and
-  `.codex/config.toml` are never deleted), `check` reports leftovers as `[unselected]`, and both warn when `devcontainer.json`
+  banner-carrying files of unselected harnesses (a same-named file without the banner is kept and reported; `.mcp.json`,
+  `.codex/config.toml` and `.vibe/config.toml` are never deleted), `check` reports leftovers as `[unselected]`, and both warn when `devcontainer.json`
   disagrees with the selection (never edited). `init` asks for it, `upgrade` records it, show-me follows it.
 - **`config.mjs`** — merges package-owned `agent-src/config/ai-workflow.json` (workflow states,
   artifacts, include paths — coupled to the skills) with project-owned `.adw/project.json` (identity,
@@ -71,7 +73,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
 - **Runtime includes** (`ticketing.mjs`, `cost.mjs` + `includes/`) — shared procedures are **rendered
   once to `.agents/includes/*.md` and read at runtime, never inlined** into bodies.
   `includes/ticketing-<backend>.md` (github | gitea | file | azure-devops) is where a new backend
-  goes. azure-devops also merges an `ado` MCP server into `.mcp.json` / `.codex/config.toml`.
+  goes. azure-devops also merges an `ado` MCP server into `.mcp.json` / `.codex/config.toml` / `.vibe/config.toml`.
 - **`upgrade.mjs`** — the `upgrade` command's explicit list of generated files and `.adw/project.json`
   keys that earlier versions wrote and the current one no longer does. It deletes a file only if the
   file carries the banner of that exact unit. When you remove or rename a unit, include, or project
@@ -114,7 +116,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
   and every other byte kept). Pins only ever move forward.
 - **`refresh.mjs`** — the `refresh` command, which `./adw.sh rebuild` runs in latest mode (`.adw/project.json`
   `container.updates`, the default): it resolves the newest allowed state (adw Features within their major, the base
-  image's `latest` digest, harness releases within the pinned major and at least `container.harnessMinAgeDays` old) and
+  image's `latest` digest, harness releases within the pinned major and at least `container.harnessMinAgeDays` old; Vibe's from PyPI, honoring the proxy and system CA store) and
   writes each pin file once, after all lookups. A failed lookup keeps its pin, a new major is only reported, nothing
   moves backwards.
 - **`devcontainer-migrate.mjs`** — `upgrade` turns an old `.adw/compose.yml` setup into `.devcontainer/devcontainer.json`
@@ -127,7 +129,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
   its pins derive from `inventory.json` `e2eNpmPackages`). Trials keep binding their throwaway checkout (the label's host git and outbox mounts are masked in image mode). Each trial and judge gets its own dev container
   (`devcontainer up` with an override config, no published ports; `devcontainer.mjs`), driven by `docker exec` and removed
   with its volumes and `vsc-…-uid` image. The ticket is read once, never written.
-  The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the
+  Vibe runs only as the agent under test (connectors and telemetry off); the other roles fall back to the first other selected harness. The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the
   `pr_draft`/`pr_title_naming` checks, never sent. **A new ticketing backend whose PR command uses another CLI needs a
   fake there too**; `e2e/local/pr-fake.test.mjs` fails for any PR command an `includes/ticketing-*.md` documents unfaked. It ships
   in the package together with the `e2e/lib` modules it imports, each listed in `files`
@@ -168,7 +170,7 @@ publishes to npm via trusted publishing (it skips versions already on npm).
 
 Hand-maintained, not generated. `docker/tools/inventory.json` is the single source for tool pins;
 `features/src/*/{pins.env,package.json,package-lock.json}`, `features/versions.json`,
-`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile,
+`docker/tools/build/` (the `@devcontainers/cli` install), `e2e/local/image/package.json` and its lockfile, the `mistral-vibe` pin of its Feature (`harnessPyPackages`, a uv tool from PyPI; only Vibe's version is pinned here, Vibe pins its dependencies itself),
 the `ARG` pins of `docker/base/Dockerfile`, `agent-src/config/skills.json` (`agentSkills`) and
 `agent-src/config/features.json` are derived — never hand-edit them
 (`node docker/tools/inventory.mjs update | sync | check`). See `docker/README.md`.
@@ -195,7 +197,7 @@ or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer 
 ## E2E self-test (`e2e/`)
 
 Hand-maintained, not generated. The Harbor tasks build `FROM` the local test images (`node docker/build.mjs` first). The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
-`agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all three harnesses (each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the agent-dev skill) and on
+`agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all four harnesses (`vibe` runs `mistral-large-4-0` with the Mistral key from the OpenCode credentials; cost is `null`; each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the agent-dev skill) and on
 every task in `config.tasks` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) with a
 simulated user and a throwaway Gitea; results land in
 `docs/adw-e2e/<ts>/<task>/<harness>/`. Stack-neutral task files live once in `e2e/tasks/_shared/` and

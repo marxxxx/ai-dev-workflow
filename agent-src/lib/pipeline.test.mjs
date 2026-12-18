@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
-import { writeAll, checkAll, addOutput, partitionOutputs, removeUnselected, unselectedReason } from './pipeline.mjs';
+import { writeAll, writeSelected, checkAll, addOutput, partitionOutputs, removeUnselected, unselectedReason } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
 function writeProject(root, config) {
@@ -589,6 +589,152 @@ const ADO_CONFIG = {
   git: { prTarget: 'main' },
 };
 
+const VIBE_TOML = path.join('.vibe', 'config.toml');
+const VIBE_BLOCK = [
+  '# BEGIN ai-dev-workflow managed mcp_servers ado',
+  '[[mcp_servers]]',
+  'name = "ado"',
+  'transport = "stdio"',
+  'command = "npx"',
+  'args = ["-y", "@azure-devops/mcp@2", "acme", "-d", "core", "work", "work-items"]',
+  '# END ai-dev-workflow managed mcp_servers ado',
+].join('\n');
+
+test('azure-devops backend emits the Vibe ado MCP block owned by vibe', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    const out = renderAll(root).find((o) => o.path === VIBE_TOML);
+    assert.ok(out, '.vibe/config.toml should be produced');
+    assert.deepEqual(out.owners, ['vibe']);
+    assert.equal(out.merged, true);
+    assert.equal(out.content, VIBE_BLOCK + '\n');
+    assert.equal(out.note, undefined);
+  } finally { cleanup(); }
+});
+
+test('Vibe ado block keeps the user\'s config and replaces only its own block', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    const user = ['active_model = "x"', '# my servers', '[[mcp_servers]]', 'name = "context7"', 'transport = "http"', 'url = "https://example.test/mcp"'].join('\n');
+    const old = VIBE_BLOCK.replace('"acme"', '"old-org"');
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.writeFileSync(path.join(root, VIBE_TOML), `${user}\n\n${old}\n\n[tools.bash]\npermission = "ask"\n`);
+    const out = renderAll(root).find((o) => o.path === VIBE_TOML);
+    assert.equal(out.content, `${user}\n\n${VIBE_BLOCK}\n\n[tools.bash]\npermission = "ask"\n`, 'replaced in place');
+    assert.equal(out.note, undefined);
+  } finally { cleanup(); }
+});
+
+test('Vibe ado block replaced in place keeps lines the user appended to adw\'s server', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    const old = VIBE_BLOCK.replace('"acme"', '"old-org"');
+    const tail = '[mcp_servers.env]\nAZURE_DEVOPS_PAT = "x"\n\n[[mcp_servers]]\nname = "gh"\ntransport = "stdio"\ncommand = "gh-mcp"\n';
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.writeFileSync(path.join(root, VIBE_TOML), `${old}\n${tail}`);
+    assert.equal(renderAll(root).find((o) => o.path === VIBE_TOML).content, `${VIBE_BLOCK}\n${tail}`);
+  } finally { cleanup(); }
+});
+
+test('a static mcp_servers definition is left alone and reported, never made invalid TOML', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    fs.mkdirSync(path.join(root, '.vibe'));
+    for (const user of [
+      'active_model = "x"\nmcp_servers = [{ name = "gh", transport = "stdio", command = "gh-mcp" }]\n',
+      '[mcp_servers.gh]\ntransport = "stdio"\n',
+      '[mcp_servers]\n',
+    ]) {
+      fs.writeFileSync(path.join(root, VIBE_TOML), user);
+      const out = renderAll(root).find((o) => o.path === VIBE_TOML);
+      assert.equal(out.content, user, user);
+      assert.match(out.note, /\.vibe\/config\.toml defines mcp_servers without \[\[mcp_servers\]\] tables/);
+    }
+    fs.writeFileSync(path.join(root, VIBE_TOML), '[agents]\nmcp_servers = ["a"]\n');
+    assert.equal(renderAll(root).find((o) => o.path === VIBE_TOML).note, undefined, 'a key of another table');
+  } finally { cleanup(); }
+});
+
+test('a managed ado block without its END marker leaves the Codex and Vibe config unchanged and is reported', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.mkdirSync(path.join(root, '.codex'));
+    const vibe = `${VIBE_BLOCK.split('\n').slice(0, -1).join('\n')}\n\n[[mcp_servers]]\nname = "mine"\n\n[tools.bash]\npermission = "ask"\n`;
+    const codex = '# BEGIN ai-dev-workflow managed mcp_servers.ado\n[mcp_servers.ado]\ncommand = "npx"\n\n[mcp_servers.mine]\ncommand = "mine"\n';
+    fs.writeFileSync(path.join(root, VIBE_TOML), vibe);
+    fs.writeFileSync(path.join(root, '.codex', 'config.toml'), codex);
+    const outputs = renderAll(root);
+    const vibeOut = outputs.find((o) => o.path === VIBE_TOML);
+    const codexOut = outputs.find((o) => o.path === path.join('.codex', 'config.toml'));
+    assert.equal(vibeOut.content, vibe);
+    assert.match(vibeOut.note, /\.vibe\/config\.toml has adw's BEGIN marker without its END marker/);
+    assert.equal(codexOut.content, codex);
+    assert.match(codexOut.note, /\.codex\/config\.toml has adw's BEGIN marker without its END marker/);
+  } finally { cleanup(); }
+});
+
+test('Vibe ado block reports a user-written ado server and keeps it', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    const user = ['[[mcp_servers]]', "name = 'ado' # mine", 'transport = "stdio"', 'command = "ado-mcp"'].join('\n');
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.writeFileSync(path.join(root, VIBE_TOML), user + '\n');
+    const out = renderAll(root).find((o) => o.path === VIBE_TOML);
+    assert.equal(out.content, `${user}\n\n${VIBE_BLOCK}\n`);
+    assert.match(out.note, /\.vibe\/config\.toml defines an "ado" MCP server outside adw's managed block/);
+    const warn = console.warn;
+    const seen = [];
+    console.warn = (m) => seen.push(m);
+    try { quiet(() => writeSelected([out], root, ['vibe'])); } finally { console.warn = warn; }
+    assert.ok(seen.some((m) => m === out.note), 'writeSelected prints the note');
+  } finally { cleanup(); }
+});
+
+test('an ado name in another table is not a user-written ado server', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.writeFileSync(path.join(root, VIBE_TOML), '[[mcp_servers]]\nname = "other"\n\n[agents]\nname = "ado"\n');
+    assert.equal(renderAll(root).find((o) => o.path === VIBE_TOML).note, undefined);
+  } finally { cleanup(); }
+});
+
+test('generate then check is clean for azure-devops with vibe selected', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, { ...ADO_CONFIG, harnesses: ['vibe'] });
+    const { write } = quiet(() => writeSelected(renderAll(root), root, ['vibe']));
+    assert.ok(fs.existsSync(path.join(root, VIBE_TOML)));
+    const { write: again, unselected } = partitionOutputs(renderAll(root), ['vibe']);
+    assert.equal(again.find((o) => o.path === VIBE_TOML).content, write.find((o) => o.path === VIBE_TOML).content);
+    assert.equal(quiet(() => checkAll(again, root, { unselected })), 0);
+  } finally { cleanup(); }
+});
+
+test('without vibe selected no .vibe/config.toml is written', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeProject(root, ADO_CONFIG);
+    quiet(() => writeSelected(renderAll(root), root, ['claude-code', 'codex', 'opencode']));
+    assert.ok(!fs.existsSync(path.join(root, '.vibe')));
+  } finally { cleanup(); }
+});
+
+test('file backend emits no .vibe/config.toml', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    assert.ok(!renderAll(root).some((o) => o.path === VIBE_TOML));
+  } finally { cleanup(); }
+});
+
 test('renderAll owners: includes and launchers are shared', () => {
   const { root, cleanup } = tmpProject();
   try {
@@ -610,8 +756,10 @@ test('unit outputs are owned by their harness', () => {
     const outputs = renderAll(root);
     const owners = (p) => outputs.find((o) => o.path === p)?.owners;
     assert.deepEqual(owners('.claude/skills/agent-dev/SKILL.md'), ['claude-code']);
-    assert.deepEqual(owners('.agents/skills/agent-dev/SKILL.md'), ['codex']);
+    assert.deepEqual(owners('.agents/skills/agent-dev/SKILL.md'), ['codex', 'vibe']);
+    assert.deepEqual(owners('.agents/skills/agent-dev/agents/openai.yaml'), ['codex']);
     assert.deepEqual(owners('.opencode/skills/agent-dev/SKILL.md'), ['opencode']);
+    for (const name of ['adr', 'architecture']) assert.deepEqual(owners(`.agents/skills/${name}/SKILL.md`), ['codex', 'vibe']);
   } finally { cleanup(); }
 });
 
@@ -642,6 +790,29 @@ function quiet(fn) {
   console.log = () => {};
   try { return fn(); } finally { console.log = log; }
 }
+
+test('dropping codex keeps the SKILL.md vibe still reads and deletes openai.yaml', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const skill = path.join(root, '.agents/skills/agent-dev/SKILL.md');
+    const yaml = path.join(root, '.agents/skills/agent-dev/agents/openai.yaml');
+    quiet(() => writeSelected(renderAll(root), root, ['codex', 'vibe']));
+    assert.ok(fs.existsSync(skill) && fs.existsSync(yaml));
+    quiet(() => writeSelected(renderAll(root), root, ['vibe']));
+    assert.ok(fs.existsSync(skill), 'vibe still reads SKILL.md');
+    assert.ok(!fs.existsSync(yaml), 'openai.yaml is codex-only');
+  } finally { cleanup(); }
+});
+
+test('dropping vibe while codex stays deletes nothing', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    quiet(() => writeSelected(renderAll(root), root, ['codex', 'vibe']));
+    const r = quiet(() => writeSelected(renderAll(root), root, ['codex']));
+    assert.deepEqual(r.deleted, []);
+    assert.ok(fs.existsSync(path.join(root, '.agents/skills/agent-dev/SKILL.md')));
+  } finally { cleanup(); }
+});
 
 test('partitionOutputs keeps shared and selected', () => {
   const { root, cleanup } = tmpProject();
@@ -749,6 +920,11 @@ test('removeUnselected lists a merged file only while it holds the ado entry', (
     assert.deepEqual(removeUnselected(unselected, root).merged, []);
     fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: { ado: {} } }));
     assert.deepEqual(removeUnselected(unselected, root).merged, ['.mcp.json']);
+    fs.mkdirSync(path.join(root, '.vibe'));
+    fs.writeFileSync(path.join(root, '.vibe/config.toml'), '[[mcp_servers]]\nname = "ado"\n');
+    assert.deepEqual(removeUnselected(unselected, root).merged, ['.mcp.json'], 'a user-written ado is not adw\'s');
+    fs.writeFileSync(path.join(root, '.vibe/config.toml'), VIBE_BLOCK + '\n');
+    assert.deepEqual(removeUnselected(unselected, root).merged.sort(), ['.mcp.json', path.join('.vibe', 'config.toml')].sort());
   } finally { cleanup(); }
 });
 
@@ -760,7 +936,7 @@ test('removeUnselected reports the owners of each deleted file', () => {
     const { unselected } = partitionOutputs(outputs, ['claude-code']);
     const r = removeUnselected(unselected, root);
     assert.deepEqual(r.owners['.opencode/skills/adr/SKILL.md'], ['opencode']);
-    assert.deepEqual(r.owners['.agents/skills/adr/SKILL.md'], ['codex']);
+    assert.deepEqual(r.owners['.agents/skills/adr/SKILL.md'], ['codex', 'vibe']);
   } finally { cleanup(); }
 });
 

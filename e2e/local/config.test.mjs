@@ -69,6 +69,41 @@ test('a project without .adw/project.json uses defaults', () => {
   assert.deepEqual(c.env, []);
 });
 
+// A project selecting `harnesses`, with the e2e block `e2e`.
+function selecting(harnesses, e2e = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'adw-cfg-'));
+  mkdirSync(join(root, '.adw'), { recursive: true });
+  writeFileSync(join(root, PROJECT_FILE), JSON.stringify({ harnesses, e2e }));
+  return root;
+}
+const roleHarnesses = (c) => ['answerer', 'verifier', 'review'].map((r) => c[r].harness);
+
+test('vibe as the agent: roles without a harness fall back to the first other selected harness, in table order', () => {
+  assert.deepEqual(roleHarnesses(loadLocalConfig(selecting(['vibe', 'codex']), { harness: 'vibe' })), ['codex', 'codex', 'codex']);
+  assert.deepEqual(roleHarnesses(loadLocalConfig(selecting(['claude-code', 'vibe']), { harness: 'vibe' })), ['claude-code', 'claude-code', 'claude-code']);
+  assert.deepEqual(roleHarnesses(loadLocalConfig(selecting(['vibe', 'opencode', 'codex']), { harness: 'vibe' })), ['codex', 'codex', 'codex']);
+  const c = loadLocalConfig(selecting(['vibe', 'codex', 'opencode'], { agent: { harness: 'vibe', model: 'mistral-large-4-0' }, review: { harness: 'opencode' } }));
+  assert.deepEqual(c.agent, { harness: 'vibe', model: 'mistral-large-4-0' });
+  assert.deepEqual(roleHarnesses(c), ['codex', 'codex', 'opencode']);
+  assert.equal(c.verifier.model, null, "a fallback role never inherits the agent's model");
+});
+
+test('vibe as the agent: no other harness to fall back to, a role harness outside "harnesses", or vibe as a role, is refused', () => {
+  assert.throws(() => loadLocalConfig(selecting(['vibe']), { harness: 'vibe' }),
+    /^Error: no harness for the answerer: Vibe runs only as the agent under test; add a second harness to \.adw\/project\.json "harnesses" so its CLI is in the project's image$/);
+  assert.throws(() => loadLocalConfig(selecting(['vibe'], { answerer: { harness: 'codex' } }), { harness: 'vibe' }),
+    /^Error: e2e\.answerer\.harness codex is not in \.adw\/project\.json "harnesses": the answerer runs in the project's image, which has only the selected harnesses$/);
+  const all = loadLocalConfig(selecting(['vibe', 'codex', 'claude-code'], { answerer: { harness: 'codex' }, verifier: { harness: 'codex' }, review: { harness: 'claude-code' } }), { harness: 'vibe' });
+  assert.deepEqual(roleHarnesses(all), ['codex', 'codex', 'claude-code']);
+  assert.throws(() => loadLocalConfig(selecting(['vibe', 'codex'], { verifier: { harness: 'vibe' } }), { harness: 'vibe' }),
+    /e2e\.verifier\.harness must be one of claude-code, codex, opencode$/);
+  assert.throws(() => loadLocalConfig(selecting(['codex'], { agent: { harness: 'vibe' } })), /harness vibe is not in \.adw\/project\.json "harnesses"/);
+});
+
+test('other agents keep "roles follow the agent" also when vibe is selected', () => {
+  assert.deepEqual(roleHarnesses(loadLocalConfig(selecting(['vibe', 'claude-code', 'codex']), { harness: 'codex' })), ['codex', 'codex', 'codex']);
+});
+
 test('selfJudged lists roles on the agent harness and model', () => {
   const same = loadLocalConfig(project({ agent: { harness: 'codex' } }));
   assert.deepEqual(selfJudged(same), ['verifier', 'review']);

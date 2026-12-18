@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderDevcontainerFiles } from '../../agent-src/lib/container.mjs';
 import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
+import { DEFAULT_HARNESSES } from '../../agent-src/lib/harnesses.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
 import { ensureHostRemote } from '../../agent-src/container/launch.mjs';
 import { DEVCONTAINER_CLI } from '../build.mjs';
@@ -24,7 +25,9 @@ const FEATURES_DIR = fileURLToPath(new URL('../../features', import.meta.url));
 const baseImage = process.env.ADW_BASE_IMAGE || 'ai-dev-workflow-base:latest';
 const SERVERS = ['serena', 'playwright', 'context7'];
 // The files adw-configure writes; a start that registers nothing new must leave them as they are.
-const CONFIG_FILES = '/var/lib/adw/state/managed.json "$HOME/.claude.json" "$HOME/.codex/config.toml" "$HOME"/.config/opencode/opencode.json*';
+const CONFIG_FILES = '/var/lib/adw/state/managed.json "$HOME/.claude.json" "$HOME/.codex/config.toml" "$HOME"/.config/opencode/opencode.json* '
+  + '"$HOME/.vibe/config.toml" "$HOME/.vibe/trusted_folders.toml"';
+const MCP_ENV = '/usr/local/share/adw/bin/adw-mcp-env';
 
 function spawn(command, args, options = {}) {
   const result = spawnSync(command, args, { encoding: 'utf8', timeout: 1_800_000, maxBuffer: 64 * 1024 * 1024, ...options });
@@ -77,10 +80,16 @@ function sh(workspace, script, label = script) {
   return ok(exec(workspace, script), label);
 }
 
-// Shared with the all-three Feature scenario: exits 0 once OpenCode lists brainstorming.
+// Shared with the all-harnesses Feature scenario: exits 0 once OpenCode lists brainstorming.
 const OPENCODE_SKILLS = readFileSync(new URL('../../features/test/_global/opencode-skills.cjs', import.meta.url), 'utf8');
 // Shared with the Feature scenarios: trusts the current folder, without which claude mcp list checks no server.
 const CLAUDE_TRUST = readFileSync(new URL('../../features/test/_global/claude-trust-cwd.cjs', import.meta.url), 'utf8');
+// Shared with the all-harnesses Feature scenario: exits 0 once vibe-acp reports the folder in argv[2] trusted and offers
+// superpowers:brainstorming. Its placeholder key lives only in the vibe-acp process environment.
+const VIBE_SESSION = readFileSync(new URL('../../features/test/_global/vibe-session.cjs', import.meta.url), 'utf8');
+// Vibe has no `vibe mcp list`: its servers are read with adw-configure's own reader.
+const VIBE_SERVERS = `const { readVibeServers } = await import('/usr/local/share/adw/lib/harness-config.mjs');
+console.log(JSON.stringify(readVibeServers(process.env.HOME, { VIBE_HOME: process.env.VIBE_HOME })));`;
 
 function writeFixture(workspace) {
   writeFileSync(path.join(workspace, '.mcp.json'), `${JSON.stringify({ mcpServers: { dxdocs: { type: 'http', url: 'https://example.invalid/mcp' } } }, null, 2)}\n`);
@@ -108,7 +117,8 @@ function teardown() {
 
 const temporary = mkdtempSync(path.join(tmpdir(), 'adw smoke '));
 try {
-  const rendered = renderDevcontainerFiles({ name: 'smoke', stack: 'generic', backend: 'azure-devops' }).find(f => f.path === DEVCONTAINER_FILE);
+  const rendered = renderDevcontainerFiles({ name: 'smoke', stack: 'generic', backend: 'azure-devops', harnesses: [...DEFAULT_HARNESSES, 'vibe'] })
+    .find(f => f.path === DEVCONTAINER_FILE);
   const config = parseJsonc(rendered.content, DEVCONTAINER_FILE);
   assert.ok(config.init && config.runArgs.includes('--cap-drop=ALL'), `the generated config lacks init or the hardening runArgs: ${rendered.content}`);
   const workspace = prepareFixture({ stack: 'generic', baseImage, featuresDir: FEATURES_DIR, tmp: temporary, config });
@@ -127,7 +137,11 @@ try {
   const sources = JSON.parse(sh(workspace, 'cd /tmp && opencode --standalone debug config', 'opencode debug config'));
   const resolved = Object.assign({}, ...sources.map(source => source.info?.mcp?.servers ?? {}));
   for (const name of SERVERS) assert.ok(resolved[name], `opencode does not resolve the MCP server ${name}: ${JSON.stringify(sources)}`);
-  console.log(`ok: claude, codex and opencode have ${SERVERS.join(', ')}`);
+  const vibeServers = JSON.parse(sh(workspace, `node --input-type=module -e ${shellQuote(VIBE_SERVERS)}`, 'read the Vibe MCP servers'));
+  for (const name of SERVERS) {
+    assert.equal(vibeServers[name]?.command, MCP_ENV, `vibe does not start ${name} through adw-mcp-env: ${JSON.stringify(vibeServers)}`);
+  }
+  console.log(`ok: claude, codex, opencode and vibe have ${SERVERS.join(', ')}`);
 
   // 2. Superpowers is loaded in every harness.
   const claudePlugins = JSON.parse(sh(workspace, 'claude plugin list --json'));
@@ -136,7 +150,12 @@ try {
   const codexSuperpowers = codexPlugins.installed?.find(plugin => plugin.pluginId === 'superpowers@agent-runtime');
   assert.ok(codexSuperpowers?.enabled, `codex does not report superpowers@agent-runtime enabled: ${JSON.stringify(codexPlugins)}`);
   sh(workspace, `cd /tmp && node -e ${shellQuote(OPENCODE_SKILLS)}`, 'OpenCode lists the Superpowers skill brainstorming');
-  console.log('ok: Superpowers loaded in claude, codex and opencode');
+  assert.equal(sh(workspace, 'readlink -f "$HOME/.vibe/plugins/superpowers"', 'the Vibe superpowers link').trim(), '/opt/superpowers');
+  const trusted = sh(workspace, 'cat "$HOME/.vibe/trusted_folders.toml"', 'read the Vibe trusted folders');
+  assert.match(trusted, /"\/workspace"/, `/workspace is not a trusted Vibe folder:\n${trusted}`);
+  // argv[1] stands for the script path, as in `node vibe-session.cjs /workspace`.
+  sh(workspace, `cd /workspace && node -e ${shellQuote(VIBE_SESSION)} vibe-session.cjs /workspace`, 'vibe-acp trusts /workspace and offers superpowers:brainstorming');
+  console.log('ok: Superpowers loaded in claude, codex, opencode and vibe; vibe-acp trusts /workspace');
 
   // 6. The generated hardening holds under the devcontainer CLI: capabilities dropped, no new privileges, an init
   // process; the backend CLI Feature of azure-devops works in that container.
@@ -170,12 +189,16 @@ try {
   assert.equal(sh(workspace, 'git -C /workspace rev-parse smoke', 'smoke after recreate').trim(), smokeHead, 'the smoke commit did not survive the recreated container');
   console.log('ok: the workspace volume is seeded from the host, owned by dev, pushes through the outbox and survives a recreated container');
 
-  // 3. Logins live in the state volume: a recreated container still has them.
+  // 3. Logins live in the state volume: a recreated container still has them. Vibe keeps its key in ~/.vibe/.env;
+  // the marker stands in for one (no key, real or placeholder, is written).
   const login = randomUUID();
+  const vibeLogin = `ADW_SMOKE_LOGIN=${randomUUID()}\n`;
   sh(workspace, `printf '%s' ${login} > "$HOME/.codex/auth.json"`, 'write ~/.codex/auth.json');
+  sh(workspace, `printf '%s' ${shellQuote(vibeLogin)} > "$HOME/.vibe/.env"`, 'write ~/.vibe/.env');
   id = up(workspace, ['--remove-existing-container']);
   assert.equal(sh(workspace, 'cat "$HOME/.codex/auth.json"', 'read ~/.codex/auth.json'), login, '~/.codex/auth.json did not survive the recreated container');
-  console.log('ok: ~/.codex/auth.json survives a recreated container');
+  assert.equal(sh(workspace, 'cat "$HOME/.vibe/.env"', 'read ~/.vibe/.env'), vibeLogin, '~/.vibe/.env did not survive the recreated container');
+  console.log('ok: ~/.codex/auth.json and ~/.vibe/.env survive a recreated container');
 
   // 4. A second start registers nothing: no config file is written. The checks above ran the harness CLIs, which
   // may touch their own files, so the times are taken only now.

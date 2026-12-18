@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { SRC_DIR, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
-import { HARNESS_TABLE, HARNESS_IDS, selectedHarnesses } from './harnesses.mjs';
+import { HARNESS_TABLE, HARNESS_IDS, DEFAULT_HARNESSES, selectedHarnesses } from './harnesses.mjs';
 
 const LOCK_FILE = 'skills-lock.json';
 
@@ -19,20 +19,21 @@ export function loadSkillPins() {
 }
 
 /**
- * `npx` arguments that install `name` at its pinned commit for the given harnesses. `--copy`: on
+ * `npx` arguments that install `name` at its pinned commit for the given harnesses, each skills agent once
+ * (vibe installs through codex's `.agents/skills/`). `--copy`: on
  * Windows the CLI links .claude/skills/<name> with a junction to an absolute host path, which is
  * broken inside the dev container (and anywhere else the project is mounted or cloned).
  */
-export function installArgs(pins, name, harnesses = HARNESS_IDS) {
+export function installArgs(pins, name, harnesses = DEFAULT_HARNESSES) {
   const { repository, path: skillPath, revision } = pins.skills[name];
   return [
     '--yes', `skills@${pins.cli}`, 'add',
     `https://github.com/${repository}/tree/${revision}/${skillPath}`,
-    '-y', '--copy', '-a', ...HARNESS_IDS.filter((h) => harnesses.includes(h)).map((h) => HARNESS_TABLE[h].skillsAgent),
+    '-y', '--copy', '-a', ...new Set(HARNESS_IDS.filter((h) => harnesses.includes(h)).map((h) => HARNESS_TABLE[h].skillsAgent)),
   ];
 }
 
-export function manualCommand(pins, name, harnesses = HARNESS_IDS) {
+export function manualCommand(pins, name, harnesses = DEFAULT_HARNESSES) {
   return `npx ${installArgs(pins, name, harnesses).join(' ')}`;
 }
 
@@ -139,7 +140,7 @@ export function skillWarnings(projectRoot, project, pins = loadSkillPins(), harn
 }
 
 /** Print what syncSkills did; a failed install is a warning with the manual command, never an error. */
-export function reportSkills({ recorded = [], installed, failed, harnesses = HARNESS_IDS }, { dryRun = false } = {}) {
+export function reportSkills({ recorded = [], installed, failed, harnesses = DEFAULT_HARNESSES }, { dryRun = false } = {}) {
   const dirs = [...new Set(harnesses.map((h) => path.posix.dirname(path.posix.dirname(HARNESS_TABLE[h].showMe)) + '/'))];
   for (const name of recorded) {
     console.log(`${dryRun ? 'Would record' : 'Recorded'} "skills": { "${name}": true } in .adw/project.json (set it to false to opt out).`);

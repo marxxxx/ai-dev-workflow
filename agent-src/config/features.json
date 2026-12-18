@@ -11,13 +11,14 @@
     "docker-in-docker": "1.0.1",
     "dotnet-stack": "1.0.4",
     "github-cli": "1.0.0",
+    "mistral-vibe": "1.0.2",
     "node-stack": "1.0.3",
     "opencode": "1.0.2",
     "playwright": "1.0.2",
-    "serena": "1.0.4",
+    "serena": "1.0.5",
     "superpowers": "1.0.2",
     "tea": "1.0.0",
-    "toolstack": "1.0.14"
+    "toolstack": "1.0.20"
   },
   "harnesses": {
     "claude-code": {
@@ -31,6 +32,11 @@
     "opencode": {
       "package": "@opencode/cli",
       "version": "2.5.1"
+    },
+    "mistral-vibe": {
+      "package": "mistral-vibe",
+      "version": "3.2.4",
+      "registry": "pypi"
     }
   }
 }

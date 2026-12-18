@@ -69,9 +69,9 @@ export function readToml(file, label = file) {
   catch (error) { throw new HarnessConfigError(`${label} is not valid TOML: ${error.message}`); }
 }
 
-// env holds CLAUDE_CONFIG_DIR and CODEX_HOME, which the CLIs honor: with CLAUDE_CONFIG_DIR set, Claude
-// Code keeps .claude.json (the user-scope MCP servers) and plugins/ in that directory; Codex keeps
-// config.toml in CODEX_HOME. Unset or empty means the default below home.
+// env holds CLAUDE_CONFIG_DIR, CODEX_HOME and VIBE_HOME, which the CLIs honor: with CLAUDE_CONFIG_DIR set,
+// Claude Code keeps .claude.json (the user-scope MCP servers) and plugins/ in that directory; Codex keeps
+// config.toml in CODEX_HOME, Vibe in VIBE_HOME. Unset or empty means the default below home.
 export function claudeConfigFile(home, env = {}) {
   return env.CLAUDE_CONFIG_DIR ? path.join(path.resolve(env.CLAUDE_CONFIG_DIR), '.claude.json') : path.join(home, '.claude.json');
 }
@@ -80,26 +80,53 @@ export function codexConfigFile(home, env = {}) {
   return path.join(env.CODEX_HOME ? path.resolve(env.CODEX_HOME) : path.join(home, '.codex'), 'config.toml');
 }
 
+// Vibe's home: config.toml, trusted_folders.toml and plugins/ live there.
+export function vibeHome(home, env = {}) {
+  return env.VIBE_HOME ? path.resolve(env.VIBE_HOME) : path.join(home, '.vibe');
+}
+
+export function vibeConfigFile(home, env = {}) {
+  return path.join(vibeHome(home, env), 'config.toml');
+}
+
 // ~/… for a file below home, else the full path.
-function label(home, file) {
+export function homeLabel(home, file) {
   const relative = path.relative(home, file);
   return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? `~/${relative}` : file;
 }
 
 export function readClaudeServers(home, env = {}) {
   const file = claudeConfigFile(home, env);
-  const name = label(home, file);
+  const name = homeLabel(home, file);
   const config = expectObject(readJson(file, name) ?? {}, name);
   return expectObject(config.mcpServers ?? {}, `${name} mcpServers`);
 }
 
 export function readCodexConfig(home, env = {}) {
   const file = codexConfigFile(home, env);
-  return readToml(file, label(home, file));
+  return readToml(file, homeLabel(home, file));
 }
 
 export function writeCodexConfig(home, value, env = {}) {
   atomicWrite(codexConfigFile(home, env), stringifyToml(value));
+}
+
+export function readVibeConfig(home, env = {}) {
+  const file = vibeConfigFile(home, env);
+  return readToml(file, homeLabel(home, file));
+}
+
+// Vibe keeps its MCP servers as an array of tables ([[mcp_servers]]); keyed by name here, without it.
+export function readVibeServers(home, env = {}) {
+  const file = vibeConfigFile(home, env);
+  const name = homeLabel(home, file);
+  const servers = readToml(file, name).mcp_servers ?? [];
+  if (!Array.isArray(servers)) throw new HarnessConfigError(`${name} mcp_servers must be an array of tables ([[mcp_servers]])`);
+  const byName = {};
+  for (const { name: server, ...entry } of servers.filter(isObject)) {
+    if (typeof server === 'string' && !Object.hasOwn(byName, server)) byName[server] = entry;
+  }
+  return byName;
 }
 
 // OpenCode 2 reads both; `opencode mcp add --global` writes to the one that exists, opencode.json first.

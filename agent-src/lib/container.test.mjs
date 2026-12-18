@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  STACKS, HARNESSES, detectStack, featureIds, devcontainerConfig, loadFeaturesConfig,
+  STACKS, HARNESSES, HARNESS_FEATURE, detectStack, featureIds, devcontainerConfig, loadFeaturesConfig,
   renderDevcontainerFiles, ensureLine, setEnvVar, replaceLine, writeContainerFiles, nextSteps, DIND_WARNING,
 } from './container.mjs';
 import { parseJsonc } from './jsonc.mjs';
@@ -19,7 +19,7 @@ const features = {
   registry: 'ghcr.io/marxxxx/ai-dev-workflow',
   base: `ghcr.io/marxxxx/ai-dev-workflow/base@sha256:${'a'.repeat(64)}`,
   devcontainerCli: '0.92.0',
-  features: Object.fromEntries(['toolstack', 'claude-code', 'codex', 'opencode', 'superpowers', 'serena', 'playwright', 'context7',
+  features: Object.fromEntries(['toolstack', 'claude-code', 'codex', 'opencode', 'mistral-vibe', 'superpowers', 'serena', 'playwright', 'context7',
     'github-cli', 'tea', 'azure-cli', 'docker-in-docker', 'node-stack', 'dotnet-stack'].map((id) => [id, '1.0.0'])),
 };
 const args = { name: 'Demo', stack: 'node', harnesses: HARNESSES, backend: 'gitea', giteaLogin: 'srv', features };
@@ -117,6 +117,32 @@ test('nextSteps names only the selected harnesses: login for each, start with th
   assert.match(steps(['claude-code']), /Start working: \.\/adw\.sh claude --dangerously-skip-permissions, then/);
 });
 
+test('nextSteps logs vibe in and starts it in the container', () => {
+  const both = nextSteps({ backend: 'file', version: '1.0.0', harnesses: ['codex', 'vibe'] });
+  assert.match(both, /Log in once: \.\/adw\.sh codex login --device-auth \/ \.\/adw\.sh vibe --setup\n/);
+  assert.match(both, /Start working: \.\/adw\.sh codex, then/);
+  const vibe = nextSteps({ backend: 'github', version: '1.0.0', harnesses: ['vibe'] });
+  assert.match(vibe, /Log in once: \.\/adw\.sh vibe --setup\n/);
+  assert.match(vibe, /Start working: \.\/adw\.sh vibe, then ask for agent-dev on a ticket\./);
+  for (const text of [both, vibe]) {
+    assert.doesNotMatch(text, /vibe on the host|not in the Dev Container|Using Mistral Vibe|undefined/);
+  }
+});
+
+test('nextSteps renders and writes AGENTS.md with the selected harnesses only', () => {
+  const steps = (harnesses, backend = 'file') => nextSteps({ backend, version: '1', harnesses });
+  const all = steps(undefined);
+  assert.match(all, /generate {2}\(renders \.claude\/\.codex\/\.opencode\/\.agents\)/);
+  assert.match(all, /Create AGENTS\.md: \.\/adw\.sh claude, then \/init /);
+  assert.match(steps(['codex']), /renders \.codex\/\.agents\).*\n.*\n.*\n.*Create AGENTS\.md: \.\/adw\.sh codex, then \/init /);
+  assert.match(steps(['opencode', 'vibe']), /Create AGENTS\.md: \.\/adw\.sh opencode, then \/init /);
+  const vibe = steps(['vibe']);
+  assert.match(vibe, /generate {2}\(renders \.agents\)/);
+  assert.match(vibe, /Create AGENTS\.md: \.\/adw\.sh vibe, then ask it to write AGENTS\.md for this project /);
+  assert.doesNotMatch(vibe, /claude|\/init/);
+  assert.match(steps(['vibe'], 'azure-devops'), /generate {2}\(renders \.agents\/\.vibe\)/);
+});
+
 test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, stack, dind last', () => {
   assert.deepEqual(featureIds({ stack: 'dotnet', harnesses: ['codex'], backend: 'gitea', dind: true }),
     ['toolstack', 'codex', 'superpowers', 'serena', 'playwright', 'context7', 'tea', 'dotnet-stack', 'docker-in-docker']);
@@ -124,6 +150,21 @@ test('featureIds: toolstack first, chosen harnesses, MCP tools, backend CLI, sta
     ['toolstack', 'claude-code', 'opencode', 'superpowers', 'serena', 'playwright', 'context7']);
   assert.ok(featureIds({ stack: 'node', harnesses: HARNESSES, backend: 'github' }).includes('github-cli'));
   assert.ok(featureIds({ stack: 'node', harnesses: HARNESSES, backend: 'azure-devops' }).includes('azure-cli'));
+});
+
+test('featureIds and devcontainerConfig install the mistral-vibe Feature for vibe, only when selected', () => {
+  const ids = featureIds({ stack: 'generic', harnesses: ['codex', 'vibe'], backend: 'file' });
+  assert.deepEqual(ids.slice(0, 3), ['toolstack', 'codex', 'mistral-vibe']);
+  assert.equal(HARNESS_FEATURE.vibe, 'mistral-vibe');
+  assert.deepEqual(HARNESSES, ['claude-code', 'codex', 'opencode', 'vibe']);
+  const c = devcontainerConfig({ name: 'x', stack: 'generic', harnesses: ['vibe'], backend: 'file', features });
+  assert.ok('ghcr.io/marxxxx/ai-dev-workflow/mistral-vibe:1.0.0' in c.features);
+  const real = loadFeaturesConfig();
+  const pinned = devcontainerConfig({ name: 'x', stack: 'generic', harnesses: ['vibe'], backend: 'file', features: real });
+  assert.ok(`${real.registry}/mistral-vibe:${real.features['mistral-vibe']}` in pinned.features);
+  // Without a selection the default harnesses stay: no mistral-vibe.
+  assert.ok(!featureIds({ stack: 'generic', backend: 'file' }).includes('mistral-vibe'));
+  assert.ok(!Object.keys(devcontainerConfig({ name: 'x', stack: 'generic', backend: 'file', features }).features).some((k) => k.includes('mistral-vibe')));
 });
 
 test('devcontainerConfig: image mode pins the base digest and exact Feature versions', () => {

@@ -27,6 +27,12 @@
       "inventoryPackage": "@opencode/cli",
       "model": "mistral/mistral-large-4",
       "agentKwargs": {}
+    },
+    "vibe": {
+      "agent": "agents.vibe_subscription:VibeSubscription",
+      "inventoryPackage": "mistral-vibe",
+      "model": "mistral-large-4-0",
+      "agentKwargs": {}
     }
   },
   "simulatedUser": {

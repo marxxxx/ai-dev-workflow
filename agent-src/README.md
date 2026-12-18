@@ -1,6 +1,6 @@
 # agent-src — single source of truth for agent & skill definitions
 
-The `agent-dev` skill (and any future skill or subagent) definitions for Claude Code, Codex, and OpenCode are **generated** from
+The `agent-dev` skill (and any future skill or subagent) definitions for Claude Code, Codex, OpenCode and Mistral Vibe are **generated** from
 the canonical sources in this directory. No tool reads `agent-src/` at runtime; it exists only to
 generate the per-platform files.
 
@@ -52,7 +52,7 @@ agent-src/
   .adw/custom/<agents|skills>/<name>/   # PROJECT-owned, optional: body.md (override) / append.md (extend)
   .devcontainer/devcontainer.json       # PROJECT-owned, written once by `init`; adw only ever moves its own version pins in it (`upgrade`, `./adw.sh rebuild`)
   adw.sh, adw.ps1, .adw/launch.mjs      # GENERATED launchers over the pinned devcontainer CLI (DO NOT EDIT banner, checked by `check`)
-  .agents/skills/show-me/, .claude/skills/show-me/, skills-lock.json   # PROJECT-owned, written by `npx skills`; .claude/ copy for Claude Code, .agents/ copy for Codex/OpenCode, only for selected harnesses
+  .agents/skills/show-me/, .claude/skills/show-me/, skills-lock.json   # PROJECT-owned, written by `npx skills`; .claude/ copy for Claude Code, .agents/ copy for Codex/OpenCode/Vibe, only for selected harnesses
 ```
 
 ## Portability: two config files + the ticketing include
@@ -104,12 +104,12 @@ Per-unit `manifest.tokens` still work and override a global token of the same na
 
 **Ticketing is read at runtime, not inlined.** The generator renders the selected
 `includes/ticketing-<backend>.md` (with tokens substituted) to `ticketing.includePath`
-(default `.agents/includes/ticketing.md`) and **every** agent/skill body — across all three harnesses —
+(default `.agents/includes/ticketing.md`) and **every** agent/skill body — across all harnesses —
 instructs the agent to read that one file before any ticket operation. The includes are the single
 place that knows repository names, CLI commands, status encoding, comments, branch naming, and PRs;
 the includes folder is where you add a new backend. Keep them short — they are read on every run.
-The azure-devops backend additionally merges an `ado` server into the project's `.mcp.json` and
-`.codex/config.toml` (non-destructively).
+The azure-devops backend additionally merges an `ado` server into the project's `.mcp.json`,
+`.codex/config.toml` and, with `vibe` selected, `.vibe/config.toml` (non-destructively).
 
 `AGENTS.md` (and `CLAUDE.md`) remain hand-owned, project-specific docs carrying the
 tech-stack/commands/conventions prose that `agent-dev` reads first. `init` does not scaffold or own
@@ -133,10 +133,11 @@ project override) → platform overlay → project append**. These files are gen
 ## Manifest schema
 
 - `name`, `description` — shared across platforms (the `description` is platform-neutral).
-- `platforms` — one key per emitted platform (`claude`, `codex`, `opencode`); a platform absent from
+- `platforms` — one key per emitted platform (`claude`, `codex`, `opencode`, `vibe`); a platform absent from
   this map is not emitted. Per-platform config:
   - **claude**: `model`, `tools[]` (allowlist, emitted verbatim).
   - **codex**: `model`, `model_reasoning_effort`, `nickname_candidates[]`.
+  - **vibe** (skills only): no keys; Vibe's `description` limit is 1,024 characters (`smokeCheck`).
   - **opencode** (OpenCode 2): `model` (`provider/model#variant`), `mode` (`primary` | `subagent` | `all`). `temperature` is not a V2 agent key (V2 ignores it); set sampling options on a model variant in OpenCode config instead.
 - `interface` (skills only) — Codex skill descriptor written to `agents/openai.yaml`
   (`display_name`, `short_description`, `default_prompt`).
@@ -147,10 +148,10 @@ project override) → platform overlay → project append**. These files are gen
 ## Output map
 
 The selected ticketing variant is emitted once to `ticketing.includePath`
-(`.agents/includes/ticketing.md`), and the cost include to `.agents/includes/cost.md`; all three
-harnesses read those same files at runtime.
+(`.agents/includes/ticketing.md`), and the cost include to `.agents/includes/cost.md`; every
+harness reads those same files at runtime.
 
-Only the harnesses in `.adw/project.json` `harnesses` (default: all three) are written; `generate` deletes the generated files of the others. `.agents/includes/` and the launchers belong to none and are always written.
+Only the harnesses in `.adw/project.json` `harnesses` (default: `claude-code`, `codex`, `opencode`; `vibe` is opt-in) are written; `generate` deletes the generated files of the others. `.agents/includes/` and the launchers belong to none and are always written.
 
 | Source unit | → Claude (`claude-code`) | → Codex (`codex`) | → OpenCode (`opencode`) |
 |---|---|---|---|
@@ -160,4 +161,6 @@ Only the harnesses in `.adw/project.json` `harnesses` (default: all three) are w
 | `agents/<name>` (none ship today) | `.claude/agents/<name>.md` | `.codex/agents/<name>.toml` | `.opencode/agents/<name>.md` |
 
 Note: Codex skills are emitted under `.agents/skills/` (the location Codex loads skills from at
-runtime), not `.codex/`.
+runtime), not `.codex/`. Mistral Vibe (`vibe`) reads the same `.agents/skills/<name>/SKILL.md`: its
+renderer emits that file byte-identical to Codex's (no `openai.yaml`), so the file is owned by both and
+is deleted only when neither is selected. Vibe gets no agent units.
