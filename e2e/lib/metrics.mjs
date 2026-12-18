@@ -47,7 +47,7 @@ function openCodeTools(trialDir) {
 // on are replayed (a session cut off before its next snapshot; without a snapshot, all of them). Replay folds the
 // projection ops of projection_delta and session_relocated records as Vibe's apply_projection_delta does: append_entry
 // (an id already present is replaced), replace_entry and remove_entry by id, set_history_entries replaces the list.
-const VIBE_SESSIONS = 'agent/vibe-home/logs/session/unified';
+export const VIBE_SESSIONS = 'agent/vibe-home/logs/session/unified';
 const VIBE_PROJECTION_RECORDS = new Set(['projection_delta', 'session_relocated']);
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
 

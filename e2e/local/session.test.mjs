@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ENV_FILE } from '../../agent-src/lib/constants.mjs';
 import { OPENCODE_CREDENTIALS, scanForSecrets } from '../lib/secrets.mjs';
 import { OPENCODE_LOGIN, OPENCODE_LOGIN_HELP, VIBE_KEY_MISSING, VIBE_OIDC_HINT, acpCommand, authEnvNames, acpxConfig, authMounts, composeProject, listening, stageCredentials, startSession } from './session.mjs';
+import { VIBE_SESSIONS } from '../lib/metrics.mjs';
 import { cliDataFolder, devcontainerId, uidImageName } from './devcontainer.mjs';
 
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-session-'));
@@ -541,12 +542,12 @@ test('vibe: the key goes in by name at every exec, its value only in the docker 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('close copies the vibe session store into the layout metrics.mjs reads', () => {
+test('close copies only the vibe session store (not its read-only plugin store) into the layout metrics.mjs reads', () => {
   const { dir, root, work, creds, dc } = fixture();
   try {
     const { calls, exec } = recorder();
     startSession({ root, work, harness: 'vibe', model: null, project: 'p1', ...dc, creds, exec, env: {} }).close(path.join(dir, 't'));
-    assert.deepEqual(calls.find((c) => c.args[0] === 'cp').args, ['cp', 'c1:/home/dev/.vibe/logs/session/.', path.join(dir, 't', 'agent/vibe-home/logs/session')]);
+    assert.deepEqual(calls.find((c) => c.args[0] === 'cp').args, ['cp', 'c1:/home/dev/.vibe/logs/session/unified/.', path.join(dir, 't', VIBE_SESSIONS)]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

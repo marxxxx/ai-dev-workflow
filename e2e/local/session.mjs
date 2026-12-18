@@ -8,6 +8,7 @@ import path from 'node:path';
 import { walk } from '../lib/fsutil.mjs';
 import { isCliQuota } from '../lib/llm.mjs';
 import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
+import { VIBE_SESSIONS } from '../lib/metrics.mjs';
 import { OPENCODE_CREDENTIALS, openCodeExport, removeOpenCodeDbCredentials, scrubSecretsInTree, secretLeaves } from '../lib/secrets.mjs';
 
 const HOME = '/home/dev';
@@ -20,7 +21,8 @@ const LOGS = {
   'claude-code': { from: `${HOME}/.claude/projects`, to: 'agent/sessions/projects' },
   codex: { from: `${HOME}/.codex/sessions`, to: 'agent/sessions' },
   opencode: { from: `${HOME}/.local/share/opencode`, to: 'agent/opencode/xdg-data/opencode' },
-  vibe: { from: `${HOME}/.vibe/logs/session`, to: 'agent/vibe-home/logs/session' },
+  // Only the session store: Vibe's plugin store beside it is read-only, which makes docker cp fail on the host.
+  vibe: { from: `${HOME}/.vibe/logs/session/unified`, to: VIBE_SESSIONS },
 };
 
 // Env names a harness may log in with; only the agent's own go into its container.
