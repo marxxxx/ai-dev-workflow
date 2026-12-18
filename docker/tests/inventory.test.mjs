@@ -813,9 +813,10 @@ test("renderFeaturesConfig lists each harness Feature's package and pinned versi
 test('mistral-vibe is a PyPI harness: pins.env with uv, a registry entry, no npm manifest', () => {
   const inventory = JSON.parse(readFileSync(path.join(dockerDir, 'tools/inventory.json'), 'utf8'));
   const lines = renderPinsEnv('mistral-vibe', inventory).split('\n').filter(line => !line.startsWith('#') && line);
-  assert.deepEqual(lines, ['PACKAGE=mistral-vibe', `UV_VERSION=${inventory.systemTools.uv}`, 'VERSION=3.2.4']);
+  const version = inventory.harnessPyPackages['mistral-vibe'];
+  assert.deepEqual(lines, ['PACKAGE=mistral-vibe', `UV_VERSION=${inventory.systemTools.uv}`, `VERSION=${version}`]);
   const { harnesses } = JSON.parse(renderFeaturesConfig(inventory, {}));
-  assert.deepEqual(harnesses['mistral-vibe'], { package: 'mistral-vibe', version: '3.2.4', registry: 'pypi' });
+  assert.deepEqual(harnesses['mistral-vibe'], { package: 'mistral-vibe', version, registry: 'pypi' });
   const rendered = renderDerivedFiles(inventory, Object.fromEntries(pinnedFiles.map(file => [file, readFileSync(path.join(dockerDir, file), 'utf8')])));
   assert.ok(!('../features/src/mistral-vibe/package.json' in rendered));
   assert.ok('../features/src/mistral-vibe/pins.env' in rendered);

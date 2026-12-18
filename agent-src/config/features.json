@@ -1,19 +1,19 @@
 {
   "$comment": "Derived from docker/tools/inventory.json and features/versions.json: edit those, then run node docker/tools/inventory.mjs sync.",
   "registry": "ghcr.io/marxxxx/ai-dev-workflow",
-  "base": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:deba12d89eaaa250904ac6756aa3365dee05cd5c566ead11a21f737296699bcd",
+  "base": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:ff70eac50475007dafd7bd178008df064c30f0015e08d1f7128ceba3091090ab",
   "devcontainerCli": "0.93.0",
   "features": {
     "azure-cli": "1.0.3",
-    "claude-code": "1.0.2",
-    "codex": "1.0.2",
+    "claude-code": "1.0.3",
+    "codex": "1.0.3",
     "context7": "1.0.2",
     "docker-in-docker": "1.0.1",
     "dotnet-stack": "1.0.4",
     "github-cli": "1.0.0",
-    "mistral-vibe": "1.0.2",
+    "mistral-vibe": "1.0.3",
     "node-stack": "1.0.3",
-    "opencode": "1.0.2",
+    "opencode": "1.0.3",
     "playwright": "1.0.2",
     "serena": "1.0.5",
     "superpowers": "1.0.2",
@@ -23,19 +23,19 @@
   "harnesses": {
     "claude-code": {
       "package": "@anthropic-ai/claude-code",
-      "version": "2.1.347"
+      "version": "2.1.352"
     },
     "codex": {
       "package": "@openai/codex",
-      "version": "0.177.4"
+      "version": "0.179.0"
     },
     "opencode": {
       "package": "@opencode/cli",
-      "version": "2.5.1"
+      "version": "2.6.4"
     },
     "mistral-vibe": {
       "package": "mistral-vibe",
-      "version": "3.2.4",
+      "version": "3.2.5",
       "registry": "pypi"
     }
   }
