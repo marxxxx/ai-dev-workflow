@@ -74,21 +74,23 @@ function vibeSession(dir) {
 }
 
 // A subagent session has no meta.json: its usage is in the journal, on the action_result record of each LLM turn
-// (payload.result.result.usage; the core_input record after it echoes it, so each action_id counts once). The journal
-// keeps every record since the first snapshot, which is all there is (the chunks hold projection entries, no usage);
-// the totals match the session's listing-summary tokenUsage. Without a usage record, that listing total is the fallback.
+// (payload.result.result.usage; the core_input record after it echoes it, so each action_id counts once), and in its
+// listing-summary tokenUsage. Vibe prunes journal segments older than its last snapshots, so a long session's journal
+// sum falls short; the listing total may lag the last turn. The larger of the two is used.
 function journalUsage(dir, listing) {
   const byAction = new Map();
   for (const r of walk(path.join(dir, 'journal')).filter((f) => /^\d+\.jsonl$/.test(path.basename(f))).flatMap(readJsonl)) {
     const usage = r.type === 'action_result' ? r.payload?.result?.result?.usage : null;
     if (usage) byAction.set(r.payload.action_id ?? r.sequence, usage);
   }
-  if (byAction.size) {
-    const sum = (k) => [...byAction.values()].reduce((n, u) => n + (u[k] ?? 0), 0);
-    return { input_tokens: sum('input_tokens'), output_tokens: sum('output_tokens'), total_tokens: sum('total_tokens'), cached_input_tokens: sum('cached_input_tokens') };
-  }
+  const sum = (k) => [...byAction.values()].reduce((n, u) => n + (u[k] ?? 0), 0);
+  const journal = byAction.size
+    ? { input_tokens: sum('input_tokens'), output_tokens: sum('output_tokens'), total_tokens: sum('total_tokens'), cached_input_tokens: sum('cached_input_tokens') }
+    : undefined;
   const t = listing?.tokenUsage;
-  return t ? { input_tokens: t.inputTokens, output_tokens: t.outputTokens, total_tokens: t.totalTokens, cached_input_tokens: t.cachedInputTokens } : undefined;
+  const listed = t ? { input_tokens: t.inputTokens, output_tokens: t.outputTokens, total_tokens: t.totalTokens, cached_input_tokens: t.cachedInputTokens } : undefined;
+  if (!journal || !listed) return journal ?? listed;
+  return (listed.total_tokens ?? 0) > journal.total_tokens ? listed : journal;
 }
 
 // Every session, in start order (a subagent starts after its parent). A session without meta.json starts at its

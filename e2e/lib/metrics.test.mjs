@@ -322,6 +322,20 @@ test('vibe tokens of a session without meta.json count each LLM result once, alt
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('vibe tokens of a session without meta.json whose early journal Vibe pruned come from its listing-summary total', () => {
+  const dir = tmp();
+  try {
+    const s = writeVibeSession(dir, 'child-x', { snapshot: false });
+    rmSync(path.join(s, 'meta.json'));
+    const usage = { cache_write_tokens: 0, cached_input_tokens: 10, input_tokens: 100, output_tokens: 1, reasoning_tokens: 0, total_tokens: 101 };
+    const kept = { sequence: 900, type: 'action_result', payload: { action_id: 'a9', result: { action_id: 'a9', result: { parts: [], usage } }, state: 'succeeded' } };
+    writeFileSync(path.join(s, 'journal/0000000000000900.jsonl'), `${JSON.stringify(kept)}\n`);
+    const tokenUsage = { inputTokens: 5000, outputTokens: 50, totalTokens: 5050, cachedInputTokens: 4000 };
+    writeFileSync(path.join(s, 'listing-summary.json'), JSON.stringify({ entry: { session: { id: 'child-x', tokenUsage } } }));
+    assert.deepEqual(targetTokens('vibe', dir), { input: 1000, output: 50, cacheRead: 4000, cacheWrite: 0, total: 5050 });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('vibe sessions: a meta-less child whose parent is not in the store does not throw and sorts last', () => {
   const dir = tmp();
   try {
