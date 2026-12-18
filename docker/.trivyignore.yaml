@@ -130,81 +130,6 @@ vulnerabilities:
     expired_at: 2027-01-04
   - id: CVE-2026-111943
     paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-33818
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-39821
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-39822
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-46600
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-56851
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-56852
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-56853
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-56858
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-56859
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-56860
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-56862
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-78667
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-78669
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-97031
-    paths:
-      - "opt/agent-tools/node-stack/node_modules/@typescript/typescript-linux-x64/lib/tsc"
-    statement: "Go standard library and golang.org/x modules compiled into TypeScript 7's native tsc; the latest typescript release (7.0.2) is built with this Go version."
-    expired_at: 2027-01-04
-  - id: CVE-2026-111943
-    paths:
       - "usr/local/bin/tea"
     statement: "Go standard library and golang.org/x/net compiled into tea 0.16.0, the latest Gitea CLI release."
     expired_at: 2027-01-04
@@ -319,3 +244,88 @@ vulnerabilities:
       - "usr/share/dotnet/sdk/10.0.405/DotnetTools/dotnet-user-jwts/10.0.16-servicing.26569.110/tools/net10.0/any/dotnet-user-jwts.deps.json"
     statement: "The .NET SDK 10.0.405 (latest) bundles Microsoft.Bcl.Cryptography 10.0.2 in its dotnet-user-jwts tool; no SDK release ships the fixed package yet. Only reachable when a project runs `dotnet user-jwts` to create local development tokens. Scoped to this SDK build, so the next SDK pin drops out of the entry."
     expired_at: 2027-03-11
+  - id: CVE-2026-97044
+    paths:
+      - "usr/local/bin/tea"
+    statement: "Go standard library 1.26.6 and golang.org/x/net 0.57.0 compiled into tea 0.16.0, the latest Gitea CLI release (upstream main moved to a fixed Go toolchain but has not released; tea is being replaced by gt). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (the project's Gitea instance)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97047
+    paths:
+      - "usr/local/bin/tea"
+    statement: "Go standard library 1.26.6 and golang.org/x/net 0.57.0 compiled into tea 0.16.0, the latest Gitea CLI release (upstream main moved to a fixed Go toolchain but has not released; tea is being replaced by gt). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (the project's Gitea instance)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97048
+    paths:
+      - "usr/local/bin/tea"
+    statement: "Go standard library 1.26.6 and golang.org/x/net 0.57.0 compiled into tea 0.16.0, the latest Gitea CLI release (upstream main moved to a fixed Go toolchain but has not released; tea is being replaced by gt). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (the project's Gitea instance)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97049
+    paths:
+      - "usr/local/bin/tea"
+    statement: "Go standard library 1.26.6 and golang.org/x/net 0.57.0 compiled into tea 0.16.0, the latest Gitea CLI release (upstream main moved to a fixed Go toolchain but has not released; tea is being replaced by gt). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (the project's Gitea instance)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97053
+    paths:
+      - "usr/local/bin/tea"
+    statement: "Go standard library 1.26.6 and golang.org/x/net 0.57.0 compiled into tea 0.16.0, the latest Gitea CLI release (upstream main moved to a fixed Go toolchain but has not released; tea is being replaced by gt). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (the project's Gitea instance)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97044
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.62.0 compiled into docker-buildx-plugin 0.39.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97047
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.62.0 compiled into docker-buildx-plugin 0.39.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97048
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.62.0 compiled into docker-buildx-plugin 0.39.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97049
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.62.0 compiled into docker-buildx-plugin 0.39.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97050
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.62.0 compiled into docker-buildx-plugin 0.39.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97053
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-buildx"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.62.0 compiled into docker-buildx-plugin 0.39.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97044
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.60.0 compiled into docker-compose-plugin 5.8.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries and the local Docker daemon)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97047
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.60.0 compiled into docker-compose-plugin 5.8.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries and the local Docker daemon)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97048
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.60.0 compiled into docker-compose-plugin 5.8.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries and the local Docker daemon)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97049
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.60.0 compiled into docker-compose-plugin 5.8.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries and the local Docker daemon)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97050
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.60.0 compiled into docker-compose-plugin 5.8.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries and the local Docker daemon)."
+    expired_at: 2027-01-17
+  - id: CVE-2026-97053
+    paths:
+      - "usr/libexec/docker/cli-plugins/docker-compose"
+    statement: "Go standard library 1.27.4 and golang.org/x/net 0.60.0 compiled into docker-compose-plugin 5.8.1, the latest package in Docker's Debian repository (dind image only). HIGH net/http denial-of-service and header-parsing flaws, reached only against the servers the tool talks to (container registries and the local Docker daemon)."
+    expired_at: 2027-01-17
