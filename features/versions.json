@@ -1,7 +1,7 @@
 {
   "azure-cli": {
-    "version": "1.0.3",
-    "hash": "sha256:42714e55e2525b71d82e6905fab80f57ff1d8e8cc22d1e1bbd0329709ac3c491"
+    "version": "1.0.4",
+    "hash": "sha256:e13b89e7cbdd6e7cc35567c3ec6d32a5859c73ecbd08f75e38ac3f0bd748619f"
   },
   "claude-code": {
     "version": "1.0.3",
@@ -12,8 +12,8 @@
     "hash": "sha256:98bb61e6147e448d44bba36b5367025765964f70ebb8e746ab4a973ca36f9dc1"
   },
   "context7": {
-    "version": "1.0.2",
-    "hash": "sha256:150de3474ca88780808b722b0b2fb29dc53e2921083247bd6c616c07d1acbb8f"
+    "version": "1.0.3",
+    "hash": "sha256:fa423abca407a1bc44caabc86e0c6625f3beefcd815d0f38261c6bc12eeff85c"
   },
   "docker-in-docker": {
     "version": "1.0.1",
