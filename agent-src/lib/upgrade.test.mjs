@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR } from './constants.mjs';
 import {
-  obsoleteOutputs, removeObsoleteOutputs, pruneProjectConfig, cleanProjectConfig, findCustomLeftovers, recordHarnesses, moveRenamedCustom,
+  obsoleteOutputs, removeObsoleteOutputs, pruneProjectConfig, cleanProjectConfig, findCustomLeftovers, recordHarnesses, moveRenamedCustom, upgradeWarnings,
 } from './upgrade.mjs';
 import { makeTmpRoot, tmpProject, MINIMAL_PROJECT } from '../test-helpers.mjs';
 
@@ -286,6 +286,24 @@ test('moveRenamedCustom with dryRun reports the move but moves nothing', () => {
     assert.deepEqual(posix(moved), [{ from: OLD_CUSTOM, to: NEW_CUSTOM }]);
     assert.ok(exists(root, `${OLD_CUSTOM}/append.md`));
     assert.ok(!exists(root, NEW_CUSTOM));
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgradeWarnings names old generated files and renamed custom dirs, and is quiet otherwise', () => {
+  const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
+  try {
+    assert.deepEqual(upgradeWarnings(root), []);
+    write(root, '.claude/skills/agent-dev/notes.md', 'mine'); // not an output adw generated
+    write(root, '.opencode/skills/agent-dev/SKILL.md', 'hand-written, no banner');
+    assert.deepEqual(upgradeWarnings(root), []);
+    write(root, '.claude/skills/agent-dev/SKILL.md', '<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.47.0 -->\n');
+    write(root, `${OLD_CUSTOM}/append.md`, 'x');
+    const lines = upgradeWarnings(root);
+    assert.equal(lines.length, 2, lines.join('\n'));
+    assert.match(lines[0], /\.claude\/skills\/agent-dev\/SKILL\.md .*older adw version.*`upgrade`/);
+    assert.match(lines[1], /\.adw\/custom\/skills\/agent-dev no longer applies; run `upgrade` to move it to \.adw\/custom\/skills\/adw\./);
   } finally {
     cleanup();
   }

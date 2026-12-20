@@ -167,6 +167,28 @@ export function moveRenamedCustom(projectRoot, { dryRun = false } = {}) {
   return { moved, conflicts };
 }
 
+/**
+ * What `generate` and `check` point at `upgrade` for: generated files of removed or renamed units
+ * that still carry their banner, and a renamed unit's .adw/custom/ dir that no longer applies.
+ */
+export function upgradeWarnings(projectRoot) {
+  const lines = [];
+  for (const { path: rel, source } of obsoleteOutputs()) {
+    const abs = path.join(projectRoot, rel);
+    if (fs.existsSync(abs) && hasBanner(fs.readFileSync(abs, 'utf8'), source)) {
+      lines.push(`Note: ${rel} is from an older adw version; run \`upgrade\` to remove it.`);
+    }
+  }
+  for (const [type, names] of Object.entries(RENAMED_UNITS)) {
+    for (const [oldName, newName] of Object.entries(names)) {
+      const from = path.join(CUSTOM_DIR, type, oldName);
+      if (!fs.existsSync(path.join(projectRoot, from))) continue;
+      lines.push(`Note: ${from} no longer applies; run \`upgrade\` to move it to ${path.join(CUSTOM_DIR, type, newName)}.`);
+    }
+  }
+  return lines;
+}
+
 /** Strip obsolete keys from the project's .adw/project.json; rewrites it only when something changed. */
 export function cleanProjectConfig(projectRoot, { dryRun = false } = {}) {
   const file = path.join(projectRoot, PROJECT_FILE);

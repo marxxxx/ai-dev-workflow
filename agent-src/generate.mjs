@@ -44,7 +44,7 @@ import { argValue, CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, LAUNCH
 import { assertCurrentLayout, migrateLayout } from './lib/layout.mjs';
 import { cmdInit } from './lib/onboard.mjs';
 import { renderAll, partitionOutputs, writeSelected, checkAll } from './lib/pipeline.mjs';
-import { removeObsoleteOutputs, cleanProjectConfig, recordHarnesses, findCustomLeftovers, moveRenamedCustom } from './lib/upgrade.mjs';
+import { removeObsoleteOutputs, cleanProjectConfig, recordHarnesses, findCustomLeftovers, moveRenamedCustom, upgradeWarnings } from './lib/upgrade.mjs';
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
 import { harnessFeatureWarnings, selectedHarnesses } from './lib/harnesses.mjs';
@@ -161,8 +161,9 @@ function main() {
   } else {
     writeSelected(outputs, projectRoot, selected);
   }
-  // Missing skills are not drift: point at them, keep the exit status.
+  // Missing skills and leftovers of an older version are not drift: point at them, keep the exit status.
   for (const line of skillWarnings(projectRoot, project, undefined, selected)) console.warn(line);
+  for (const line of upgradeWarnings(projectRoot)) console.warn(line);
   for (const line of pinWarnings(projectRoot, { mode })) console.warn(line);
   for (const line of harnessFeatureWarnings(projectRoot, selected, loadFeaturesConfig().registry)) console.warn(line);
   process.exit(status);

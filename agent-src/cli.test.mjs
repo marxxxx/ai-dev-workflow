@@ -294,6 +294,23 @@ test('upgrade renames agent-dev to adw: old skill deleted, customization moved a
   }
 });
 
+test('generate and check point a project with the old agent-dev skill at upgrade, keeping their exit status', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const old = path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md');
+    fs.mkdirSync(path.dirname(old), { recursive: true });
+    fs.writeFileSync(old, '<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.47.0 -->\n\nold\n');
+    for (const command of ['generate', 'check']) {
+      const { status, stderr } = runCli([command, '--root', root]);
+      assert.equal(status, 0, `${command}: ${stderr}`);
+      assert.match(stderr, /\.claude\/skills\/agent-dev\/SKILL\.md .*run `upgrade`/, command);
+    }
+    assert.ok(fs.existsSync(old), 'generate deletes nothing it does not own now');
+  } finally {
+    cleanup();
+  }
+});
+
 test('upgrade keeps both custom dirs when agent-dev and adw are both customized', () => {
   const { root, cleanup } = tmpProject();
   try {
