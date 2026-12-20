@@ -24,7 +24,7 @@ function sandboxConfig(work, root, agentHarness) {
   const template = JSON.parse(readFileSync(TEMPLATE, 'utf8'));
   const base = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   const name = path.basename(path.resolve(root));
-  // The base commit's selection, plus the agent's own harness: without its files the trial would run without agent-dev.
+  // The base commit's selection, plus the agent's own harness: without its files the trial would run without the adw skill.
   const selected = selectedHarnesses(base);
   const harnesses = !agentHarness || selected.includes(agentHarness) ? selected : [...selected, agentHarness];
   return {

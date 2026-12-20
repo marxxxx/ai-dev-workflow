@@ -8,8 +8,8 @@ import { loadConfig } from './config.mjs';
 
 function demoRepo() {
   const d = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  for (const [p, c] of [['.claude/skills/agent-dev/SKILL.md', 'c'], ['.agents/skills/agent-dev/SKILL.md', 'x'],
-    ['.opencode/skills/agent-dev/SKILL.md', 'o'], ['.agents/includes/ticketing.md', 't']]) {
+  for (const [p, c] of [['.claude/skills/adw/SKILL.md', 'c'], ['.agents/skills/adw/SKILL.md', 'x'],
+    ['.opencode/skills/adw/SKILL.md', 'o'], ['.agents/includes/ticketing.md', 't']]) {
     mkdirSync(path.dirname(path.join(d, p)), { recursive: true });
     writeFileSync(path.join(d, p), c);
   }
@@ -55,7 +55,7 @@ test('diffFingerprints lists changed dotted keys only', () => {
 });
 
 test('generated agent files and local build output are no part of the task hash', () => {
-  for (const p of ['environment/seed/repo/.claude/skills/agent-dev/SKILL.md', 'environment/seed/repo/.mcp.json',
+  for (const p of ['environment/seed/repo/.claude/skills/adw/SKILL.md', 'environment/seed/repo/.mcp.json',
     'environment/seed/repo/src/DemoTodo/bin/Debug/net10.0/DemoTodo.dll', 'environment/seed/repo/obj/project.assets.json',
     'environment/seed/repo/artifacts/bin/x.dll', 'environment/seed/repo/tests/DemoTodo.Tests/TestResults/r.trx']) {
     assert.ok(TASK_EXCLUDE.test(p), p);
@@ -68,7 +68,7 @@ test('generated agent files and local build output are no part of the task hash'
 test('a single-harness seed fingerprints: the absent harnesses are null', () => {
   const d = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
   try {
-    for (const [p, c] of [['.claude/skills/agent-dev/SKILL.md', 'c'], ['.agents/includes/ticketing.md', 't']]) {
+    for (const [p, c] of [['.claude/skills/adw/SKILL.md', 'c'], ['.agents/includes/ticketing.md', 't']]) {
       mkdirSync(path.dirname(path.join(d, p)), { recursive: true });
       writeFileSync(path.join(d, p), c);
     }
@@ -87,7 +87,7 @@ test('a vibe seed records its .agents skill as skill.vibe; the other harnesses k
     const codex = buildFingerprint({ config, harness: 'codex', task: 'demo-todo', seed: repo, verifierHash: 'vh', exec });
     assert.deepEqual(Object.keys(codex.skill), ['claude', 'codex', 'opencode', 'includes']);
     assert.match(codex.skill.codex, /^[0-9a-f]{64}$/);
-    for (const [p, c] of [['.agents/skills/agent-dev/SKILL.md', 'v'], ['.agents/includes/ticketing.md', 't']]) {
+    for (const [p, c] of [['.agents/skills/adw/SKILL.md', 'v'], ['.agents/includes/ticketing.md', 't']]) {
       mkdirSync(path.dirname(path.join(d, p)), { recursive: true });
       writeFileSync(path.join(d, p), c);
     }

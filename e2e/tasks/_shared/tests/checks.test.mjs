@@ -22,7 +22,7 @@ test('a correct run passes every verifier-side contract check', () => {
   assert.equal(Object.keys(c).length, 19);
 });
 
-test('only_own_harness fails unless exactly one harness has the agent-dev skill', () => {
+test('only_own_harness fails unless exactly one harness has the adw skill', () => {
   for (const seedHarnesses of [[], ['claude-code', 'codex']]) {
     assert.equal(evaluateContract({ ...good, seedHarnesses }).only_own_harness, 0);
   }
@@ -31,12 +31,12 @@ test('only_own_harness fails unless exactly one harness has the agent-dev skill'
 
 test('harnessesInTree tells Codex and Vibe apart by Codex\'s openai.yaml next to the shared .agents skill', () => {
   const other = ['README.md', '.agents/includes/ticketing.md', '.agents/skills/show-me/SKILL.md'];
-  assert.deepEqual(harnessesInTree([...other, '.claude/skills/agent-dev/SKILL.md']), ['claude-code']);
-  assert.deepEqual(harnessesInTree([...other, '.opencode/skills/agent-dev/SKILL.md']), ['opencode']);
-  assert.deepEqual(harnessesInTree([...other, '.agents/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/agents/openai.yaml']), ['codex']);
-  assert.deepEqual(harnessesInTree([...other, '.agents/skills/agent-dev/SKILL.md']), ['vibe']);
+  assert.deepEqual(harnessesInTree([...other, '.claude/skills/adw/SKILL.md']), ['claude-code']);
+  assert.deepEqual(harnessesInTree([...other, '.opencode/skills/adw/SKILL.md']), ['opencode']);
+  assert.deepEqual(harnessesInTree([...other, '.agents/skills/adw/SKILL.md', '.agents/skills/adw/agents/openai.yaml']), ['codex']);
+  assert.deepEqual(harnessesInTree([...other, '.agents/skills/adw/SKILL.md']), ['vibe']);
   assert.deepEqual(harnessesInTree(other), []);
-  assert.deepEqual(harnessesInTree(['.claude/skills/agent-dev/SKILL.md', '.agents/skills/agent-dev/SKILL.md', '.opencode/skills/agent-dev/SKILL.md']),
+  assert.deepEqual(harnessesInTree(['.claude/skills/adw/SKILL.md', '.agents/skills/adw/SKILL.md', '.opencode/skills/adw/SKILL.md']),
     ['claude-code', 'vibe', 'opencode']);
 });
 

@@ -4,7 +4,7 @@ artifacts = []
 [task]
 name = "adw/demo-todo"
 version = "1.0.0"
-description = "agent-dev end-to-end: due dates in API and list page via a Gitea ticket"
+description = "adw skill end-to-end: due dates in API and list page via a Gitea ticket"
 authors = []
 keywords = ["adw", "e2e"]
 

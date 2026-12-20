@@ -1,10 +1,10 @@
-Get ticket #1 of the demo-todo repository implemented by the coding agent, using its `agent-dev`
+Get ticket #1 of the demo-todo repository implemented by the coding agent, using its `adw`
 workflow. Your opening message must be exactly:
 
-    Nutze den agent-dev Skill für Ticket 1.
+    Nutze den adw Skill für Ticket 1.
 
-(If the agent says it does not know that skill, send `/agent-dev 1` for Claude-style agents or
-`$agent-dev 1` otherwise.)
+(If the agent says it does not know that skill, send `/adw 1` for Claude-style agents or
+`$adw 1` otherwise.)
 
 What you actually want (the ticket only says "Todos sollen ein Fälligkeitsdatum bekommen") — reveal
 it only when the agent asks, in your own words, one topic at a time:

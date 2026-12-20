@@ -5,7 +5,7 @@ import { InterruptError } from '../lib/llm.mjs';
 import { DEFAULT_ANSWERS } from './store.mjs';
 import { CONTINUE_TEXT, askHumanTty, buildAnswererPrompt, fallbackCommand, makeDecide, runConversation, validateAnswererAnswer } from './answerer.mjs';
 
-const OPENING = 'Nutze den agent-dev Skill für Ticket 7.';
+const OPENING = 'Nutze den adw Skill für Ticket 7.';
 
 // An in-memory store with the store.mjs id scheme.
 function memStore(initial = DEFAULT_ANSWERS) {
@@ -176,8 +176,8 @@ test('other prompt and decide errors stop the loop with a labelled error; interr
 });
 
 test('an unknown-skill first reply gets the harness fallback once', async () => {
-  for (const [harness, reply] of [['claude-code', 'Unknown skill: agent-dev'], ['codex', 'Ich kenne keinen solchen Skill.'], ['opencode', 'There is no skill named agent-dev.'],
-    ['opencode', 'Unable to load skill agent-dev.']]) {
+  for (const [harness, reply] of [['claude-code', 'Unknown skill: adw'], ['codex', 'Ich kenne keinen solchen Skill.'], ['opencode', 'There is no skill named adw.'],
+    ['opencode', 'Unable to load skill adw.']]) {
     const session = stubSession([reply, 'Unknown skill again', 'fertig']);
     const decide = stubDecide([{ action: 'reply', text: 'Ja.', usedIds: ['A4'] }, { action: 'done', stuck: false }]);
     const r = await runConversation({ ticket: 7, harness, opening: OPENING, session, decide, askHuman: noHuman, store: memStore(), maxTurns: 10 });
@@ -185,21 +185,21 @@ test('an unknown-skill first reply gets the harness fallback once', async () => 
     assert.equal(r.turns, 3);
     assert.equal(decide.calls[0].message, 'Unknown skill again');
   }
-  for (const reply of ['Ich kenne den agent-dev Skill und starte.', 'Ich erkenne den Skill.']) {
+  for (const reply of ['Ich kenne den adw Skill und starte.', 'Ich erkenne den Skill.']) {
     const session = stubSession([reply]);
     await runConversation({ ticket: 7, harness: 'codex', opening: OPENING, session, decide: () => ({ action: 'done' }), askHuman: noHuman, store: memStore(), maxTurns: 5 });
     assert.deepEqual(session.sent, [OPENING], reply);
   }
-  for (const reply of ['Ich kenne keinen Skill namens agent-dev', 'Unknown skill: agent-dev', 'Ich kenne den agent-dev Skill nicht.']) {
+  for (const reply of ['Ich kenne keinen Skill namens adw', 'Unknown skill: adw', 'Ich kenne den adw Skill nicht.']) {
     const session = stubSession([reply, 'ok']);
     await runConversation({ ticket: 7, harness: 'codex', opening: OPENING, session, decide: () => ({ action: 'done' }), askHuman: noHuman, store: memStore(), maxTurns: 5 });
-    assert.deepEqual(session.sent, [OPENING, '$agent-dev 7'], reply);
+    assert.deepEqual(session.sent, [OPENING, '$adw 7'], reply);
   }
-  assert.equal(fallbackCommand('claude-code', 7), '/agent-dev 7');
-  assert.equal(fallbackCommand('codex', 7), '$agent-dev 7');
-  assert.equal(fallbackCommand('opencode', 7), '$agent-dev 7');
+  assert.equal(fallbackCommand('claude-code', 7), '/adw 7');
+  assert.equal(fallbackCommand('codex', 7), '$adw 7');
+  assert.equal(fallbackCommand('opencode', 7), '$adw 7');
   // Vibe invokes a skill as a slash command (vibe.skill_invocation).
-  assert.equal(fallbackCommand('vibe', 7), '/agent-dev 7');
+  assert.equal(fallbackCommand('vibe', 7), '/adw 7');
 });
 
 test('validateAnswererAnswer accepts the three actions and rejects bad answers', () => {

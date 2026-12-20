@@ -377,7 +377,7 @@ export function cleanupSetup({ root, state }) {
   rmSync(DRAFT_SECTION_FILE(root), { force: true });
 }
 
-// What `agent-dev`'s verifier needs from AGENTS.md: a model drafts the four parts from the repo, never trusting its files.
+// What the `adw` skill's verifier needs from AGENTS.md: a model drafts the four parts from the repo, never trusting its files.
 // It reads a clone of the committed HEAD, so git-ignored files of the live root (.adw/.env) never reach it. A plain
 // `docker run` of the e2e layer image (built here, cached by its tag, so the run reuses it): no dev container starts.
 function draftE2eSection({ root, state, d, language, prompter }) {
