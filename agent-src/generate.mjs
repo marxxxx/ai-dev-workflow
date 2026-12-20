@@ -17,7 +17,7 @@
 //                                                 the newest allowed ones, unless container.updates is "pinned"
 //   ai-dev-workflow e2e <base-commit|.> <ticket> [harness] [--repetitions n] [--model m] [--ticket-file f] [--baseline runDir]
 //                                                 [--no-input] [--answers file] [--reconfigure]
-//                                                 replayable E2E run of agent-dev on a ticket, in containers of the
+//                                                 replayable E2E run of the adw skill on a ticket, in containers of the
 //                                                 project's Dev Container; needs Docker (e2e/local/cli.mjs)
 //   ai-dev-workflow <cmd> --root <dir>            target a project root other than cwd
 //

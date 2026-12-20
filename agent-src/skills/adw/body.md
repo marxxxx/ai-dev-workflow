@@ -1,4 +1,4 @@
-# {{project.name}} Agent Dev
+# {{project.name}} ADW
 
 Take one change from request to pull request with the **superpowers** workflow, unmodified. This
 skill only adds what superpowers does not know about: the optional ticket, and two closing comments.

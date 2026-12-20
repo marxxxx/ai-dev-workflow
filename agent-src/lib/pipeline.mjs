@@ -53,7 +53,7 @@ export function renderAll(projectRoot) {
     addOutput(outputs, byPath, ticketing);
   }
 
-  // The resolved cost include — agent-dev's single source of truth for the ccusage cost total.
+  // The resolved cost include — the adw skill's single source of truth for the ccusage cost total.
   const cost = renderCostInclude(config, globalTokens);
   if (cost) {
     if (/\{\{.*?\}\}/.test(cost.content)) {

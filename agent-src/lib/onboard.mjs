@@ -19,7 +19,7 @@ import { majorHint, refresh } from './refresh.mjs';
  * `/init`. Shared by both entry points.
  */
 const AGENTS_MD_GUIDANCE =
-  'Create AGENTS.md with your coding agent\'s native `/init` command. agent-dev reads it first, so\n' +
+  'Create AGENTS.md with your coding agent\'s native `/init` command. The adw skill reads it first, so\n' +
   'keep build/test commands and project conventions there. For end-to-end checks, add an\n' +
   '"End-to-end testing" section describing how to start the app (see the ai-dev-workflow README).';
 
@@ -32,23 +32,23 @@ const DEPENDENCIES =
   'Tooling — install for whichever coding agent you use. These are not installed for you.\n' +
   '\n' +
   'Required:\n' +
-  '  superpowers  Skill library: the brainstorm -> plan -> implement workflow agent-dev runs\n' +
+  '  superpowers  Skill library: the brainstorm -> plan -> implement workflow the adw skill runs\n' +
   '               https://github.com/obra/superpowers\n' +
   '\n' +
   'Recommended:\n' +
   '  serena       MCP server: semantic, symbol-level code navigation and editing\n' +
   '               https://github.com/oraios/serena\n' +
   '\n' +
-  '  playwright   MCP server: drives a real browser for agent-dev\'s optional end-to-end check\n' +
+  '  playwright   MCP server: drives a real browser for the adw skill\'s optional end-to-end check\n' +
   '               https://github.com/microsoft/playwright-mcp\n' +
   '\n' +
   '  context7     MCP server: up-to-date library and framework documentation\n' +
   '               https://github.com/upstash/context7\n' +
   '\n' +
-  '  ccusage      CLI: token/cost reporting used for agent-dev\'s cost summary\n' +
+  '  ccusage      CLI: token/cost reporting used for the adw skill\'s cost summary\n' +
   '               https://ccusage.com\n' +
   '\n' +
-  '  show-me      Skill: compact views of a spec or plan for agent-dev\'s reviews; `init` and\n' +
+  '  show-me      Skill: compact views of a spec or plan for the adw skill\'s reviews; `init` and\n' +
   '               `upgrade` install it into the project unless you opt out\n' +
   '               https://github.com/humanlayer/skills';
 

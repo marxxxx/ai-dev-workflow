@@ -116,7 +116,7 @@ export function buildGlobalTokens(config) {
 
   put('git.prTarget', c.git?.prTarget);
 
-  // Cost accounting: the include path is package-owned (always present). The include tells agent-dev
+  // Cost accounting: the include path is package-owned (always present). The include tells the adw skill
   // how to total the run's ccusage sessions and post the cost summary.
   put('cost.include', c.cost?.includePath);
 

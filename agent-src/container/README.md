@@ -93,9 +93,9 @@ Then work with:
 ./adw.sh vibe
 ```
 
-and ask the agent to work on a ticket with `agent-dev`.
+and ask the agent to work on a ticket with the `adw` skill.
 
-`adw e2e` replays `agent-dev` on one of your tickets in this container (see the ai-dev-workflow README, "E2E on your project").
+`adw e2e` replays the `adw` skill on one of your tickets in this container (see the ai-dev-workflow README, "E2E on your project").
 
 ## 3. Ticketing and Git
 

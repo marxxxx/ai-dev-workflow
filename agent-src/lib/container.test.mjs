@@ -123,7 +123,7 @@ test('nextSteps logs vibe in and starts it in the container', () => {
   assert.match(both, /Start working: \.\/adw\.sh codex, then/);
   const vibe = nextSteps({ backend: 'github', version: '1.0.0', harnesses: ['vibe'] });
   assert.match(vibe, /Log in once: \.\/adw\.sh vibe --setup\n/);
-  assert.match(vibe, /Start working: \.\/adw\.sh vibe, then ask for agent-dev on a ticket\./);
+  assert.match(vibe, /Start working: \.\/adw\.sh vibe, then ask for the adw skill on a ticket\./);
   for (const text of [both, vibe]) {
     assert.doesNotMatch(text, /vibe on the host|not in the Dev Container|Using Mistral Vibe|undefined/);
   }

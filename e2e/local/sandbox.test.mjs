@@ -41,7 +41,7 @@ test('sandbox switches to the file backend, generates, and isolates the remote',
     assert.equal(cfg.project.name, 'Proj');
     const ticket = readFileSync(path.join(work, '.tickets/issues/7_add_due_dates.md'), 'utf8');
     assert.match(ticket, /^---\ntitle: "Add Due Dates!"\nstatus: new\n---\n\nTodos get a due date\.\n$/);
-    assert.ok(existsSync(path.join(work, '.claude/skills/agent-dev/SKILL.md')));
+    assert.ok(existsSync(path.join(work, '.claude/skills/adw/SKILL.md')));
     assert.equal(g(['remote'], work), 'origin');
     assert.equal(g(['remote', 'get-url', 'origin'], work), origin);
     assert.equal(g(['rev-parse', 'main'], origin), g(['rev-parse', 'HEAD'], work));
@@ -82,7 +82,7 @@ test('a base commit without .adw/project.json still works', () => {
     const cfg = JSON.parse(readFileSync(path.join(work, PROJECT_FILE), 'utf8'));
     assert.equal(cfg.project.name, 'proj');
     assert.equal(cfg.ticketing.backend, 'file');
-    assert.ok(existsSync(path.join(work, '.agents/skills/agent-dev/SKILL.md')));
+    assert.ok(existsSync(path.join(work, '.agents/skills/adw/SKILL.md')));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -116,7 +116,7 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
     // A plan left untracked on disk is listed (spaces included); the ticket file never is.
     mkdirSync(path.join(sb.work, 'docs', 'superpowers', 'plans'), { recursive: true });
     writeFileSync(path.join(sb.work, 'docs', 'superpowers', 'plans', 'my plan.md'), 'plan\n');
-    // A dependency's own plans/ under node_modules (ignored or not) is never agent-dev's plan.
+    // A dependency's own plans/ under node_modules (ignored or not) is never adw's plan.
     mkdirSync(path.join(sb.work, 'node_modules', 'pkg', 'plans'), { recursive: true });
     writeFileSync(path.join(sb.work, 'node_modules', 'pkg', 'plans', 'a.md'), 'dep\n');
     assert.deepEqual(collectSandbox({ ...sb, ticket: 7 }).plansLeft, ['docs/superpowers/plans/my plan.md']);
@@ -218,9 +218,9 @@ test('a harness outside the selection gets no generated files; the agent\'s own 
   const { dir, root, base } = makeRepo({ ...AZURE, harnesses: ['claude-code'] });
   try {
     const only = createSandbox({ root, baseCommit: base, ticket: 1, ticketText: TICKET, trialDir: path.join(dir, 't1'), agentHarness: 'claude-code' });
-    assert.ok(existsSync(path.join(only.work, '.claude/skills/agent-dev/SKILL.md')));
-    assert.ok(!existsSync(path.join(only.work, '.agents/skills/agent-dev')));
+    assert.ok(existsSync(path.join(only.work, '.claude/skills/adw/SKILL.md')));
+    assert.ok(!existsSync(path.join(only.work, '.agents/skills/adw')));
     const codex = createSandbox({ root, baseCommit: base, ticket: 1, ticketText: TICKET, trialDir: path.join(dir, 't2'), agentHarness: 'codex' });
-    assert.ok(existsSync(path.join(codex.work, '.agents/skills/agent-dev/SKILL.md')));
+    assert.ok(existsSync(path.join(codex.work, '.agents/skills/adw/SKILL.md')));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

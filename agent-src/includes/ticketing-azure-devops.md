@@ -41,7 +41,7 @@ wit_work_item_comment_write(action: "add", workItemId: <id>,
 
 ## Post the spec
 
-Post the condensed scope (`agent-dev` section 2, **Scope agreed**) as a readable Markdown comment:
+Post the condensed scope (`adw` skill, section 2, **Scope agreed**) as a readable Markdown comment:
 the heading, then the summary and any views. No spec or plan path.
 
 ```text
@@ -58,7 +58,7 @@ first, then write the recomputed string (every patch `value` must be a string).
 | Tag | Board State | Meaning |
 |---|---|---|
 | `{{status.new}}` | `{{azureState.new}}` | Ready to build |
-| `{{status.in-progress}}` | `{{azureState.in-progress}}` | agent-dev is working on it |
+| `{{status.in-progress}}` | `{{azureState.in-progress}}` | adw is working on it |
 | `{{status.review}}` | `{{azureState.review}}` | Work finished; awaiting human review and acceptance |
 
 ```text

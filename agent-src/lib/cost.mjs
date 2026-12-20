@@ -7,7 +7,7 @@ import { normalizeLF } from './serialize.mjs';
 import { substituteTokens } from './tokens.mjs';
 
 /**
- * Render the resolved cost include — the single-source-of-truth for how agent-dev totals the ccusage
+ * Render the resolved cost include — the single-source-of-truth for how the adw skill totals the ccusage
  * sessions of one run (a time window, across all harnesses) and posts the cost summary. Platform-
  * neutral. Mirrors renderTicketingInclude.
  * Returns null when no include path is configured (package always sets one).

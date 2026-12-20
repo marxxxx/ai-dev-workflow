@@ -44,7 +44,7 @@ BODY_EOF
 
 ## Post the spec
 
-Post the condensed scope (`agent-dev` section 2, **Scope agreed**) as a section: the heading, then
+Post the condensed scope (`adw` skill, section 2, **Scope agreed**) as a section: the heading, then
 the summary and any views. No spec or plan path. Without a written spec, the section holds the
 agreements themselves:
 
@@ -64,7 +64,7 @@ Status is the `status:` frontmatter field.
 | Value | Meaning |
 |---|---|
 | `{{status.new}}` | Ready to build |
-| `{{status.in-progress}}` | agent-dev is working on it |
+| `{{status.in-progress}}` | adw is working on it |
 | `{{status.review}}` | Work finished; awaiting human review and acceptance |
 
 ```bash
