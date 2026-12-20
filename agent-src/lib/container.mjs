@@ -265,9 +265,9 @@ export function nextSteps({ backend, version, harnesses = DEFAULT_HARNESSES }) {
     'Commit .devcontainer/, .adw/, adw.sh, adw.ps1 and the generated dirs. The first start clones /workspace from your committed state.',
     `Log in once: ${harnesses.map((h) => HARNESS_COMMANDS[h].login).join(' / ')}`,
     TICKETING_LOGIN[backend],
-    `Create AGENTS.md: ${HARNESS_COMMANDS[writer].agentsMd} (add an "End-to-end testing" section for agent-dev's e2e check). `
+    `Create AGENTS.md: ${HARNESS_COMMANDS[writer].agentsMd} (add an "End-to-end testing" section for the adw skill's e2e check). `
       + 'Commit it in the container and run git push host <branch> there; on the host: git fetch adw && git merge adw/<branch>',
-    `Start working: ${HARNESS_COMMANDS[harnesses[0]].start}, then ask for agent-dev on a ticket.`,
+    `Start working: ${HARNESS_COMMANDS[harnesses[0]].start}, then ask for the adw skill on a ticket.`,
     'VS Code: run "Dev Containers: Reopen in Container" to work in the same container.',
   ].filter(Boolean);
   return [

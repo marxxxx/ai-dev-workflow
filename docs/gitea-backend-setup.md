@@ -49,7 +49,7 @@ for L in new in-progress review; do
 done
 ```
 
-Only the names matter — pick whatever colors you like. `agent-dev` verifies the set with
+Only the names matter — pick whatever colors you like. The `adw` skill verifies the set with
 `tea labels list` before its first transition and stops to ask you if one is missing.
 
 **Making it a server-wide default (optional).** If you administer the Gitea instance, you can have
@@ -63,7 +63,7 @@ labels:
     description: Ready for development
   - name: "status:in-progress"
     color: 1d76db
-    description: agent-dev is working on it
+    description: adw is working on it
   - name: "status:review"
     color: fbca04
     description: Work finished; awaiting human review and acceptance

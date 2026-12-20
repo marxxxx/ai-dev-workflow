@@ -1,4 +1,4 @@
-// `adw e2e`: one replayable E2E run of agent-dev on a consumer project's ticket, wired from the e2e/local modules.
+// `adw e2e`: one replayable E2E run of the adw skill on a consumer project's ticket, wired from the e2e/local modules.
 // Per trial: sandbox → agent session → answer loop → collect → contract + own tests → close; then acceptance (first
 // time), judges, run.json, compare. Every dev container it starts is torn down, on Ctrl-C too.
 import { spawnSync } from 'node:child_process';
@@ -169,7 +169,7 @@ function judgeContainers({ projectOf, containerDir, layer, env, exec, run, creds
   return { get, remove };
 }
 
-// The text of the `## <title>` section agent-dev appended to the ticket file.
+// The text of the `## <title>` section the adw skill appended to the ticket file.
 const sectionOf = (ticketFile, title) => ticketFile.split('\n---\n## ').slice(1).filter((s) => s.split('\n')[0].trim() === title).join('\n');
 const readIf = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 

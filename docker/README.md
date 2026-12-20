@@ -222,7 +222,7 @@ This repository is the **generator**, not a consuming project. It dogfoods its o
 project-owned `.devcontainer/devcontainer.json` composes the tool stack Features (the Claude Code / Codex /
 OpenCode harnesses, the managed Serena, Playwright and Context7 MCP servers, Superpowers and the GitHub CLI) with
 a workspace volume, and `adw.sh` / `adw.ps1` start it. It has no ticketing backend and no
-generated `agent-dev` skill.
+generated `adw` skill.
 
 From the repository root (PowerShell: `.\adw.ps1` with the same arguments):
 
@@ -298,7 +298,7 @@ host-wide credential store. Azure CLI authentication alone does not configure Gi
 
 ### Gitea
 
-For `ticketing.backend: gitea`, `agent-dev` uses the pinned `tea` CLI. Log in once with
+For `ticketing.backend: gitea`, the `adw` skill uses the pinned `tea` CLI. Log in once with
 the login name from `.adw/project.json` (`ticketing.gitea.login`) and an access token:
 
 ```text
@@ -569,7 +569,7 @@ home volume. The suites use disposable fixture projects and remove only their ow
 
 Live acceptance is recorded separately: complete Codex and Azure CLI device logins,
 recreate the container and verify retained authentication; start a real Codex
-`--yolo` session, discover `agent-dev` and the superpowers skills, dispatch a subagent
+`--yolo` session, discover the `adw` skill and the superpowers skills, dispatch a subagent
 on a harmless read-only fixture task, use Serena and Playwright, and perform an ADO
 read from the primary agent and a subagent. Check Git
 remote access separately. Record actual results; an unperformed or blocked login,

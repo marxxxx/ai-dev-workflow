@@ -1,7 +1,7 @@
 # Cost Summary
 
-How `agent-dev` totals what one run cost. Nothing is recorded during the run: a run is a **time
-window**, from the start time `agent-dev` recorded to now, over every coding-agent session on this
+How the `adw` skill totals what one run cost. Nothing is recorded during the run: a run is a **time
+window**, from the start time the `adw` skill recorded to now, over every coding-agent session on this
 machine. That automatically includes subagent sessions, whichever harness ran them.
 
 ## Collect

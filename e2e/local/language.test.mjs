@@ -10,8 +10,8 @@ test('detectLanguage: German stop words win, else English', () => {
 
 test('textsFor: openings and reply languages', () => {
   assert.deepEqual(LANGUAGES, ['en', 'de']);
-  assert.equal(textsFor('en').opening(7), 'Use the agent-dev skill for ticket 7.');
-  assert.equal(textsFor('de').opening(7), 'Nutze den agent-dev Skill für Ticket 7.');
+  assert.equal(textsFor('en').opening(7), 'Use the adw skill for ticket 7.');
+  assert.equal(textsFor('de').opening(7), 'Nutze den adw Skill für Ticket 7.');
   assert.equal(textsFor('en').replyLanguage, 'English');
   assert.equal(textsFor('de').replyLanguage, 'German');
 });

@@ -321,7 +321,7 @@ test('runE2e: the order of a first run; the ticket is imported, acceptance draft
     assert.equal(readFileSync(path.join(dir, 'ticket.md'), 'utf8'), '# Fälligkeitsdatum\n\nTodos bekommen ein Datum, das nicht leer ist und mit der Liste erscheint.\n');
     assert.equal(readFileSync(path.join(root, '.adw/e2e/.gitignore'), 'utf8'), '*/runs/\nlocal.json\n');
     assert.ok(existsSync(path.join(dir, 'acceptance.md')));
-    assert.equal(s.seen.conversation.opening, 'Nutze den agent-dev Skill für Ticket 7.');
+    assert.equal(s.seen.conversation.opening, 'Nutze den adw Skill für Ticket 7.');
     assert.equal(s.seen.conversation.ticket, 7);
     assert.deepEqual(s.seen.conversation.store.list().map((a) => a.id).slice(0, 2), ['A1', 'A2']);
     assert.equal(s.seen.session.envNames.length, 0);
@@ -1011,7 +1011,7 @@ test('e2e.env value from .adw/.env passes preflight', async () => {
 });
 
 test('language: an English ticket gets the English opening and fingerprint; e2e.language overrides the detection', async () => {
-  for (const [e2e, opening, lang] of [[{}, 'Use the agent-dev skill for ticket 7.', 'en'], [{ language: 'de' }, 'Nutze den agent-dev Skill für Ticket 7.', 'de']]) {
+  for (const [e2e, opening, lang] of [[{}, 'Use the adw skill for ticket 7.', 'en'], [{ language: 'de' }, 'Nutze den adw Skill für Ticket 7.', 'de']]) {
     const root = project(e2e);
     try {
       writeFileSync(path.join(root, 'issue.md'), '# Due dates\n\nTodos get a due date that is shown with the list.\n');

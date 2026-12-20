@@ -17,13 +17,13 @@ features/src/*/node_modules/
 # What `adw generate` would render here for its own units: this repo commits only its own skills.
 /.agents/includes/
 /.claude/skills/adr/
-/.claude/skills/agent-dev/
+/.claude/skills/adw/
 /.claude/skills/architecture/
 /.agents/skills/adr/
-/.agents/skills/agent-dev/
+/.agents/skills/adw/
 /.agents/skills/architecture/
 /.opencode/skills/adr/
-/.opencode/skills/agent-dev/
+/.opencode/skills/adw/
 /.opencode/skills/architecture/
 .adw/outbox/*
 !.adw/outbox/.gitkeep

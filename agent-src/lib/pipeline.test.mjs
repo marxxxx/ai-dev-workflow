@@ -53,11 +53,11 @@ test('azure-devops backend emits .mcp.json with the pinned ADO server', () => {
   }
 });
 
-const AGENT_DEV_PATHS = [
-  path.join('.claude', 'skills', 'agent-dev', 'SKILL.md'),
-  path.join('.agents', 'skills', 'agent-dev', 'SKILL.md'),
-  path.join('.agents', 'skills', 'agent-dev', 'agents', 'openai.yaml'),
-  path.join('.opencode', 'skills', 'agent-dev', 'SKILL.md'),
+const ADW_PATHS = [
+  path.join('.claude', 'skills', 'adw', 'SKILL.md'),
+  path.join('.agents', 'skills', 'adw', 'SKILL.md'),
+  path.join('.agents', 'skills', 'adw', 'agents', 'openai.yaml'),
+  path.join('.opencode', 'skills', 'adw', 'SKILL.md'),
 ];
 
 const ADR_PATHS = [
@@ -74,11 +74,27 @@ const ARCHITECTURE_PATHS = [
   path.join('.opencode', 'skills', 'architecture', 'SKILL.md'),
 ];
 
-test('renderAll emits only the agent-dev, adr and architecture skills plus the ticketing and cost includes', () => {
+test('renderAll emits only the adw, adr and architecture skills plus the ticketing and cost includes', () => {
   const { root, cleanup } = tmpProject();
   try {
     const paths = renderAll(root).map((o) => o.path).sort();
-    assert.deepEqual(paths, [...AGENT_DEV_PATHS, ...ADR_PATHS, ...ARCHITECTURE_PATHS, '.agents/includes/cost.md', '.agents/includes/ticketing.md'].sort());
+    assert.deepEqual(paths, [...ADW_PATHS, ...ADR_PATHS, ...ARCHITECTURE_PATHS, '.agents/includes/cost.md', '.agents/includes/ticketing.md'].sort());
+  } finally {
+    cleanup();
+  }
+});
+
+test('the workflow skill is named adw, triggered by /adw or $adw, and nothing is named agent-dev', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const outputs = renderAll(root);
+    assert.deepEqual(outputs.filter((o) => o.path.includes('agent-dev')).map((o) => o.path), []);
+    const skill = outputs.find((o) => o.path === path.join('.claude', 'skills', 'adw', 'SKILL.md')).content;
+    assert.match(skill, /^name: adw$/m);
+    assert.match(skill, /^description: .*\/adw or \$adw/m);
+    const yaml = outputs.find((o) => o.path === path.join('.agents', 'skills', 'adw', 'agents', 'openai.yaml')).content;
+    assert.match(yaml, /\$adw/);
+    assert.doesNotMatch(yaml, /agent-dev|Agent Dev/);
   } finally {
     cleanup();
   }
@@ -101,11 +117,11 @@ test('every output carries a one-line banner naming the adw package version, not
   }
 });
 
-test('agent-dev settles architecture decisions and records them with the adr skill', () => {
+test('adw settles architecture decisions and records them with the adr skill', () => {
   const { root, cleanup } = tmpProject();
   try {
     const outputs = renderAll(root);
-    for (const p of AGENT_DEV_PATHS.filter((p) => p.endsWith('SKILL.md'))) {
+    for (const p of ADW_PATHS.filter((p) => p.endsWith('SKILL.md'))) {
       const body = outputs.find((o) => o.path === p).content;
       assert.match(body, /\*\*Approaches compared\*\* — read the project's architecture decision records/);
       assert.match(body, /\*\*Scope agreed: architecture decision\?\*\*/);
@@ -176,11 +192,11 @@ test('architecture keeps sourced diagrams in docs/architecture with init, update
   }
 });
 
-test('agent-dev enters the superpowers workflow and defers ticketing and cost to the includes', () => {
+test('adw enters the superpowers workflow and defers ticketing and cost to the includes', () => {
   const { root, cleanup } = tmpProject();
   try {
     const outputs = renderAll(root);
-    for (const p of AGENT_DEV_PATHS.filter((p) => p.endsWith('SKILL.md'))) {
+    for (const p of ADW_PATHS.filter((p) => p.endsWith('SKILL.md'))) {
       const body = outputs.find((o) => o.path === p).content;
       assert.match(body, /superpowers `brainstorming` skill/, `${p} must enter the workflow via brainstorming`);
       // OpenCode 2 resolves skills by bare id only, so `superpowers:<skill>` would fail there.
@@ -430,20 +446,20 @@ function writeCustom(root, rel, content) {
   fs.writeFileSync(abs, content);
 }
 
-const AGENT_DEV = path.join('.claude', 'skills', 'agent-dev', 'SKILL.md');
+const ADW_SKILL = path.join('.claude', 'skills', 'adw', 'SKILL.md');
 
 test('.adw/custom append.md is appended after the package body with tokens resolved', () => {
   const { root, cleanup } = tmpProject();
   try {
-    writeCustom(root, 'skills/agent-dev/append.md', '## House rules\nAlways lint for {{project.name}}.\n');
-    const dev = renderAll(root).find((o) => o.path === AGENT_DEV);
+    writeCustom(root, 'skills/adw/append.md', '## House rules\nAlways lint for {{project.name}}.\n');
+    const dev = renderAll(root).find((o) => o.path === ADW_SKILL);
     // Package prose still present…
     assert.match(dev.content, /superpowers `brainstorming` skill/);
     // …and the fragment is appended, with {{project.name}} resolved from MINIMAL_PROJECT.
     assert.match(dev.content, /## House rules\nAlways lint for Test Project\./);
     assert.doesNotMatch(dev.content, /\{\{.*?\}\}/);
     // Banner now points at both sources.
-    assert.match(dev.content, /<!-- DO NOT EDIT — generated from @strobl_dev\/adw@\d+\.\d+\.\d+\S* \+ \.adw\/custom\/skills\/agent-dev -->/);
+    assert.match(dev.content, /<!-- DO NOT EDIT — generated from @strobl_dev\/adw@\d+\.\d+\.\d+\S* \+ \.adw\/custom\/skills\/adw -->/);
   } finally {
     cleanup();
   }
@@ -452,9 +468,9 @@ test('.adw/custom append.md is appended after the package body with tokens resol
 test('.adw/custom body.md fully overrides the package body', () => {
   const { root, cleanup } = tmpProject();
   try {
-    writeCustom(root, 'skills/agent-dev/body.md', 'Custom agent-dev for {{project.name}} only.\n');
-    const dev = renderAll(root).find((o) => o.path === AGENT_DEV);
-    assert.match(dev.content, /Custom agent-dev for Test Project only\./);
+    writeCustom(root, 'skills/adw/body.md', 'Custom adw for {{project.name}} only.\n');
+    const dev = renderAll(root).find((o) => o.path === ADW_SKILL);
+    assert.match(dev.content, /Custom adw for Test Project only\./);
     assert.doesNotMatch(dev.content, /superpowers `brainstorming` skill/, 'package body must be gone');
     assert.doesNotMatch(dev.content, /\{\{.*?\}\}/);
   } finally {
@@ -465,9 +481,9 @@ test('.adw/custom body.md fully overrides the package body', () => {
 test('.adw/custom override and append combine (override is the base, append follows)', () => {
   const { root, cleanup } = tmpProject();
   try {
-    writeCustom(root, 'skills/agent-dev/body.md', 'BASE override.\n');
-    writeCustom(root, 'skills/agent-dev/append.md', 'EXTRA appended.\n');
-    const dev = renderAll(root).find((o) => o.path === AGENT_DEV);
+    writeCustom(root, 'skills/adw/body.md', 'BASE override.\n');
+    writeCustom(root, 'skills/adw/append.md', 'EXTRA appended.\n');
+    const dev = renderAll(root).find((o) => o.path === ADW_SKILL);
     // A blank-line separator sits between base and fragment (same as the overlay append).
     assert.match(dev.content, /BASE override\.\n\nEXTRA appended\./);
     assert.doesNotMatch(dev.content, /superpowers `brainstorming` skill/);
@@ -479,7 +495,7 @@ test('.adw/custom override and append combine (override is the base, append foll
 test('an unresolved token in an .adw/custom file throws through the pipeline guard', () => {
   const { root, cleanup } = tmpProject();
   try {
-    writeCustom(root, 'skills/agent-dev/append.md', 'Uses {{nope}}.\n');
+    writeCustom(root, 'skills/adw/append.md', 'Uses {{nope}}.\n');
     assert.throws(() => renderAll(root), /no matching token/);
   } finally {
     cleanup();
@@ -490,10 +506,10 @@ test('no .adw/custom dir is a no-op: output identical to package-only render', (
   const a = tmpProject();
   const b = tmpProject();
   try {
-    const bare = renderAll(a.root).find((o) => o.path === AGENT_DEV).content;
-    writeCustom(b.root, 'skills/agent-dev/append.md', 'x\n');
+    const bare = renderAll(a.root).find((o) => o.path === ADW_SKILL).content;
+    writeCustom(b.root, 'skills/adw/append.md', 'x\n');
     fs.rmSync(path.join(b.root, CUSTOM_DIR), { recursive: true, force: true });
-    const removed = renderAll(b.root).find((o) => o.path === AGENT_DEV).content;
+    const removed = renderAll(b.root).find((o) => o.path === ADW_SKILL).content;
     assert.equal(removed, bare, 'removing .adw/custom returns to package defaults');
     assert.doesNotMatch(bare, /\.adw\/custom/);
   } finally {
@@ -755,10 +771,10 @@ test('unit outputs are owned by their harness', () => {
   try {
     const outputs = renderAll(root);
     const owners = (p) => outputs.find((o) => o.path === p)?.owners;
-    assert.deepEqual(owners('.claude/skills/agent-dev/SKILL.md'), ['claude-code']);
-    assert.deepEqual(owners('.agents/skills/agent-dev/SKILL.md'), ['codex', 'vibe']);
-    assert.deepEqual(owners('.agents/skills/agent-dev/agents/openai.yaml'), ['codex']);
-    assert.deepEqual(owners('.opencode/skills/agent-dev/SKILL.md'), ['opencode']);
+    assert.deepEqual(owners('.claude/skills/adw/SKILL.md'), ['claude-code']);
+    assert.deepEqual(owners('.agents/skills/adw/SKILL.md'), ['codex', 'vibe']);
+    assert.deepEqual(owners('.agents/skills/adw/agents/openai.yaml'), ['codex']);
+    assert.deepEqual(owners('.opencode/skills/adw/SKILL.md'), ['opencode']);
     for (const name of ['adr', 'architecture']) assert.deepEqual(owners(`.agents/skills/${name}/SKILL.md`), ['codex', 'vibe']);
   } finally { cleanup(); }
 });
@@ -794,8 +810,8 @@ function quiet(fn) {
 test('dropping codex keeps the SKILL.md vibe still reads and deletes openai.yaml', () => {
   const { root, cleanup } = tmpProject();
   try {
-    const skill = path.join(root, '.agents/skills/agent-dev/SKILL.md');
-    const yaml = path.join(root, '.agents/skills/agent-dev/agents/openai.yaml');
+    const skill = path.join(root, '.agents/skills/adw/SKILL.md');
+    const yaml = path.join(root, '.agents/skills/adw/agents/openai.yaml');
     quiet(() => writeSelected(renderAll(root), root, ['codex', 'vibe']));
     assert.ok(fs.existsSync(skill) && fs.existsSync(yaml));
     quiet(() => writeSelected(renderAll(root), root, ['vibe']));
@@ -810,7 +826,7 @@ test('dropping vibe while codex stays deletes nothing', () => {
     quiet(() => writeSelected(renderAll(root), root, ['codex', 'vibe']));
     const r = quiet(() => writeSelected(renderAll(root), root, ['codex']));
     assert.deepEqual(r.deleted, []);
-    assert.ok(fs.existsSync(path.join(root, '.agents/skills/agent-dev/SKILL.md')));
+    assert.ok(fs.existsSync(path.join(root, '.agents/skills/adw/SKILL.md')));
   } finally { cleanup(); }
 });
 
@@ -840,7 +856,7 @@ test('removeUnselected deletes banner files and emptied dirs', () => {
     assert.ok(r.deleted.length > 0);
     assert.deepEqual(r.kept, []);
     assert.ok(!fs.existsSync(path.join(root, '.opencode')));
-    assert.ok(!fs.existsSync(path.join(root, '.agents/skills/agent-dev')));
+    assert.ok(!fs.existsSync(path.join(root, '.agents/skills/adw')));
     assert.ok(fs.existsSync(path.join(root, '.agents/includes')));
     assert.ok(fs.existsSync(show));
     assert.ok(fs.existsSync(root));
@@ -854,7 +870,7 @@ test('removeUnselected keeps a file without the banner', () => {
     quiet(() => writeAll(outputs, root));
     const { unselected } = partitionOutputs(outputs, ['claude-code']);
     // a banner naming another package is not ours either
-    const other = unselected.find((o) => o.path === '.opencode/skills/agent-dev/SKILL.md');
+    const other = unselected.find((o) => o.path === '.opencode/skills/adw/SKILL.md');
     fs.writeFileSync(path.join(root, other.path), 'DO NOT EDIT — generated from other-pkg@1.0.0\n');
     assert.ok(removeUnselected([other], root).kept.includes(other.path));
     const unit = unselected.find((o) => o.path === '.opencode/skills/adr/SKILL.md');
@@ -959,14 +975,14 @@ test('checkAll ignores an unselected file without the banner and an unselected m
   } finally { cleanup(); }
 });
 
-test('agent-dev reads its own harness\'s show-me copy', () => {
+test('adw reads its own harness\'s show-me copy', () => {
   const { root, cleanup } = tmpProject();
   try {
     const outputs = renderAll(root);
     const body = (p) => outputs.find((o) => o.path === p).content;
-    assert.match(body(path.join('.claude', 'skills', 'agent-dev', 'SKILL.md')), /\.claude\/skills\/show-me\/SKILL\.md/);
+    assert.match(body(path.join('.claude', 'skills', 'adw', 'SKILL.md')), /\.claude\/skills\/show-me\/SKILL\.md/);
     for (const dir of ['.agents', '.opencode']) {
-      const p = path.join(dir, 'skills', 'agent-dev', 'SKILL.md');
+      const p = path.join(dir, 'skills', 'adw', 'SKILL.md');
       const found = outputs.find((o) => o.path === p);
       assert.ok(found, `${p} is rendered`);
       assert.match(found.content, /\.agents\/skills\/show-me\/SKILL\.md/);

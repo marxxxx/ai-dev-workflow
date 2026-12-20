@@ -6,16 +6,16 @@
 // Secrets are never written here: ${localEnv:NAME} reads them from your shell when the container starts.
 {
   "name": "ai-dev-workflow",
-  "image": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:deba12d89eaaa250904ac6756aa3365dee05cd5c566ead11a21f737296699bcd",
+  "image": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:ff70eac50475007dafd7bd178008df064c30f0015e08d1f7128ceba3091090ab",
   "features": {
     "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.20": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/claude-code:1.0.2": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.2": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.2": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/claude-code:1.0.4": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.3": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.3": {},
     "ghcr.io/marxxxx/ai-dev-workflow/superpowers:1.0.2": {},
     "ghcr.io/marxxxx/ai-dev-workflow/serena:1.0.5": {},
     "ghcr.io/marxxxx/ai-dev-workflow/playwright:1.0.2": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/context7:1.0.2": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/context7:1.0.3": {},
     "ghcr.io/marxxxx/ai-dev-workflow/github-cli:1.0.0": {}
   },
   "remoteUser": "dev",

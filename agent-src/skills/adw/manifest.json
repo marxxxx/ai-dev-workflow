@@ -1,0 +1,16 @@
+{
+  "name": "adw",
+  "description": "Implement a {{project.name}} change end-to-end with the superpowers workflow, optionally starting from a ticket. Use when the user runs /adw or $adw, with or without a ticket id.",
+  "platforms": {
+    "claude": {},
+    "codex": {},
+    "opencode": {},
+    "vibe": {}
+  },
+  "interface": {
+    "display_name": "{{project.name}} ADW",
+    "short_description": "Ticket to PR with the superpowers workflow",
+    "default_prompt": "Use $adw to implement this {{project.name}} change (optionally: ticket <id>)."
+  },
+  "tokens": {}
+}

@@ -42,7 +42,7 @@ tea comments add --login "{{ticketing.gitea.login}}" --repo {{repo.slug}} <numbe
 
 ## Post the spec
 
-Post the condensed scope (`agent-dev` section 2, **Scope agreed**) as a readable comment: the
+Post the condensed scope (`adw` skill, section 2, **Scope agreed**) as a readable comment: the
 heading, then the summary and any views. No spec or plan path.
 
 ```bash
@@ -64,7 +64,7 @@ labels exist; if one is missing, ask the human to create it.
 | Label | Meaning |
 |---|---|
 | `{{status.new}}` | Ready to build |
-| `{{status.in-progress}}` | agent-dev is working on it |
+| `{{status.in-progress}}` | adw is working on it |
 | `{{status.review}}` | Work finished; awaiting human review and acceptance |
 
 ```bash

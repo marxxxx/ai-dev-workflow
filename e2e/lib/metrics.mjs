@@ -116,7 +116,7 @@ function vibeTools(trialDir) {
     .map((e) => ({ name: e.detail.toolName, status: e.state?.status, input: e.detail.input ?? {} }));
 }
 
-// The entry skills agent-dev names; loading one of them is the proof that superpowers is active.
+// The entry skills the adw skill names; loading one of them is the proof that superpowers is active.
 export const SUPERPOWERS_ENTRY_SKILLS = ['brainstorming', 'writing-plans'];
 
 export function targetTokens(harness, trialDir) {
@@ -285,7 +285,7 @@ export function e2ePerformed(harness, trialDir, port) {
   return [...toolCalls(harness, trialDir), ...codexMcp].some((c) => PLAYWRIGHT_NAV.test(c.name + c.text) && url.test(c.text)) ? 1 : 0;
 }
 
-// agent-dev's spec/plan review hook: the agent read show-me's SKILL.md (user-invoked only, so read as a file).
+// The adw skill's spec/plan review hook: the agent read show-me's SKILL.md (user-invoked only, so read as a file).
 // Vibe may also load it with its skill tool (skill.read), which names the skill instead of the file.
 export function showMeRead(harness, trialDir) {
   return toolCalls(harness, trialDir).some((c) => /show-me[\\/]+SKILL\.md/.test(c.text)

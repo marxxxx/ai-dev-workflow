@@ -31,7 +31,7 @@ BODY_EOF
 
 ## Post the spec
 
-Post the condensed scope (`agent-dev` section 2, **Scope agreed**) as a readable comment: the
+Post the condensed scope (`adw` skill, section 2, **Scope agreed**) as a readable comment: the
 heading, then the summary and any views. No spec or plan path.
 
 ```bash
@@ -49,7 +49,7 @@ Status is a label; a transition swaps the old label for the new one.
 | Label | Meaning |
 |---|---|
 | `{{status.new}}` | Ready to build |
-| `{{status.in-progress}}` | agent-dev is working on it |
+| `{{status.in-progress}}` | adw is working on it |
 | `{{status.review}}` | Work finished; awaiting human review and acceptance |
 
 ```bash

@@ -1,7 +1,7 @@
-// agent-dev contract checks, evaluated from the Gitea state after a trial. Never asserts on
+// adw skill contract checks, evaluated from the Gitea state after a trial. Never asserts on
 // superpowers internals.
 const starts = (b, t) => b.trimStart().startsWith(`## ${t}`);
-// A spec or plan path as superpowers writes them; agent-dev never names one on the ticket.
+// A spec or plan path as superpowers writes them; the adw skill never names one on the ticket.
 const DOC_PATH = /\b(?:specs|plans)\/[\w.-]+\.md\b/;
 // Diff headers: a path with special characters is quoted ("a/caf\303\251.md"), one with spaces is not.
 const PLAN_IN_DIFF = /^diff --git (?:.* )?"?a\/(?:.*\/)?plans\/.*\.md"?(?: |$)/m;
@@ -14,24 +14,24 @@ export function addedText(diff, fileRe) {
     .join('\n');
 }
 
-// True when a .adw/project.json text records agent-dev's remembered "discard the plan" answer.
+// True when a .adw/project.json text records the adw skill's remembered "discard the plan" answer.
 export function discardPlanRecorded(projectJson) {
   try { return JSON.parse(projectJson)?.agentDev?.discardPlan === true; } catch { return false; }
 }
 
-// The harnesses whose agent-dev skill a file list (the seeded first commit's tree) holds. Codex and Vibe read the same
+// The harnesses whose adw skill a file list (the seeded first commit's tree) holds. Codex and Vibe read the same
 // .agents skill; only Codex's has agents/openai.yaml next to it.
 export function harnessesInTree(files) {
   const tree = new Set(files);
-  const skill = (dir) => tree.has(`${dir}/skills/agent-dev/SKILL.md`);
+  const skill = (dir) => tree.has(`${dir}/skills/adw/SKILL.md`);
   return [
     ...(skill('.claude') ? ['claude-code'] : []),
-    ...(skill('.agents') ? [tree.has('.agents/skills/agent-dev/agents/openai.yaml') ? 'codex' : 'vibe'] : []),
+    ...(skill('.agents') ? [tree.has('.agents/skills/adw/agents/openai.yaml') ? 'codex' : 'vibe'] : []),
     ...(skill('.opencode') ? ['opencode'] : []),
   ];
 }
 
-// `worktrees`: how many worktrees the agent's checkout has (`git worktree list`); agent-dev works in place.
+// `worktrees`: how many worktrees the agent's checkout has (`git worktree list`); the adw skill works in place.
 // `seedHarnesses`: harnessesInTree of the seeded first commit; a single-harness project has exactly one.
 // `projectJson`: the PR head's .adw/project.json text ('' when absent). `plansLeft`: plan files left
 // untracked or ignored in the agent's checkout; a discarded plan is deleted, not only kept out of the PR.

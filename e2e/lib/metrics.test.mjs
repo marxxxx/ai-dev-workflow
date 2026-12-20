@@ -110,7 +110,7 @@ test('showMeRead detects a read of the show-me SKILL.md in every harness', () =>
     for (const [h, make] of makers) {
       const without = make(tmp());
       const withRead = make(tmp(), { read: '.agents/skills/show-me/SKILL.md' });
-      const other = make(tmp(), { read: '.agents/skills/agent-dev/SKILL.md' });
+      const other = make(tmp(), { read: '.agents/skills/adw/SKILL.md' });
       dirs.push(without, withRead, other);
       assert.equal(showMeRead(h, without), 0, h);
       assert.equal(showMeRead(h, withRead), 1, h);
@@ -206,7 +206,7 @@ test('opencode superpowersActive needs a successful superpowers skill call', () 
   const cases = [
     [[], false],
     [[{ id: 'superpowers:brainstorming', status: 'error' }], false],
-    [[{ id: 'agent-dev', status: 'completed' }], false],
+    [[{ id: 'adw', status: 'completed' }], false],
     [[{ id: 'brainstorming', status: 'completed' }], true],
     [[{ id: 'writing-plans', status: 'completed' }], true],
   ];

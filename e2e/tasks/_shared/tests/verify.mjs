@@ -62,7 +62,7 @@ write('plans-left.txt', plansRun.ok ? plansLeft.join('\n') : plansRun.out);
 const hostRun = run('/workspace', 'git', ['-c', 'safe.directory=*', '--git-dir', '/tmp/adw-outbox.git', 'for-each-ref', '--format=%(refname:short)', 'refs/heads']);
 const hostBranches = hostRun.ok ? hostRun.out.split('\n').filter(Boolean) : [];
 write('host-branches.txt', hostRun.ok ? hostBranches.join('\n') : hostRun.out);
-// The harnesses whose agent-dev skill the seeded first commit holds: a single-harness project has only its own.
+// The harnesses whose adw skill the seeded first commit holds: a single-harness project has only its own.
 const rootRun = run('/workspace', 'git', ['-c', 'safe.directory=*', 'rev-list', '--max-parents=0', 'HEAD']);
 const rootCommit = rootRun.ok ? rootRun.out.split('\n').find(Boolean) : undefined;
 const treeRun = rootCommit ? run('/workspace', 'git', ['-c', 'safe.directory=*', 'ls-tree', '-r', '--name-only', rootCommit]) : rootRun;

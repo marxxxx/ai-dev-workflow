@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository.
 
 ## What this repo is
 
-A **generator**, not an application. It renders a lean `agent-dev` skill (a thin wrapper around the
+A **generator**, not an application. It renders a lean `adw` skill (a thin wrapper around the
 [superpowers](https://github.com/obra/superpowers) workflow) for **Claude Code**, **Codex**,
 **OpenCode** and, opt-in, **Mistral Vibe** from one canonical source (`agent-src/`) plus a small per-project config
 (`.adw/project.json` in the consuming project). Zero-dependency Node (builtins only, `>=24`),
@@ -125,7 +125,7 @@ pipeline: **config → tokens → units → renderers → outputs**.
   services of its own also gets a `.devcontainer/compose.yml`). It reports every element it cannot translate and then keeps
   the old files; once everything moved, `upgrade` retires them. Obsolete `.adw/.env` keys are commented out, never deleted.
 - **`e2e/local/`** — the `adw e2e` command (`cli.mjs`, dispatched from `generate.mjs`): replays
-  `agent-dev` on a consumer project's real ticket in a throwaway clone on the `file` backend, on the project's
+  the `adw` skill on a consumer project's real ticket in a throwaway clone on the `file` backend, on the project's
   Dev Container image (`devcontainer build`) plus a locally built layer with `acpx` (`image.mjs`, `e2e/local/image/`;
   its pins derive from `inventory.json` `e2eNpmPackages`). Trials keep binding their throwaway checkout (the label's host git and outbox mounts are masked in image mode). Each trial and judge gets its own dev container
   (`devcontainer up` with an override config, no published ports; `devcontainer.mjs`), driven by `docker exec` and removed
@@ -139,12 +139,12 @@ pipeline: **config → tokens → units → renderers → outputs**.
   *printed*, never installed or documented with install steps — except the pinned skills of
   `skills.mjs`, which it offers to install.
 
-Units: three skills. `agent-dev` adds only the ticket edges around the unmodified superpowers chain:
+Units: three skills. The `adw` skill adds only the ticket edges around the unmodified superpowers chain:
 `in-progress` at the start, the approved spec as a comment, and the implementation summary, cost
 summary and `review` at the end, plus the architecture-decision hooks. `adr` records, supersedes
-and backfills architecture decision records; `agent-dev` calls it, and users can invoke it directly.
+and backfills architecture decision records; the `adw` skill calls it, and users can invoke it directly.
 `architecture` creates, updates and checks the C4 diagrams (Mermaid flowcharts: context, containers,
-deployment, components) in a project's `docs/architecture/`, every fact sourced or marked `inferred — confirm`; `agent-dev` runs it
+deployment, components) in a project's `docs/architecture/`, every fact sourced or marked `inferred — confirm`; the `adw` skill runs it
 when the agreed scope records an ADR or an architecture change.
 It names only entry skills, by bare id (OpenCode 2 cannot resolve `superpowers:<skill>`) — the
 superpowers `brainstorming` skill, plus `writing-plans` when resuming an in-progress ticket whose spec
@@ -198,7 +198,7 @@ or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer 
 ## E2E self-test (`e2e/`)
 
 Hand-maintained, not generated. The Harbor tasks build `FROM` the local test images (`node docker/build.mjs` first). The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
-`agent-dev` workflow through Harbor (pinned in `e2e/config.json`) in all four harnesses (`vibe` runs `mistral-large-4-0` with the Mistral key from the OpenCode credentials; cost is `null`; each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the agent-dev skill) and on
+`adw` workflow through Harbor (pinned in `e2e/config.json`) in all four harnesses (`vibe` runs `mistral-large-4-0` with the Mistral key from the OpenCode credentials; cost is `null`; each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the adw skill) and on
 every task in `config.tasks` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) with a
 simulated user and a throwaway Gitea; results land in
 `docs/adw-e2e/<ts>/<task>/<harness>/`. Stack-neutral task files live once in `e2e/tasks/_shared/` and
@@ -206,7 +206,7 @@ are mirrored into each task (git-ignored copies). An agentic verifier judges eac
 against `acceptance-criteria.md`, and a review judge with read access scores the code;
 `node e2e/run.mjs calibrate` checks both on known variants. Runs use subscription logins and are
 triggered locally, never in CI; the `e2e/lib` and verifier unit tests run in `npm test`. Checks cover
-only `agent-dev`'s own contract and observable outcomes — never superpowers internals. Python is
+only the `adw` skill's own contract and observable outcomes — never superpowers internals. Python is
 allowed only in `e2e/agents/` (Harbor custom agents). See `docs/adw-e2e/README.md`.
 
 ## Conventions
@@ -225,7 +225,7 @@ allowed only in `e2e/agents/` (Harbor custom agents). See `docs/adw-e2e/README.m
 - **LF line endings** everywhere.
 - Shared guidance goes in `body.md`; `overlays/<platform>.md` only for genuinely platform-specific
   mechanics (none today).
-- A consuming project's `AGENTS.md` / `CLAUDE.md` are hand-owned and never generated; `agent-dev`'s
+- A consuming project's `AGENTS.md` / `CLAUDE.md` are hand-owned and never generated; the `adw` skill's
   optional e2e check reads its End-to-end testing section instead of shipping start/stop scripts.
 
 ## TDD Workstyle

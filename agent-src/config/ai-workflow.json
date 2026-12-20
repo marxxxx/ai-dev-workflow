@@ -20,7 +20,7 @@
         "label": "status:in-progress",
         "frontmatter": "in-progress",
         "azureState": "Doing",
-        "meaning": "agent-dev is working on it",
+        "meaning": "adw is working on it",
         "next": "review"
       },
       {

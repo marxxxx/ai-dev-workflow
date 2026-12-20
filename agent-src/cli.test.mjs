@@ -12,9 +12,9 @@ import { runCli, runCliViaSymlink, canSymlink, tmpProject, makeTmpRoot, MINIMAL_
 
 // A representative sample of the files each backend/platform emits.
 const SPOT_CHECK = [
-  path.join('.claude', 'skills', 'agent-dev', 'SKILL.md'),
-  path.join('.agents', 'skills', 'agent-dev', 'SKILL.md'),
-  path.join('.opencode', 'skills', 'agent-dev', 'SKILL.md'),
+  path.join('.claude', 'skills', 'adw', 'SKILL.md'),
+  path.join('.agents', 'skills', 'adw', 'SKILL.md'),
+  path.join('.opencode', 'skills', 'adw', 'SKILL.md'),
   path.join('.agents', 'includes', 'cost.md'),
   path.join('.agents', 'includes', 'ticketing.md'),
 ];
@@ -27,7 +27,7 @@ test('generate writes all platform files with no leftover placeholders', () => {
     for (const rel of SPOT_CHECK) {
       assert.ok(fs.existsSync(path.join(root, rel)), `missing ${rel}`);
     }
-    const sample = fs.readFileSync(path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md'), 'utf8');
+    const sample = fs.readFileSync(path.join(root, '.claude', 'skills', 'adw', 'SKILL.md'), 'utf8');
     assert.doesNotMatch(sample, /\{\{.*?\}\}/, 'unresolved placeholder leaked into output');
   } finally {
     cleanup();
@@ -40,7 +40,7 @@ test('check passes right after generate, fails after a file is mutated', () => {
     assert.equal(runCli(['generate', '--root', root]).status, 0);
     assert.equal(runCli(['check', '--root', root]).status, 0);
 
-    const target = path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md');
+    const target = path.join(root, '.claude', 'skills', 'adw', 'SKILL.md');
     fs.writeFileSync(target, 'tampered\n');
     const { status, stderr } = runCli(['check', '--root', root]);
     assert.equal(status, 1);
@@ -104,7 +104,7 @@ test('init prints the dependencies with links and no install instructions', () =
     assert.match(stdout, /https:\/\/github\.com\/obra\/superpowers/);
     assert.match(stdout, /https:\/\/github\.com\/oraios\/serena/);
     assert.match(stdout, /https:\/\/github\.com\/microsoft\/playwright-mcp/);
-    assert.match(stdout, /Required:\n\s+superpowers/, 'agent-dev cannot run without superpowers');
+    assert.match(stdout, /Required:\n\s+superpowers/, 'adw cannot run without superpowers');
     assert.match(stdout, /https:\/\/github\.com\/upstash\/context7/);
 
     // Installing is the user's job — the old setup doc's per-harness recipes must not come back.
@@ -270,6 +270,65 @@ test('upgrade removes the legacy files and config keys, keeps other skills, and 
   }
 });
 
+test('upgrade renames agent-dev to adw: old skill deleted, customization moved and applied', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const old = path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md');
+    fs.mkdirSync(path.dirname(old), { recursive: true });
+    fs.writeFileSync(old, '<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.47.0 -->\n\nold\n');
+    const custom = path.join(root, '.adw', 'custom', 'skills', 'agent-dev', 'append.md');
+    fs.mkdirSync(path.dirname(custom), { recursive: true });
+    fs.writeFileSync(custom, 'House rule for {{project.name}}.\n');
+    const { status, stdout, stderr } = runCli(['upgrade', '--root', root]);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /Moved \.adw\/custom\/skills\/agent-dev → \.adw\/custom\/skills\/adw/);
+    assert.match(stdout, /Deleted \.claude\/skills\/agent-dev\/SKILL\.md/);
+    assert.ok(!fs.existsSync(path.join(root, '.claude', 'skills', 'agent-dev')));
+    const skill = fs.readFileSync(path.join(root, '.claude', 'skills', 'adw', 'SKILL.md'), 'utf8');
+    assert.match(skill, /House rule for Test Project\./);
+    assert.match(skill, /\+ \.adw\/custom\/skills\/adw -->/);
+    assert.equal(runCli(['check', '--root', root]).status, 0, 'upgrade leaves the project up to date');
+    assert.doesNotMatch(runCli(['upgrade', '--root', root]).stdout, /Moved /, 'a second upgrade moves nothing');
+  } finally {
+    cleanup();
+  }
+});
+
+test('generate and check point a project with the old agent-dev skill at upgrade, keeping their exit status', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const old = path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md');
+    fs.mkdirSync(path.dirname(old), { recursive: true });
+    fs.writeFileSync(old, '<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.47.0 -->\n\nold\n');
+    for (const command of ['generate', 'check']) {
+      const { status, stderr } = runCli([command, '--root', root]);
+      assert.equal(status, 0, `${command}: ${stderr}`);
+      assert.match(stderr, /\.claude\/skills\/agent-dev\/SKILL\.md .*run `upgrade`/, command);
+    }
+    assert.ok(fs.existsSync(old), 'generate deletes nothing it does not own now');
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade keeps both custom dirs when agent-dev and adw are both customized', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    for (const name of ['agent-dev', 'adw']) {
+      const f = path.join(root, '.adw', 'custom', 'skills', name, 'append.md');
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, `${name}\n`);
+    }
+    const { status, stderr } = runCli(['upgrade', '--root', root]);
+    assert.equal(status, 0, stderr);
+    assert.match(stderr, /Kept \.adw\/custom\/skills\/agent-dev: \.adw\/custom\/skills\/adw exists too/);
+    assert.doesNotMatch(stderr, /belongs to the removed workflow/);
+    for (const name of ['agent-dev', 'adw']) assert.ok(fs.existsSync(path.join(root, '.adw', 'custom', 'skills', name, 'append.md')));
+  } finally {
+    cleanup();
+  }
+});
+
 test('upgrade records the harness selection in .adw/project.json', () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {
@@ -297,7 +356,7 @@ test('upgrade --dry-run reports the changes and writes nothing', () => {
     assert.equal(status, 0);
     for (const rel of legacy) assert.ok(fs.existsSync(path.join(root, rel)), `${rel} must survive`);
     assert.equal(fs.readFileSync(path.join(root, PROJECT_FILE), 'utf8'), before);
-    assert.ok(!fs.existsSync(path.join(root, '.claude', 'skills', 'agent-dev')), 'dry run generates nothing');
+    assert.ok(!fs.existsSync(path.join(root, '.claude', 'skills', 'adw')), 'dry run generates nothing');
     assert.match(stdout, /developer\.md/);
   } finally {
     cleanup();
@@ -375,7 +434,7 @@ test('upgrade still succeeds when the show-me install fails, and prints the manu
     assert.equal(status, 0);
     assert.match(stderr, /show-me could not be installed/);
     assert.match(stderr, /npx --yes skills@/);
-    assert.ok(fs.existsSync(path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md')), 'generation still happened');
+    assert.ok(fs.existsSync(path.join(root, '.claude', 'skills', 'adw', 'SKILL.md')), 'generation still happened');
   } finally {
     cleanup();
   }
@@ -473,7 +532,7 @@ test('upgrade moves the old layout, prints each change, then generates', () => {
     assert.match(stdout, /Added \.adw\/\.env to \.gitignore/);
     assert.match(stdout, /Replaced ai-dev\.sh with adw\.sh in \.gitattributes/);
     assert.match(stdout, /See \.adw\/README\.md for the container setup\./);
-    assert.ok(fs.existsSync(path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(root, '.claude', 'skills', 'adw', 'SKILL.md')));
     assert.ok(!fs.existsSync(path.join(root, 'ai-project.json')));
     assert.equal(runCli(['check', '--root', root]).status, 0);
   } finally {
@@ -752,7 +811,7 @@ test('upgrade migrates an image-shape compose project and deletes the old files'
     assert.match(stdout, /Deleted adw\.sh \(the launchers are generated now\)/);
     assert.match(stdout, /AGENT_IMAGE is set/);
     assert.match(stdout, /update them by hand:\n {2}- README\.md\n/);
-    assert.ok(existsRel(root, '.claude/skills/agent-dev/SKILL.md'), 'generated');
+    assert.ok(existsRel(root, '.claude/skills/adw/SKILL.md'), 'generated');
     assert.equal(readRel(root, 'README.md').includes('.adw/compose.yml'), true, 'docs are listed, never edited');
     const check = runCli(['check', '--root', root]);
     assert.equal(check.status, 0, check.stderr);
