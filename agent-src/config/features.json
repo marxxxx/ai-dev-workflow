@@ -4,10 +4,10 @@
   "base": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:ff70eac50475007dafd7bd178008df064c30f0015e08d1f7128ceba3091090ab",
   "devcontainerCli": "0.93.0",
   "features": {
-    "azure-cli": "1.0.3",
+    "azure-cli": "1.0.4",
     "claude-code": "1.0.4",
     "codex": "1.0.3",
-    "context7": "1.0.2",
+    "context7": "1.0.3",
     "docker-in-docker": "1.0.1",
     "dotnet-stack": "1.0.4",
     "github-cli": "1.0.0",
