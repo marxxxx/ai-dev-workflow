@@ -1,6 +1,7 @@
-// Upgrade from the ≤0.22 multi-agent workflow: delete the generated files of the units and includes
-// 0.23 removed, and strip .adw/project.json keys nothing reads anymore. `generate` only ever writes,
-// so without this the old subagents and skills keep loading next to agent-dev.
+// Upgrade from earlier versions: delete the generated files of the units and includes 0.23 removed
+// and of the units renamed since (agent-dev → adw in 0.48), move a renamed unit's .adw/custom/ dir,
+// and strip .adw/project.json keys nothing reads anymore. `generate` only ever writes, so without
+// this the old subagents and skills keep loading next to adw.
 //
 // Only files carrying the generator's banner for that exact unit are deleted — a hand-written file
 // that happens to share a name is kept. Project-owned leftovers (.adw/custom/, scaffolded e2e
@@ -19,6 +20,11 @@ export const OBSOLETE_UNITS = {
   skills: ['dev-cycle', 'product-architect'],
 };
 export const OBSOLETE_INCLUDES = ['e2e-runtime', 'handoff'];
+// Old unit name → new: the old generated files go like a removed unit's, its .adw/custom/ dir moves.
+export const RENAMED_UNITS = {
+  skills: { 'agent-dev': 'adw' },
+};
+const OLD_SKILL_NAMES = [...OBSOLETE_UNITS.skills, ...Object.keys(RENAMED_UNITS.skills)];
 
 // Dotted .adw/project.json paths: dropped by 0.23 (branchPattern, the review/QA states), older
 // leftovers (itemNoun, the e2e script keys, app, handoff) and identity fields no rendered output uses anymore.
@@ -55,7 +61,7 @@ export function obsoleteOutputs() {
       { path: path.join('.opencode', 'agents', `${name}.md`), source },
     );
   }
-  for (const name of OBSOLETE_UNITS.skills) {
+  for (const name of OLD_SKILL_NAMES) {
     const source = `agent-src/skills/${name}`;
     out.push(
       { path: path.join('.claude', 'skills', name, 'SKILL.md'), source },
@@ -72,7 +78,7 @@ export function obsoleteOutputs() {
 
 /** Unit dirs that only existed for removed skills, deepest first. */
 function obsoleteUnitDirs() {
-  return OBSOLETE_UNITS.skills.flatMap((name) => [
+  return OLD_SKILL_NAMES.flatMap((name) => [
     path.join('.agents', 'skills', name, 'agents'),
     path.join('.agents', 'skills', name),
     path.join('.claude', 'skills', name),
@@ -136,6 +142,29 @@ export function pruneProjectConfig(config) {
   // A legacy-only e2e block is left empty: drop it, not adw e2e's settings.
   if (removed.some((k) => k.startsWith('e2e.')) && Object.keys(copy.e2e).length === 0) delete copy.e2e;
   return { config: copy, removed };
+}
+
+/**
+ * Move each renamed unit's .adw/custom/ dir to the new name. When both exist, nothing moves and the
+ * pair is listed in `conflicts`. Returns project-relative { moved, conflicts } pairs.
+ */
+export function moveRenamedCustom(projectRoot, { dryRun = false } = {}) {
+  const moved = [];
+  const conflicts = [];
+  for (const [type, names] of Object.entries(RENAMED_UNITS)) {
+    for (const [oldName, newName] of Object.entries(names)) {
+      const from = path.join(CUSTOM_DIR, type, oldName);
+      const to = path.join(CUSTOM_DIR, type, newName);
+      if (!fs.existsSync(path.join(projectRoot, from))) continue;
+      if (fs.existsSync(path.join(projectRoot, to))) {
+        conflicts.push({ from, to });
+        continue;
+      }
+      if (!dryRun) fs.renameSync(path.join(projectRoot, from), path.join(projectRoot, to));
+      moved.push({ from, to });
+    }
+  }
+  return { moved, conflicts };
 }
 
 /** Strip obsolete keys from the project's .adw/project.json; rewrites it only when something changed. */

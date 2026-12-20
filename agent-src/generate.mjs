@@ -44,7 +44,7 @@ import { argValue, CERTS_DIR, COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, LAUNCH
 import { assertCurrentLayout, migrateLayout } from './lib/layout.mjs';
 import { cmdInit } from './lib/onboard.mjs';
 import { renderAll, partitionOutputs, writeSelected, checkAll } from './lib/pipeline.mjs';
-import { removeObsoleteOutputs, cleanProjectConfig, recordHarnesses, findCustomLeftovers } from './lib/upgrade.mjs';
+import { removeObsoleteOutputs, cleanProjectConfig, recordHarnesses, findCustomLeftovers, moveRenamedCustom } from './lib/upgrade.mjs';
 import { syncSkills, skillWarnings, reportSkills } from './lib/skills.mjs';
 import { readJson } from './lib/config.mjs';
 import { harnessFeatureWarnings, selectedHarnesses } from './lib/harnesses.mjs';
@@ -209,6 +209,12 @@ function upgrade(projectRoot, dryRun) {
     console.error(`Conflict: ${from} and ${to} both exist; left both in place. Merge them by hand, delete ${from}, then run upgrade again.`);
   }
   if (conflicts.length) return 1;
+  // Before anything renders: a renamed unit's customization applies under its new name.
+  const renamed = moveRenamedCustom(projectRoot, { dryRun });
+  for (const { from, to } of renamed.moved) console.log(`${dryRun ? 'Would move' : 'Moved'} ${from} → ${to}`);
+  for (const { from, to } of renamed.conflicts) {
+    console.warn(`Kept ${from}: ${to} exists too; merge it into ${to} by hand, then delete ${from}.`);
+  }
   if (changes.length && (fs.existsSync(path.join(projectRoot, README_FILE)) || changes.some((c) => c.to === README_FILE))) {
     console.log(`See ${README_FILE} for the container setup.`);
   }
@@ -273,7 +279,7 @@ function upgrade(projectRoot, dryRun) {
   for (const rel of findCustomLeftovers(projectRoot)) {
     console.warn(`Note: ${rel} belongs to the removed workflow; it is project-owned, so review and delete it yourself.`);
   }
-  if (deleted.length === 0 && removed.length === 0 && !recorded) console.log('Nothing obsolete found.');
+  if (deleted.length === 0 && removed.length === 0 && !recorded && renamed.moved.length === 0) console.log('Nothing obsolete found.');
   // The old compose files and launchers go only now that the outputs rendered, right before they are written.
   for (const rel of compose.deleted) {
     fs.rmSync(path.join(projectRoot, rel), { force: true });

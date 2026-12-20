@@ -50,6 +50,23 @@ test('sandbox switches to the file backend, generates, and isolates the remote',
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a base commit from before the adw rename replays with its customization under the new name', () => {
+  const { dir, root } = makeRepo(AZURE);
+  try {
+    for (const [rel, text] of [['.adw/custom/skills/agent-dev/append.md', 'Old custom.\n'],
+      ['.claude/skills/agent-dev/SKILL.md', '<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.47.0 -->\n\nold\n']]) {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), text);
+    }
+    g(['add', '-A'], root);
+    g([...COMMIT, 'commit', '-qm', 'customized'], root);
+    const base = g(['rev-parse', 'HEAD'], root);
+    const { work } = createSandbox({ root, baseCommit: base, ticket: 7, ticketText: TICKET, trialDir: path.join(dir, 'trial') });
+    assert.match(readFileSync(path.join(work, '.claude/skills/adw/SKILL.md'), 'utf8'), /Old custom\./);
+    assert.ok(!existsSync(path.join(work, '.claude/skills/agent-dev')));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('the work clone takes no host template hooks and keeps only main', () => {
   const { dir, root, base } = makeRepo(null);
   try {
