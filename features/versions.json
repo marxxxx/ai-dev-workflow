@@ -4,8 +4,8 @@
     "hash": "sha256:e13b89e7cbdd6e7cc35567c3ec6d32a5859c73ecbd08f75e38ac3f0bd748619f"
   },
   "claude-code": {
-    "version": "1.0.3",
-    "hash": "sha256:651f496c578c2905493a0fc96a87e4df8d402d7e61774696202c3343dca04a1b"
+    "version": "1.0.4",
+    "hash": "sha256:6088dd21da9bf0822b29856b68a3d8209405715245d01a48fac46694b16f265f"
   },
   "codex": {
     "version": "1.0.3",
@@ -28,8 +28,8 @@
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
   "mistral-vibe": {
-    "version": "1.0.3",
-    "hash": "sha256:809268e16ab8bda3089f4813aa3da6dff462d2a2aa5a06ba0b8e7a0cf4f03cf7"
+    "version": "1.0.4",
+    "hash": "sha256:686b8b516be3b213f4addd910e53b45b7273ab6cac278055a34a3d3068e0af41"
   },
   "node-stack": {
     "version": "1.0.3",

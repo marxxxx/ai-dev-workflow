@@ -5,13 +5,13 @@
   "devcontainerCli": "0.93.0",
   "features": {
     "azure-cli": "1.0.4",
-    "claude-code": "1.0.3",
+    "claude-code": "1.0.4",
     "codex": "1.0.3",
     "context7": "1.0.3",
     "docker-in-docker": "1.0.1",
     "dotnet-stack": "1.0.4",
     "github-cli": "1.0.0",
-    "mistral-vibe": "1.0.3",
+    "mistral-vibe": "1.0.4",
     "node-stack": "1.0.3",
     "opencode": "1.0.3",
     "playwright": "1.0.2",
@@ -23,7 +23,7 @@
   "harnesses": {
     "claude-code": {
       "package": "@anthropic-ai/claude-code",
-      "version": "2.1.352"
+      "version": "2.1.353"
     },
     "codex": {
       "package": "@openai/codex",
@@ -35,7 +35,7 @@
     },
     "mistral-vibe": {
       "package": "mistral-vibe",
-      "version": "3.2.5",
+      "version": "3.2.7",
       "registry": "pypi"
     }
   }
