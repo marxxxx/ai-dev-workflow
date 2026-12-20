@@ -1,6 +1,6 @@
 # agent-src — single source of truth for agent & skill definitions
 
-The `agent-dev` skill (and any future skill or subagent) definitions for Claude Code, Codex, OpenCode and Mistral Vibe are **generated** from
+The `adw` skill (and any future skill or subagent) definitions for Claude Code, Codex, OpenCode and Mistral Vibe are **generated** from
 the canonical sources in this directory. No tool reads `agent-src/` at runtime; it exists only to
 generate the per-platform files.
 
@@ -40,7 +40,7 @@ agent-src/
     ticketing-gitea.md         # … — Gitea (tea CLI, verified vs. 0.16.0)
     ticketing-file.md          # … — file-based (.tickets/)
     ticketing-azure-devops.md  # … — Azure DevOps (@azure-devops/mcp)
-    cost.md                    # how agent-dev totals a run's ccusage sessions + posts the summary
+    cost.md                    # how the adw skill totals a run's ccusage sessions + posts the summary
   skills/<name>/
     body.md                    # shared SKILL body — uses {{token}}s; references the includes
     manifest.json              # name, description, platforms{}, interface{} (Codex openai.yaml)
@@ -64,7 +64,7 @@ the project can't accidentally desync skill-coupled values:
   `repository`, `git`, and the `ticketing` **backend choice** (`"github"` | `"file"` | `"gitea"` |
   `"azure-devops"`) plus the github/file/gitea/azureDevOps sub-configs. This file stays in the project across updates.
 - **`agent-src/config/ai-workflow.json`** ships **with the package** and is package-owned: the
-  `workflow.states` / `workflow.artifacts` (coupled to the `agent-dev` skill) and
+  `workflow.states` / `workflow.artifacts` (coupled to the `adw` skill) and
   `ticketing.includePath` (the fixed runtime convention). It updates with the package; projects
   don't edit it.
 
@@ -85,9 +85,9 @@ every body and to each manifest `description`/`interface` string:
 - `{{repo.slug}}`, `{{repo.defaultBranch}}`
 - `{{ticketing.include}}` (path agents read at runtime), `{{ticketing.backend}}`
 - `{{ticketing.dir}}`, `{{ticketing.metadataFile}}` — file backend only
-- `{{git.prTarget}}` (branch and PR names are fixed by `agent-dev`, derived from the ticket)
+- `{{git.prTarget}}` (branch and PR names are fixed by the `adw` skill, derived from the ticket)
 - `{{artifact.spec}}`, `{{artifact.implementationSummary}}`, `{{artifact.costSummary}}` — one per
-  key of `workflow.artifacts`; each is the title of a ticket comment `agent-dev` posts
+  key of `workflow.artifacts`; each is the title of a ticket comment the `adw` skill posts
 - `{{cost.include}}` — the cost-summary include path, package-owned like `{{ticketing.include}}`
 - `{{status.<id>}}` — resolves to the label (`status:new`) for github, gitea and azure-devops, or the
   file-frontmatter value (`new`) for file, depending on `ticketing.backend`. Used only inside the
@@ -112,13 +112,13 @@ The azure-devops backend additionally merges an `ado` server into the project's 
 `.codex/config.toml` and, with `vibe` selected, `.vibe/config.toml` (non-destructively).
 
 `AGENTS.md` (and `CLAUDE.md`) remain hand-owned, project-specific docs carrying the
-tech-stack/commands/conventions prose that `agent-dev` reads first. `init` does not scaffold or own
+tech-stack/commands/conventions prose that the `adw` skill reads first. `init` does not scaffold or own
 them; you create `AGENTS.md` with your coding agent's native `/init`. They are never regenerated or
 overwritten — unlike the platform files, which `generate` owns.
 
 A unit *may* also contain `overlays/<platform>.md`; the generator appends it to that platform's
 rendered body. This is the structural guarantee that platform-specific guidance does **not leak**
-between tools. None exist today: superpowers ships its own per-harness tool mappings, so `agent-dev`
+between tools. None exist today: superpowers ships its own per-harness tool mappings, so the `adw` skill
 needs no platform-specific guidance. Anything not genuinely platform-specific belongs in `body.md`.
 
 **Project overrides (`.adw/custom/`).** A consuming project can tailor any shipped unit without
@@ -155,7 +155,7 @@ Only the harnesses in `.adw/project.json` `harnesses` (default: `claude-code`, `
 
 | Source unit | → Claude (`claude-code`) | → Codex (`codex`) | → OpenCode (`opencode`) |
 |---|---|---|---|
-| `skills/agent-dev` | `.claude/skills/agent-dev/SKILL.md` | `.agents/skills/agent-dev/SKILL.md` + `…/agents/openai.yaml` | `.opencode/skills/agent-dev/SKILL.md` |
+| `skills/adw` | `.claude/skills/adw/SKILL.md` | `.agents/skills/adw/SKILL.md` + `…/agents/openai.yaml` | `.opencode/skills/adw/SKILL.md` |
 | `skills/adr` | `.claude/skills/adr/SKILL.md` | `.agents/skills/adr/SKILL.md` + `…/agents/openai.yaml` | `.opencode/skills/adr/SKILL.md` |
 | `skills/architecture` | `.claude/skills/architecture/SKILL.md` | `.agents/skills/architecture/SKILL.md` + `…/agents/openai.yaml` | `.opencode/skills/architecture/SKILL.md` |
 | `agents/<name>` (none ship today) | `.claude/agents/<name>.md` | `.codex/agents/<name>.toml` | `.opencode/agents/<name>.md` |

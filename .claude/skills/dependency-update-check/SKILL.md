@@ -63,7 +63,7 @@ entry only the commits under its `path`, e.g. `git log <old>..<new> -- plugins/s
 the change. An `agentSkills` update ships with the npm package, not the image: it reaches projects
 through `adw upgrade`, so it needs no image build. Judge it by what changes in the skill text:
 a renamed skill, a moved `SKILL.md`, or a dropped `disable-model-invocation` breaks or changes
-`agent-dev`'s show-me hook, so it is adjustable or needs a decision, never non-breaking.
+the `adw` skill's show-me hook, so it is adjustable or needs a decision, never non-breaking.
 
 For a serena / superpowers revision, read the whole range: take the commit count from
 `gh api repos/<owner>/<repo>/compare/<old>...<new>` (`total_commits`) and diff the `CHANGELOG.md`

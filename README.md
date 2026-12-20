@@ -1,6 +1,6 @@
 # ai-dev-workflow
 
-A lean AI development workflow for **Claude Code**, **Codex**, **OpenCode** and, opt-in, **Mistral Vibe**: one `agent-dev`
+A lean AI development workflow for **Claude Code**, **Codex**, **OpenCode** and, opt-in, **Mistral Vibe**: one `adw`
 skill that takes a change from an (optional) ticket to a pull request by running the unmodified
 [superpowers](https://github.com/obra/superpowers) workflow, generated per project from one small
 config file.
@@ -16,14 +16,14 @@ requirement is Node on the machine that runs the generator (your dev box and CI)
 | File / dir | Owner | Committed? |
 |---|---|---|
 | `.adw/project.json` | **you** — project identity + ticketing backend choice | yes |
-| `AGENTS.md` | **you** — create with your coding agent's native `/init`; `agent-dev` reads it first (add an [End-to-end testing](#end-to-end-testing) section for agent-run e2e checks) | yes |
+| `AGENTS.md` | **you** — create with your coding agent's native `/init`; the `adw` skill reads it first (add an [End-to-end testing](#end-to-end-testing) section for agent-run e2e checks) | yes |
 | `.adw/custom/` | **you** (optional) — per-project tweaks to the skill body (see [Customizing the skill](#customizing-the-skill)) | yes |
 | `.devcontainer/devcontainer.json` (and a `Dockerfile` for company certificates), `.adw/README.md` | dev-container files, written once by `init` when you set up the container; yours afterwards; adw only ever moves its own version pins in them (`upgrade`, and `./adw.sh rebuild` in latest mode; see [Run in a container](#run-in-a-container)) and, on a version that changes how the container works, updates them in place (`upgrade` says what it changed) | yes |
 | `.devcontainer/devcontainer-lock.json` | written by the Dev Container CLI on the first start: the digest of each Feature; `./adw.sh rebuild` updates it together with `devcontainer.json` | yes |
 | `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | the launchers: generated, with a `DO NOT EDIT` banner; `generate` writes them and `check` flags drift | yes |
 | `.adw/.env` | per-machine container settings | no (git-ignored) |
 | `docs/superpowers/{specs,plans}/` | written by superpowers when a change needs them; the agreed scope is also posted to the ticket | yes |
-| `docs/adr/` (or your project's ADR folder) | **you** — [architecture decision records](#architecture-decisions-adrs), written by the `adr` skill, for example when an `agent-dev` run makes an architecture decision | yes |
+| `docs/adr/` (or your project's ADR folder) | **you** — [architecture decision records](#architecture-decisions-adrs), written by the `adr` skill, for example when a run of the `adw` skill makes an architecture decision | yes |
 | `docs/architecture/` | **you** — [architecture diagrams](#architecture-diagrams), written and kept current by the `architecture` skill | yes |
 | `.agents/skills/show-me/`, `.claude/skills/show-me/`, `skills-lock.json` | third-party [show-me](#reviewing-specs-and-plans-with-show-me) skill, installed by `init`/`upgrade` with `npx skills` at the commit this adw version pins; never rendered or checked | yes |
 | `.claude/`, `.codex/`, `.opencode/`, `.agents/` | generated output for the harnesses in `harnesses` of `.adw/project.json` (default: Claude Code, Codex and OpenCode); `.agents/includes/` is shared, and Codex and Mistral Vibe share `.agents/skills/` | yes (review diffs on update) |
@@ -66,7 +66,7 @@ npm 12 refuses git specs by default (`EALLOWGIT`); add `--allow-git=all` if you 
 run. This workflow deliberately does not carry install instructions: they differ per harness and go
 stale. Follow each project's own docs.
 
-| Tool | | What `agent-dev` uses it for |
+| Tool | | What the `adw` skill uses it for |
 |---|---|---|
 | [superpowers](https://github.com/obra/superpowers) | **required** | The whole workflow: brainstorming → worktree → plan → implementation (TDD, review, verification) → finishing the branch |
 | [serena](https://github.com/oraios/serena) | recommended | MCP server: semantic, symbol-level code navigation and editing |
@@ -90,7 +90,7 @@ and logged in — see [Gitea backend setup](docs/gitea-backend-setup.md).
 | `check` | Render in memory and diff against disk; exit 1 on drift, including generated files of an unselected harness still on disk (CI / pre-commit gate) |
 | `upgrade` | The command for every version bump. First moves the files of the pre-v0.40 layout into `.adw/` and deletes the old launchers (the generator writes `adw.sh` / `adw.ps1`), listing each, then moves a Docker Compose container setup to a Dev Container. Deletes the files the pre-v0.23 workflow generated and strips obsolete keys from `.adw/project.json`, then `generate`s, then installs or updates the pinned [show-me](#reviewing-specs-and-plans-with-show-me) skill (unless `"skills": { "show-me": false }`). Only deletes files carrying the generator's banner for a removed unit; other skills and subagents are never touched. A failed skill install is a warning with the manual command, never an error. `--dry-run` lists the changes without writing anything. See [Updating](#updating). |
 | `init` | Interactive onboarding: prompts for project name, repository, ticketing backend (for azure-devops, the org/project and process template, pre-filling the state mapping; for gitea, the `tea` login profile), the PR target branch, the harnesses you use (`claude-code`, `codex`, `opencode`, `vibe`; default the first three), asks whether to install the [show-me](#reviewing-specs-and-plans-with-show-me) skill (default yes; runs `npx skills add`), then writes `.adw/project.json`. If `.devcontainer/devcontainer.json` exists and installs an adw harness Feature, it adds the Features of the selected harnesses and removes those of the others. It prints the [tooling](#tooling) for you to install, and points you to create `AGENTS.md` with your coding agent's native `/init`. Falls back to a template scaffold when stdin is not a TTY. Never overwrites without confirmation. |
-| `e2e` | `adw e2e <base-commit\|.> <ticket> [harness]`: replay `agent-dev` on one of your tickets in a throwaway clone and score the result. See [E2E on your project](#e2e-on-your-project). |
+| `e2e` | `adw e2e <base-commit\|.> <ticket> [harness]`: replay the `adw` skill on one of your tickets in a throwaway clone and score the result. See [E2E on your project](#e2e-on-your-project). |
 
 All commands accept `--root <dir>` to target a project root other than the current directory.
 
@@ -102,14 +102,14 @@ skill, add a committed **`.adw/custom/`** directory that mirrors the source layo
 
 | File | Effect |
 |---|---|
-| `.adw/custom/skills/agent-dev/append.md` | **Appended** to the package body. The safe default — upstream improvements keep flowing on update. |
-| `.adw/custom/skills/agent-dev/body.md` | **Full override** — replaces the package body. You then own that body (it no longer tracks upstream). |
+| `.adw/custom/skills/adw/append.md` | **Appended** to the package body. The safe default — upstream improvements keep flowing on update. |
+| `.adw/custom/skills/adw/body.md` | **Full override** — replaces the package body. You then own that body (it no longer tracks upstream). |
 
 Both files support the same `{{tokens}}` as package bodies (`{{project.name}}`, `{{repo.slug}}`, …);
 an unresolved token fails the generator with a clear error. Example:
 
 ```md
-<!-- .adw/custom/skills/agent-dev/append.md -->
+<!-- .adw/custom/skills/adw/append.md -->
 ## House rules
 Always run `npm run lint` before finishing the branch.
 ```
@@ -117,9 +117,9 @@ Always run `npm run lint` before finishing the branch.
 Then `generate` and commit. `.adw/custom/` files are **inputs** to generation, so `check` still
 passes and still catches hand-edits to the generated files.
 
-## The `agent-dev` workflow
+## The `adw` workflow
 
-Run `/agent-dev [ticket-id]` (Codex: `$agent-dev`). The skill adds only what superpowers doesn't know
+Run `/adw [ticket-id]` (Codex: `$adw`). The skill adds only what superpowers doesn't know
 about — the ticket and its comments — and otherwise follows the superpowers skills as written:
 
 1. **Start** — record the start time, read `AGENTS.md`; with a ticket, read it and move it to
@@ -144,7 +144,7 @@ about — the ticket and its comments — and otherwise follows the superpowers 
    [architecture decision](#architecture-decisions-adrs) or changes the
    [architecture diagrams](#architecture-diagrams).
 3. **The rest of the superpowers workflow** — whatever superpowers chains from brainstorming
-   (today: worktree, plan, implementation with TDD and review, finishing the branch). `agent-dev`
+   (today: worktree, plan, implementation with TDD and review, finishing the branch). The `adw` skill
    does not restate that chain; it only hooks in at events (scope agreed, branch created,
    integration offered or the workflow finished), so superpowers releases need no changes here.
    If you chose agent testing, an [end-to-end check](#end-to-end-testing) runs before integrating.
@@ -167,10 +167,10 @@ Nothing beyond the agreed scope and those two comments is written to the ticket.
 ### Reviewing specs and plans with show-me
 
 Superpowers' specs and plans are thorough, which makes them long. When one is handed to you for
-review, `agent-dev` leads with a compact view of its design from HumanLayer's
+review, the `adw` skill leads with a compact view of its design from HumanLayer's
 [show-me](https://github.com/humanlayer/skills) skill — pseudocode, call and file trees, `diff`-shaped
 changes, Mermaid diagrams — so you can judge the approach before reading the file. The file stays
-the record. show-me is user-invoked only (`/show-me` works any time); `agent-dev` reads it at those
+the record. show-me is user-invoked only (`/show-me` works any time); the `adw` skill reads it at those
 two moments, and once more for the condensed view of the approved spec it posts on the ticket.
 `init` and `upgrade` install it into the project at the commit the adw version pins; `generate` and
 `check` print a note (exit code unchanged) when it is missing or outdated. Opt out
@@ -197,7 +197,7 @@ the same files Codex reads, so selecting both does not show a skill twice.
 ### End-to-end testing
 
 Superpowers itself never starts your app: its verification is satisfied by passing tests. So
-`agent-dev` adds one decision and one step. During brainstorming, for a change with user-visible
+The `adw` skill adds one decision and one step. During brainstorming, for a change with user-visible
 behavior (UI, user flows), it asks whether **you want the agent to test it end to end** or **you
 prefer to test it manually**, and records the answer in the agreed scope. If you chose the agent, it starts
 the app, exercises the changed flows in a browser via Playwright, captures evidence, and shuts the
@@ -221,7 +221,7 @@ Without that section, the agent tells you during brainstorming if you ask it to 
 
 Specs and plans are working files; they do not keep the *why* of a decision for later readers. The
 generated `adr` skill (`/adr`, Codex: `$adr`) writes an architecture decision record instead, and
-`agent-dev` uses it at three events:
+The `adw` skill uses it at three events:
 
 - **Approaches compared** — it reads the ADRs for the area; an approach that contradicts an
   accepted ADR is named as superseding it.
@@ -268,7 +268,7 @@ The diagrams are the record; there is no other model behind them.
 Every node and edge carries its source in a `%% source:` comment (a file, your answer with its date,
 an ADR); what nobody confirmed is marked `inferred — confirm`. A diagram aims for about 15 nodes:
 larger views are grouped first, larger containers into clusters with their own child diagrams. For a
-large system it proposes a larger diagram or child diagrams you open from the coarser diagram's node. `agent-dev` asks with the scope
+large system it proposes a larger diagram or child diagrams you open from the coarser diagram's node. The `adw` skill asks with the scope
 whether the change touches the architecture; if it does, or if it records an ADR, it runs `update`,
 or `init` when `docs/architecture/README.md` does not exist yet.
 
@@ -281,7 +281,7 @@ report has no project field, so on a shared host other sessions active in that w
 too; the comment lists every counted session. In the container runtime the home volume is per
 project, so the count is project-scoped there. ccusage's JSON is not a stable API, which is why the
 major version is pinned; models ccusage cannot price are named instead of shown as $0. If a run
-fails, is abandoned, or is interrupted, `agent-dev` offers a **partial** cost summary so failed
+fails, is abandoned, or is interrupted, the `adw` skill offers a **partial** cost summary so failed
 attempts still count; a ticket can therefore carry several cost comments, which together are its
 cost. Cost reporting never blocks the close-out. The procedure lives in the generated
 `.agents/includes/cost.md`.
@@ -317,6 +317,8 @@ and records the `skills` opt-in. Run
 
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
+
+**Upgrading to v0.48.** The `agent-dev` skill is now called `adw`: run `/adw [ticket-id]` (Codex: `$adw`). `upgrade` removes the old skill and moves `.adw/custom/skills/agent-dev/` to `.adw/custom/skills/adw/`; if both exist, it keeps both and tells you to merge them. The `agentDev` key in `.adw/project.json` keeps its name.
 
 **Upgrading to v0.47.** `.adw/project.json` gets a `harnesses` list, and adw writes files only for the harnesses in it. `upgrade` records all three (`"harnesses": ["claude-code", "codex", "opencode"]`). To use fewer, remove the others from the list and run `generate`: it deletes their generated files. show-me is installed only for the harnesses you keep. `generate` warns when `.devcontainer/devcontainer.json` installs the Feature of a harness you dropped, or lacks one you kept; adw never edits that file, so remove or add the Feature yourself. Mistral Vibe is a new, opt-in harness: `upgrade` does not add it. To use it, add `"vibe"` to `harnesses`, run `generate`, then `upgrade` to install show-me for it (see [Using Mistral Vibe](#using-mistral-vibe)). With the `azure-devops` backend, `git fetch` from a `dev.azure.com` remote now works in a VS Code terminal of the container on a Windows host; `upgrade` does it.
 
@@ -443,7 +445,7 @@ an engine warning, not a clear error.
 
 ## E2E on your project
 
-`adw e2e` replays the `agent-dev` workflow on one of your real tickets, at a fixed commit, and scores
+`adw e2e` replays the `adw` workflow on one of your real tickets, at a fixed commit, and scores
 the outcome. Compare runs after you change `.adw/custom/`, `AGENTS.md`, the model or the adw version.
 
 ```bash
@@ -616,7 +618,7 @@ generated**. See [`docker/README.md`](docker/README.md) for the run model, mount
 consuming project extends the base, and each Feature's README under `features/src/<id>/`.
 
 To work on **this repository itself** in a container, use its own `./adw.sh` (it dogfoods the same
-`.devcontainer/devcontainer.json`, without the generated `agent-dev` skill):
+`.devcontainer/devcontainer.json`, without the generated `adw` skill):
 
 ```bash
 ./adw.sh claude --dangerously-skip-permissions

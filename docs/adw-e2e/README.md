@@ -1,6 +1,6 @@
 # ADW E2E self-test
 
-Runs the full `agent-dev` workflow headlessly in Claude Code, Codex, OpenCode and Mistral Vibe against two
+Runs the full `adw` workflow headlessly in Claude Code, Codex, OpenCode and Mistral Vibe against two
 tasks with the same ticket (#1 in a throwaway Gitea): `demo-todo`, a Node todo API with a list page,
 and `demo-todo-dotnet`, the same app as a .NET 10 Blazor Server app with a minimal API. It scores
 every trial and compares result sets. Design: `docs/superpowers/specs/2026-10-11-adw-e2e-self-test-design.md`.
@@ -73,7 +73,7 @@ To re-render a `report.md` from its `run.json` (e.g. after a report template cha
 | Signal | Meaning |
 |---|---|
 | reward | All contract checks, own tests (`TEST_COMMAND`) and every acceptance criterion passed; `—` when the verifier could not judge |
-| contract | Share of contract checks passed (ticket edges, naming, draft PR, e2e via Playwright, show-me `SKILL.md` read for the spec/plan review, `only_own_harness`: the agent-dev skill exists for exactly one harness, app stopped, no screenshots in the repo) |
+| contract | Share of contract checks passed (ticket edges, naming, draft PR, e2e via Playwright, show-me `SKILL.md` read for the spec/plan review, `only_own_harness`: the adw skill exists for exactly one harness, app stopped, no screenshots in the repo) |
 | acceptance / `ac:ACn` | Share of acceptance criteria an agentic verifier observed in the running app, and the pass rate per criterion (`e2e/tasks/_shared/acceptance-criteria.md`) |
 | review | 1–5 per criterion from a code review with read access to the repo: requirements, scope, tests, conventions, architecture, code quality |
 | tokens | Target agent only, from its own session logs (cross-checked with ccusage) |
