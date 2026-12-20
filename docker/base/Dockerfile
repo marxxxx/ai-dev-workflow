@@ -2,12 +2,12 @@
 # Own base image of the Dev Container Features: Debian + Node + the dev user (uid 1000). The toolstack and
 # the harnesses come from the Features, not from this image. Built by docker/build.mjs base; the FROM and
 # ARG CORE_REFRESH are derived from tools/inventory.json (node docker/tools/inventory.mjs sync).
-FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The core refresh date rebuilds this layer so apt security updates land.
-ARG CORE_REFRESH=2026-12-18
+ARG CORE_REFRESH=2026-12-20
 RUN echo "core refresh ${CORE_REFRESH}" \
     && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
