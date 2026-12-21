@@ -1,10 +1,10 @@
 {
   "$comment": "Derived from docker/tools/inventory.json and features/versions.json: edit those, then run node docker/tools/inventory.mjs sync.",
   "registry": "ghcr.io/marxxxx/ai-dev-workflow",
-  "base": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:ff70eac50475007dafd7bd178008df064c30f0015e08d1f7128ceba3091090ab",
+  "base": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:c92caf1a3e47ceadb0824f9f45a0f39cbe8a2d4c40ea693c4421d228b2438e42",
   "devcontainerCli": "0.93.0",
   "features": {
-    "azure-cli": "1.0.4",
+    "azure-cli": "1.0.5",
     "claude-code": "1.0.4",
     "codex": "1.0.3",
     "context7": "1.0.3",
@@ -18,7 +18,7 @@
     "serena": "1.0.5",
     "superpowers": "1.0.2",
     "tea": "1.0.0",
-    "toolstack": "1.0.20"
+    "toolstack": "1.0.21"
   },
   "harnesses": {
     "claude-code": {
