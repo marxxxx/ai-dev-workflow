@@ -179,6 +179,21 @@ test('devcontainer: an object-form host .git mount is reported', () => {
   assert.ok(manual[0].includes(HOST_GIT_MOUNT), manual[0]);
 });
 
+test('devcontainer: no host .git mount is left in mounts next to the workspaceMount (Docker refuses two on one target)', () => {
+  const host = JSON.stringify(HOST_GIT_MOUNT);
+  const slash = JSON.stringify(EDITED_HOST.replace('host.git,', 'host.git/,'));
+  for (const [input, workspaceMount] of [
+    [dc(`\n    ${WS},\n    ${host},\n    ${host},\n    ${OUTBOX}\n  `, ''), HOST_GIT_MOUNT], // listed twice
+    [dc(`\n    ${WS},\n    ${slash},\n    ${OUTBOX}\n  `, ''), JSON.parse(slash)], // a trailing slash on the target
+    [dc(`\n    ${WS},\n    ${host},\n    ${OUTBOX}\n  `, HOST_GIT_MOUNT), HOST_GIT_MOUNT], // a hand edit that kept it in mounts
+  ]) {
+    const { text, changes, reseed } = migrateDevcontainerText(input);
+    assert.equal(text, dc(`\n    ${WS},\n    ${OUTBOX}\n  `, workspaceMount));
+    assert.ok(changes.length >= 1, input);
+    assert.equal(reseed, false);
+  }
+});
+
 test('devcontainer: compose mode only loses its masks; the mounts belong in compose.yml', () => {
   const input = `{ "dockerComposeFile": "compose.yml", "service": "x", "mounts": [ ${MASK} ] }`;
   const { text, manual } = migrateDevcontainerText(input);
@@ -324,6 +339,9 @@ test('migrateWorkspaceVolume: the host .git move alone prints no commit note', (
   const { files, notes } = migrateWorkspaceVolume(root);
   assert.ok(files.some((f) => f.file === DEVCONTAINER_FILE), JSON.stringify(files));
   assert.deepEqual(notes, []);
+  // A mount below /workspace was already in the clone: no note about it either.
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), V48.replace(`${WS},`, `${WS},\n    "source=c,target=/workspace/.cache,type=volume",`));
+  assert.deepEqual(migrateWorkspaceVolume(root).notes, []);
 }));
 
 test('migrateWorkspaceVolume: updates an existing .adw/README.md, also when devcontainer.json is done; dryRun writes nothing', () => withRepo((root) => {

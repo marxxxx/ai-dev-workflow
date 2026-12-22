@@ -17,7 +17,9 @@ const MASK_PREFIX = 'adw-nm-${devcontainerId}-';
 // The mounts adw needs in "mounts", by target: the workspace volume first, then the outbox. The host .git mount is the
 // workspaceMount: JetBrains IDEs refuse an empty one.
 const ADW_MOUNTS = [[WORKSPACE_TARGET, WORKSPACE_VOLUME_MOUNT], [OUTBOX_TARGET, OUTBOX_MOUNT]];
-const isHostGit = (value) => typeof value === 'string' && mountFields(value).target === HOST_GIT_TARGET;
+/** Whether a mount `target` is the host .git one, also written with a trailing slash. */
+const onHostGit = (target) => typeof target === 'string' && path.posix.normalize(target).replace(/(.)\/+$/, '$1') === HOST_GIT_TARGET;
+const isHostGit = (value) => typeof value === 'string' && onHostGit(mountFields(value).target);
 // The workspaceMount values adw wrote, and the change line for replacing each with the host .git mount.
 const OWN_WORKSPACE_MOUNTS = new Map([
   [OLD_WORKSPACE_MOUNT, 'workspaceMount: the bind mount of the project folder → the host .git mount; /workspace is the volume adw-workspace-${devcontainerId} (in "mounts")'],
@@ -103,6 +105,7 @@ export function migrateDevcontainerText(text) {
   const unchanged = (manual = []) => ({ text, changes: [], manual, reseed: false });
   let wantsMounts = false;
   let from; // the workspaceMount value that becomes the host .git mount, when it does
+  let hostWorkspace = false; // the workspaceMount is (or becomes) the host .git mount
   if (!topLevelValue(text, 'dockerComposeFile')) {
     const span = topLevelValue(text, 'workspaceMount');
     let value;
@@ -115,6 +118,7 @@ export function migrateDevcontainerText(text) {
         + `then the ${MASK_PREFIX}* node_modules volumes in "mounts" can go.`]);
     }
     wantsMounts = true;
+    hostWorkspace = true;
   }
 
   let out = text;
@@ -125,22 +129,24 @@ export function migrateDevcontainerText(text) {
   if (!span || out[span.start] === '[') {
     const elements = span ? arrayElements(out, span.start).map((e) => ({ ...e, text: out.slice(e.start, e.end) })) : [];
     const mounts = elements.map((e) => mountOf(e.text));
-    const hostAt = from === undefined ? -1 : mounts.findIndex((m) => m?.target === HOST_GIT_TARGET);
-    if (hostAt >= 0) {
-      const value = parseJsonc(elements[hostAt].text, 'mount');
-      if (typeof value !== 'string') {
-        return unchanged([`${DEVCONTAINER_FILE}: the host .git mount (${HOST_GIT_TARGET}) in "mounts" is an object, so the file was left as is. `
-          + `JetBrains IDEs need it as the workspaceMount: set "workspaceMount": ${JSON.stringify(HOST_GIT_MOUNT)} and remove it from "mounts".`]);
-      }
-      host = value;
+    // Every host .git mount in "mounts" goes (Docker refuses a second mount on the workspaceMount's target); the first
+    // one, as written, becomes the workspaceMount.
+    const onHost = mounts.map((m) => hostWorkspace && onHostGit(m?.target));
+    const values = elements.map((e, i) => (onHost[i] ? parseJsonc(e.text, 'mount') : null));
+    if (values.some((v, i) => onHost[i] && typeof v !== 'string')) {
+      return unchanged([`${DEVCONTAINER_FILE}: the host .git mount (${HOST_GIT_TARGET}) in "mounts" is an object, so the file was left as is. `
+        + `JetBrains IDEs need it as the workspaceMount: set "workspaceMount": ${JSON.stringify(HOST_GIT_MOUNT)} and remove it from "mounts".`]);
     }
-    const kept = elements.filter((e, i) => i !== hostAt && !(typeof mounts[i]?.source === 'string' && mounts[i].source.startsWith(MASK_PREFIX)));
-    const removed = elements.length - kept.length - (hostAt >= 0 ? 1 : 0);
+    const hostCount = onHost.filter(Boolean).length;
+    if (from !== undefined && hostCount) host = values[onHost.indexOf(true)];
+    if (from === undefined && hostCount) changes.push('removed the host .git mount from "mounts": it is the workspaceMount');
+    const kept = elements.filter((e, i) => !onHost[i] && !(typeof mounts[i]?.source === 'string' && mounts[i].source.startsWith(MASK_PREFIX)));
+    const removed = elements.length - kept.length - hostCount;
     const missing = wantsMounts ? ADW_MOUNTS.filter(([target]) => !mounts.some((m) => m?.target === target)) : [];
     if (missing.some(([target]) => target === WORKSPACE_TARGET)) reseed = true;
     if (removed) changes.push(`removed ${plural(removed, 'node_modules volume')} (${MASK_PREFIX}*)`);
     if (missing.length) changes.push(`added the mount${missing.length === 1 ? '' : 's'} ${listed(missing.map(([t]) => t))}`);
-    if (removed || missing.length || hostAt >= 0) {
+    if (removed || missing.length || hostCount) {
       const added = (list) => list.map(([, m]) => ({ text: JSON.stringify(m), trailing: [] }));
       const items = [...added(missing.filter(([t]) => t === WORKSPACE_TARGET)), ...kept, ...added(missing.filter(([t]) => t !== WORKSPACE_TARGET))];
       if (span) out = replaceArray(out, span, elements, items, eol);
@@ -393,8 +399,11 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = 
     files.push({ file: rel, changes: result.changes });
     if (rel !== README_FILE) {
       // compose.yml changes only when its workspace becomes the volume; devcontainer.json says so in `reseed`
-      if (rel === DEVCONTAINER_COMPOSE || result.reseed) reseeds = true;
-      nested.push(...nestedTargets(rel, result.text));
+      // and only then a mount below /workspace shows up anew in the clone
+      if (rel === DEVCONTAINER_COMPOSE || result.reseed) {
+        reseeds = true;
+        nested.push(...nestedTargets(rel, result.text));
+      }
     }
     if (rel === DEVCONTAINER_FILE && result.changes.some((c) => c.includes('adw-nm-'))) masksRemoved = true;
   }
