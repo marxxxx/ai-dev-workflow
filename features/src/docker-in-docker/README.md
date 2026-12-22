@@ -20,7 +20,9 @@ Installs and does:
   `/var/log/dockerd.log`, socket `/var/run/docker.sock`, group `docker`) and waits up to 30 s for `docker info`.
   A failed start is logged and never fails the container start; a `dockerd` that exits (no privileges) ends the
   wait at once. Runs its arguments when given any.
-- Volume `adw-dind-${devcontainerId}` at `/var/lib/docker` keeps images and containers across rebuilds.
+- Volume `adw-dind-${devcontainerId}` at `/var/lib/docker` keeps images and containers across rebuilds. The id differs
+  per tool; mount a fixed name on the same target to share it, as adw does (`adw-dind-<project>`). Then never run two
+  containers on it at once: two daemons can corrupt it.
 - Startup hook `startup.d/30-docker-proxy` (run by `adw-configure` as the remote user) mirrors the container's proxy
   variables into `~/.docker/config.json`, so nested builds and containers get them. Behind a proxy, pass the CA and
   proxy variables as usual; nothing here bypasses TLS.

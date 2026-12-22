@@ -200,22 +200,25 @@ container with **Dev Containers: Reopen in Container**.
 A project that still has `.adw/compose.yml` is refused by the launchers, `generate`, `check` and `init`:
 `npx @strobl_dev/adw@<version> upgrade` moves it to a Dev Container (see the README "Updating" notes).
 
-`/workspace` is a Docker named volume `adw-workspace-<devcontainerId>`, not a bind of the project (in `mounts`, as
-the Dev Container CLI resolves `${devcontainerId}` only there; the host `.git` mount is the `workspaceMount`, which
-JetBrains IDEs need to be a real mount). The host's `.git`
+`/workspace` is a Docker named volume `adw-workspace-<project>` (the `workspaceMount`), not a bind of the project.
+`init` and `upgrade` take `<project>` from the project name and write it into `devcontainer.json`, so `./adw.sh`,
+VS Code and JetBrains IDEs share the volume; `${devcontainerId}` would give a JetBrains IDE one of its own. A second
+checkout of the project, or another project of the same name, shares it too, unless its `devcontainer.json` names
+others. The host's `.git`
 is mounted read-only at `/var/lib/adw/host.git` and `.adw/outbox` at `/var/lib/adw/outbox.git`. The toolstack
 Feature's `onCreateCommand` (`adw-seed-workspace`) clones `/workspace` from the host's committed state (its current
 branch), sets the container remote `host` (fetch: host `.git`, push: the outbox) and copies the host's other remotes.
 Uncommitted changes and git-ignored files are not carried in. `git push host <branch>` in the container fills the
 outbox; `git fetch adw` on the host (remote `adw` = absolute path of `.adw/outbox`, added by `init`, `upgrade` and
 the launchers) picks it up. The launchers refuse a project root without `.git`; a host checkout that is itself a
-git worktree is unsupported. `rebuild` keeps the volume; deleting it loses unpushed work, and a moved project folder
-gets a fresh one. The Dev Container CLI maps the container user's UID/GID to the host's on Linux. Paths with
+git worktree is unsupported. `rebuild` keeps the volume, and so does moving the project folder; deleting
+it loses unpushed work. The Dev Container CLI maps the container user's UID/GID to the host's on Linux. Paths with
 spaces work. No unrelated host path is mounted automatically.
 
 Without the launchers, any Dev Container client works on the project: `devcontainer up --workspace-folder .`
-(then `devcontainer exec`), or VS Code. The state volume `adw-state-<devcontainerId>` keeps the logins; it
-belongs to the container's folder, so another project gets another one.
+(then `devcontainer exec`), or VS Code. The state volume `adw-state-<project>` keeps the logins;
+another project gets another one. A JetBrains IDE runs a container of its own on the same volumes: with
+docker-in-docker, run only one of the two at a time, as two daemons on one volume can corrupt it.
 
 ## Working on this repo in a container
 
@@ -241,10 +244,10 @@ rebuilds. `npm test` (`node --test`) runs inside `bash` just as it does on the h
 ## Authentication and persistence
 
 The `toolstack` Feature keeps the harness logins and settings in the named volume
-`adw-state-<devcontainerId>` at `/var/lib/adw/state`; the home directory links into it
+`adw-state-<project>` at `/var/lib/adw/state`; the home directory links into it
 (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.vibe`, `~/.azure`,
 `~/.config/gh`, `~/.config/tea`). It persists across restarts, rebuilds and image updates, and every
-project folder gets its own. `docker volume rm adw-state-<id>` (find the name with `docker volume ls`) deletes
+project gets its own. `docker volume rm adw-state-<project>` deletes
 it and therefore the saved credentials and sessions.
 
 Codex uses file-based credential storage under `/home/dev/.codex`. Complete its
@@ -393,7 +396,7 @@ the Playwright browsers in the image. The project itself lives in the `/workspac
 checkout is a clone: files reach the host only through `git push host` and `git fetch adw`.
 
 **.NET needs no configuration.** The `dotnet-stack` Feature sets `ArtifactsPath=/var/cache/adw/dotnet/artifacts`
-and `NUGET_PACKAGES=/var/cache/adw/dotnet/nuget/packages`, both in the named volume `adw-dotnet-<devcontainerId>`;
+and `NUGET_PACKAGES=/var/cache/adw/dotnet/nuget/packages`, both in the named volume `adw-dotnet-<project>`;
 MSBuild takes them as global properties, so every build in the container writes there and the project tree stays
 untouched: no `bin`, no `obj`, and the host's `obj/project.assets.json` is never read. That includes Serena's C#
 language server, which inherits both variables. Output is namespaced per project:
@@ -459,8 +462,8 @@ remove the hardening from `runArgs` (`--cap-drop=ALL`, the `--cap-add=…` entri
 recreates the container. Remove it to turn the daemon off again.
 
 The daemon starts with the container (its entrypoint runs `dockerd` and waits up to 30 s until it answers).
-Its images, build cache and nested volumes persist in the volume `adw-dind-<devcontainerId>` and survive
-rebuilds; `docker volume rm adw-dind-<id>` deletes them. The Feature works with Docker Desktop on Windows and with
+Its images, build cache and nested volumes persist in the volume `adw-dind-<project>` and survive
+rebuilds; `docker volume rm adw-dind-<project>` deletes them. The Feature works with Docker Desktop on Windows and with
 Docker Engine on Linux.
 
 **Security: this is root-equivalent.** The daemon runs in a *privileged* container, which also turns off the

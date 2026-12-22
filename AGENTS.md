@@ -95,8 +95,9 @@ pipeline: **config → tokens → units → renderers → outputs**.
 - **`container.mjs`** + `container/` — the Dev Container files `init` offers to write (`.devcontainer/devcontainer.json`
   built from the Features pinned in `config/features.json`, the certificates `Dockerfile` only with certificates,
   `.adw/README.md`) from `@@KEY@@` templates. Written once when missing, then **project-owned**: never rendered or
-  checked by the pipeline. The devcontainer.json has `/workspace` as the named volume `adw-workspace-${devcontainerId}` (in `mounts`: the Dev Container CLI resolves `${devcontainerId}`
-  only there), the host `.git` read-only at `/var/lib/adw/host.git` as the `workspaceMount` (JetBrains IDEs refuse an empty one) and `.adw/outbox` at `/var/lib/adw/outbox.git`; no `node_modules` masks. `init` git-ignores
+  checked by the pipeline. The devcontainer.json has `/workspace` as the named volume `adw-workspace-<project>` (the `workspaceMount`) and in `mounts` the host `.git` read-only at
+  `/var/lib/adw/host.git`, `.adw/outbox` at `/var/lib/adw/outbox.git` and a fixed name for each volume of the installed Features (`FEATURE_VOLUMES` in `constants.mjs`: logins, .NET, dind), which replaces the Feature's
+  own mount on that target. `<project>` is `volumeSlug` (`identity.mjs`) of the project name. Never `${devcontainerId}`: it differs per tool, and all tools share the clone, logins and caches; no `node_modules` masks. `init` git-ignores
   `.adw/outbox` (except `.gitkeep`), creates it and adds the host remote `adw` (never fatal). The same module syncs `AGENT_CA_DIR` into `.devcontainer/certs/`.
   The toolstack Feature's `adw-seed-workspace` (`onCreateCommand`) clones `/workspace` from host.git and sets the container remote `host`.
 - **`launchers.mjs`** + `container/{adw.sh,adw.ps1,launch.mjs}` — the launchers are **generated** (banner, written by
@@ -107,9 +108,10 @@ pipeline: **config → tokens → units → renderers → outputs**.
   `.devcontainer/Dockerfile` copies `certs/`. Before `up`, `main` refuses a config that mounts the host `.git` when the project has none, creates `.adw/outbox/.gitkeep` and ensures the `adw` remote (`ensureOutbox`, `ensureHostRemote`, never fatal). `refresh [--dry-run]` only runs `refresh` on the host, without starting the container. `launch.mjs` runs in consumer projects: Node builtins only. A launcher of the user's own that lacks the banner is
   kept as `<file>.orig`, never overwritten.
 - **`workspace-volume.mjs`** — the `upgrade` step that switches a Dev Container project (`devcontainer.json`, `compose.yml` in compose mode) to the
-  workspace volume, textually like `pins.mjs`: makes the old `workspaceMount` (the bind, the volume 0.46.0 had put there before its release, or the empty one of v0.46–v0.48) the host `.git` mount (moving the one in `mounts` as written), adds the volume and the outbox mount, removes only `adw-nm-${devcontainerId}-*`
+  volumes named after the project, textually like `pins.mjs`: replaces the `workspaceMount` adw wrote before (the bind up to v0.45, the empty one of v0.46–v0.48) with the workspace volume, or with the user's own mount of `/workspace`, adds the git and Feature volume mounts where the target is free, removes only `adw-nm-${devcontainerId}-*`
   masks, git-ignores the outbox, adds the `adw` remote, and adds the "Your code in the container" section (from the template) to an existing
-  `.adw/README.md`. A customized `workspaceMount` is left and reported. Idempotent; prints a note to commit first and one per mount kept below `/workspace`.
+  `.adw/README.md`. A customized `workspaceMount` is left and reported. Idempotent; prints what to do before the next start: commit, unpushed container work, the new login, the old volumes and one note per mount kept below `/workspace`.
+- **`old-volumes.mjs`** — the exact names of the project's old `${devcontainerId}` volumes, from its containers, for the cleanup note. Never a name filter: it would match the logins of other projects. Best effort (10 s, then the general note).
 - **`pins.mjs`** — what `upgrade` edits in the project-owned pin files (`devcontainer.json`, its `compose.yml` and
   Dockerfile): it moves the `ghcr.io/marxxxx/ai-dev-workflow/*` Feature versions and explicit harness `version` options
   up to this version's `config/features.json`, the base image digest only in pinned mode, textually (JSONC, comments

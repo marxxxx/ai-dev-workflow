@@ -318,7 +318,7 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
-**Upgrading to v0.49.** Rider and other JetBrains IDEs can open the Dev Container. `upgrade` does it; the next `./adw.sh` recreates the container and keeps `/workspace`.
+**Upgrading to v0.49.** Rider and other JetBrains IDEs can open the Dev Container, and `./adw.sh`, VS Code and the IDE now share one clone of the project, the logins and the caches. **Push your container work first** (`git push host <branch>` in the container, `git fetch adw` on the host), then run `upgrade`. The next `./adw.sh` starts on new volumes: it clones `/workspace` from your committed state, and you log in once more. Teammates should push their container work before they pull this change. `upgrade` prints how to remove the old volumes. A second checkout of the same project now shares its volumes; `.adw/README.md` explains how to separate them and how to run parallel sessions.
 
 **Upgrading to v0.48.** The `agent-dev` skill is now called `adw`: run `/adw [ticket-id]` (Codex: `$adw`). `upgrade` removes the old skill and moves `.adw/custom/skills/agent-dev/` to `.adw/custom/skills/adw/`; if both exist, it keeps both and tells you to merge them. The `agentDev` key in `.adw/project.json` keeps its name.
 

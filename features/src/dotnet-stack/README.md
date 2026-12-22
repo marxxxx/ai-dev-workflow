@@ -18,6 +18,7 @@ point at a named volume, so `bin/` and `obj/` never appear in the project. Other
 restores would break each other. The paths are fixed because `containerEnv` cannot use the remote user's home.
 Serena's Roslyn server inherits both variables and builds into the same place.
 
-The volume (`adw-dotnet-<devcontainerId>`) survives "Rebuild Container". To reset it, remove the container
-and run `docker volume rm adw-dotnet-<id>`. With `toolstack`, its entrypoint keeps the volume owned by the
+The volume survives "Rebuild Container". Its default name, `adw-dotnet-${devcontainerId}`, differs per tool; mount a
+fixed name at `/var/cache/adw/dotnet` to share it, as adw does (`adw-dotnet-<project>`). To reset it, remove the
+container and run `docker volume rm` with its name. With `toolstack`, its entrypoint keeps the volume owned by the
 remote user.
