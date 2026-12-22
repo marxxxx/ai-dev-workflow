@@ -70,8 +70,29 @@ container (or run them in the container). The files the agents write (specs, pla
 `file`-backend tickets) live in the container as well: open them through **Reopen in Container**, or
 push them.
 
-Removing the volume loses work you have not pushed. A moved project folder gets a fresh volume (and a
-fresh clone). `./adw.sh rebuild` keeps the volume.
+Removing the volume loses work you have not pushed. A moved project folder keeps its volume.
+`./adw.sh rebuild` keeps the volume too.
+
+### Several tools, checkouts and sessions
+
+The volumes are named after the project (`adw-workspace-<name>`, `adw-state-<name>`, ...) in
+`.devcontainer/devcontainer.json`, so `./adw.sh`, VS Code and JetBrains IDEs share the code, the logins and the
+caches. A JetBrains IDE starts a container of its own on them. With the docker-in-docker Feature, run only one of
+the two containers at a time: two Docker daemons on one volume can corrupt it.
+
+A second host checkout of this project, or another project with the same name, gets the same volumes. Give it other
+names in its `devcontainer.json` if it needs its own.
+
+For parallel sessions, use one container with several terminals and a git worktree for each session:
+
+```sh
+cd /workspace
+echo '.worktrees/' >> .git/info/exclude
+git worktree add .worktrees/<name> -b <branch>
+```
+
+Keep worktrees below `/workspace`, or they are lost when the container is recreated. Ports, databases and the Docker
+daemon stay shared between them.
 
 ## 2. Log in your coding agent
 

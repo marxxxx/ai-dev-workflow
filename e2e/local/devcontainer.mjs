@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } f
 import path from 'node:path';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
+import { localFolderLabel } from '../../agent-src/lib/old-volumes.mjs';
 import { DEVCONTAINER_FILE, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_TARGET } from '../../agent-src/lib/constants.mjs';
 import { buildsWithCerts, isUsableCaDir, loadEnv, syncCerts } from '../../agent-src/container/launch.mjs';
 import { exitText, throwIfInterrupted } from '../lib/llm.mjs';
@@ -71,8 +72,8 @@ function ownVolume(m) {
  * as the image's label still mounts it; compose mode: in the compose file, as Compose merges a service's volumes by
  * target), and in image mode every named volume becomes the container's own.
  * The trial binds its throwaway checkout at the workspace (image mode: in `mounts` with an empty `workspaceMount`, as the
- * image's label carries the project's workspace volume on that target; compose mode: the first volume), as it writes into it
- * from the host; the project's host-git and outbox mounts (HOST_GIT_TARGET, OUTBOX_TARGET) are dropped (image mode)
+ * image's label carries the workspace volume of a v0.46 to v0.48 project on that target; compose mode: the first volume),
+ * as it writes into it from the host; the project's host-git and outbox mounts (HOST_GIT_TARGET, OUTBOX_TARGET) are dropped (image mode)
  * or masked by tmpfs (compose mode, where the project's compose file may carry them).
  * Compose mode keeps the e2e layer's ENTRYPOINT as the container's command; ADW_E2E_DEVCONTAINER_UP makes it step aside
  * (image/adw-e2e-entrypoint.sh).
@@ -91,7 +92,8 @@ export function overrideConfig({ config: base, dir, composeMode, services }, { t
     for (const k of ['build', 'dockerFile', 'features', 'appPort']) delete config[k];
     config.image = tag;
     // The trial writes into the checkout from the host side (.acpxrc.json): a bind, not the project's workspace volume. It goes
-    // in mounts, where it replaces the label's volume on the same target; workspaceMount would mount /workspace twice.
+    // in mounts, where it replaces the volume a v0.46 to v0.48 project has in the label on the same target (workspaceMount
+    // would mount /workspace twice). Newer projects have the volume in workspaceMount, which the label does not carry.
     config.mounts = [`source=${checkout},target=${workspace},type=bind`, ...own.map(ownVolume), ...masks, ...mounts];
     config.workspaceMount = '';
     if (config.runArgs) config.runArgs = withoutPublished(config.runArgs);
@@ -213,13 +215,6 @@ function upResult(r) {
   if (result.outcome !== 'success') throw new Error(`devcontainer up: ${result.message ?? result.outcome}`);
   return { containerId: result.containerId, remoteUser: result.remoteUser, remoteWorkspaceFolder: result.remoteWorkspaceFolder };
 }
-
-// The label `up` (CLI 0.92.0, no --id-label) gives the project's own container and finds it again by: the workspace
-// folder, its drive letter lower-cased on Windows.
-const localFolderLabel = (root) => {
-  const folder = path.resolve(root);
-  return `devcontainer.local_folder=${process.platform === 'win32' && folder[1] === ':' ? folder[0].toLowerCase() + folder.slice(1) : folder}`;
-};
 
 // Whether the project's own dev container exists (running or stopped: `up` starts it). Without it, `up` would build
 // and start one just to look inside. `env` is the process env; a failing docker counts as none.

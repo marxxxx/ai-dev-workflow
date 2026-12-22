@@ -31,7 +31,8 @@ whose user is root), it refuses: files it wrote as root would lock that user out
 `devcontainer exec`.
 
 State volume `adw-state-${devcontainerId}` at `/var/lib/adw/state` keeps the harness logins and settings across
-rebuilds. The home directory links into it (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`,
+rebuilds. The id differs between JetBrains IDEs and the Dev Container CLI: to share the logins between tools, mount a
+fixed name on the same target, as below. The home directory links into it (`~/.claude`, `~/.claude.json`, `~/.codex`, `~/.config/opencode`,
 `~/.local/share/opencode`, `~/.vibe`, `~/.azure`, `~/.config/gh`, `~/.config/tea`).
 
 The root entrypoint creates every directory listed in `state-dirs` (relative to `/var/lib/adw/state`) that the state
@@ -46,17 +47,18 @@ installs after it.
 
 The workspace is `ADW_WORKSPACE`, else the git toplevel, else the working directory. adw keeps `/workspace` in a
 named volume and mounts the host's `.git` read-only next to a writable bare repository, the outbox. Without adw, set
-the same in `devcontainer.json`. The empty `workspaceMount` matters: without it the project folder is bound at
-`/workspace` (with its writable `.git`). The volume goes in `mounts`, because the Dev Container CLI resolves
-`${devcontainerId}` only there:
+the same in `devcontainer.json`. The volume is the `workspaceMount`: without the key the project folder is bound at
+`/workspace` (with its writable `.git`), and JetBrains IDEs refuse an empty one. Give the volumes fixed names, so every
+tool that opens the container uses the same ones; the Dev Container CLI does not resolve `${devcontainerId}` in
+`workspaceMount`:
 
 ```json
-"workspaceMount": "",
+"workspaceMount": "source=adw-workspace-my-project,target=/workspace,type=volume",
 "workspaceFolder": "/workspace",
 "mounts": [
-  "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
   "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
-  "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind"
+  "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind",
+  "source=adw-state-my-project,target=/var/lib/adw/state,type=volume"
 ]
 ```
 

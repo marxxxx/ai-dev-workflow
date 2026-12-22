@@ -5,21 +5,20 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { adwMounts, workspaceVolumeMount } from '../../agent-src/lib/constants.mjs';
 import { FIXTURE_ORIGIN, fixtureConfig, localizeFeatures, prepareFixture, publishedFixture, PUBLISHED_COMPOSITION, SCAN_COMPOSITIONS, TEST_COMPOSITIONS } from '../devcontainer-fixture.mjs';
 
 const featuresDir = fileURLToPath(new URL('../../features', import.meta.url));
 
 test('fixtureConfig lists the stack Feature last and references local copies', () => {
-  const config = fixtureConfig({ stack: 'dotnet', baseImage: 'ai-dev-workflow-base:t' });
+  const config = fixtureConfig({ stack: 'dotnet', baseImage: 'ai-dev-workflow-base:t', volumeName: 'f1' });
   assert.equal(config.image, 'ai-dev-workflow-base:t');
   assert.equal(Object.keys(config.features).at(-1), './dotnet-stack');
   assert.deepEqual(Object.keys(config.features), TEST_COMPOSITIONS.dotnet.map(id => `./${id}`));
   assert.equal(config.remoteUser, 'dev');
   assert.equal(config.workspaceFolder, '/workspace');
-  assert.equal(config.workspaceMount, '');
-  assert.equal(config.mounts[0], 'source=adw-workspace-${devcontainerId},target=/workspace,type=volume');
-  assert.ok(config.mounts.some(mount => mount.includes('target=/var/lib/adw/host.git') && mount.endsWith('readonly')));
-  assert.ok(config.mounts.some(mount => mount.includes('target=/var/lib/adw/outbox.git')));
+  assert.equal(config.workspaceMount, workspaceVolumeMount('f1'));
+  assert.deepEqual(config.mounts, adwMounts('f1', ['toolstack', 'dotnet-stack']));
 });
 
 test('the generic composition has no stack Feature and no docker-in-docker', () => {
@@ -50,6 +49,9 @@ test('prepareFixture copies the current features/src into a fresh directory each
     const a = prepareFixture({ stack: 'generic', baseImage: 'b', featuresDir, tmp });
     const b = prepareFixture({ stack: 'generic', baseImage: 'b', featuresDir, tmp });
     assert.notEqual(a, b);
+    // Fixed names would hand one run the volumes of another.
+    const mountOf = ws => JSON.parse(readFileSync(path.join(ws, '.devcontainer/devcontainer.json'), 'utf8')).workspaceMount;
+    assert.notEqual(mountOf(a), mountOf(b));
     assert.ok(existsSync(path.join(b, '.devcontainer/toolstack/install.sh')));
     assert.ok(existsSync(path.join(b, '.devcontainer/devcontainer.json')));
     assert.ok(existsSync(path.join(b, '.adw/outbox/.gitkeep')));

@@ -50,7 +50,7 @@ import { readJson } from './lib/config.mjs';
 import { harnessFeatureWarnings, selectedHarnesses } from './lib/harnesses.mjs';
 import { loadFeaturesConfig } from './lib/container.mjs';
 import { bumpProjectPins, pinWarnings } from './lib/pins.mjs';
-import { migrateWorkspaceVolume } from './lib/workspace-volume.mjs';
+import { LOGIN_NOTE, migrateWorkspaceVolume } from './lib/workspace-volume.mjs';
 import { majorHint, readUpdateMode, refresh } from './lib/refresh.mjs';
 import { migrateCompose } from './lib/devcontainer-migrate.mjs';
 import { keepOwnLaunchers, keptLauncherNote } from './lib/launchers.mjs';
@@ -258,7 +258,8 @@ function upgrade(projectRoot, dryRun) {
     console.log(`${dryRun ? 'Would bump' : 'Bumped'} ${file}: ${pins.map((c) => `${c.from} → ${c.to}`).join(', ')}`);
   }
   if (bumped.length && !dryRun) {
-    console.log(`The next ./${LAUNCHERS.sh} recreates the container with the new pins; logins and caches on volumes are kept.`);
+    const kept = workspace.notes.includes(LOGIN_NOTE) ? '' : '; logins and caches on volumes are kept';
+    console.log(`The next ./${LAUNCHERS.sh} recreates the container with the new pins${kept}.`);
   }
   for (const note of workspace.notes) console.log(note);
   let outputs;

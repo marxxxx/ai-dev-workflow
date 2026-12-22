@@ -1,11 +1,26 @@
 // Project/repo identity helpers: name normalization and git-remote slug detection.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 /** Lower-case, collapse non-alphanumerics to single dashes, trim dashes. */
 export function kebabCase(name) {
   return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/**
+ * The part of the volume names that is the project's: the first of `names` Docker can use, else `project`. A name that
+ * loses letters or digits on the way (Docker takes ASCII only) gets a short hash of itself, so that two projects do not
+ * end up with one name, and the same project gets the same one on every machine.
+ */
+export function volumeSlug(...names) {
+  const given = names.filter(Boolean).map((name) => String(name).normalize('NFC'));
+  const name = given.find((n) => kebabCase(n)) ?? given[0];
+  if (name === undefined) return 'project';
+  const slug = kebabCase(name) || 'project';
+  const loses = [...name].some((ch) => ch > '\x7f' && /[\p{L}\p{N}]/u.test(ch));
+  return loses ? `${slug}-${createHash('sha256').update(name).digest('hex').slice(0, 6)}` : slug;
 }
 
 /** Extract `owner/repo` (or the Azure repo name) from a git remote URL. */

@@ -4,7 +4,8 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { HOST_GIT_MOUNT, OUTBOX_DIR, OUTBOX_MOUNT, WORKSPACE_VOLUME_MOUNT } from '../agent-src/lib/constants.mjs';
+import { adwMounts, OUTBOX_DIR, workspaceVolumeMount } from '../agent-src/lib/constants.mjs';
+import { volumeSlug } from '../agent-src/lib/identity.mjs';
 import { copyFeatures } from '../features/run-tests.mjs';
 
 const COMMON = ['toolstack', 'claude-code', 'codex', 'opencode', 'mistral-vibe', 'superpowers', 'serena', 'playwright', 'context7', 'github-cli', 'tea', 'azure-cli'];
@@ -20,16 +21,17 @@ export const SCAN_COMPOSITIONS = {
 };
 const COMPOSITIONS = { ...TEST_COMPOSITIONS, ...SCAN_COMPOSITIONS };
 
-// ids overrides the stack's composition (the published fixture).
-export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, ids = COMPOSITIONS[stack] }) {
+// ids overrides the stack's composition (the published fixture). volumeName names the volumes: unique per workspace,
+// or a run would start on the volumes an aborted one left behind.
+export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, ids = COMPOSITIONS[stack], volumeName = 'adw-fixture' }) {
   if (!ids) throw new Error(`unknown stack "${stack}"`);
   return {
     image: baseImage,
     features: Object.fromEntries(ids.map(id => [featureRef(id), {}])),
     remoteUser: 'dev',
-    workspaceMount: '', // the volume is in mounts, where the CLI resolves ${devcontainerId}
+    workspaceMount: workspaceVolumeMount(volumeName),
     workspaceFolder: '/workspace',
-    mounts: [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT],
+    mounts: adwMounts(volumeName, ids),
   };
 }
 
@@ -78,7 +80,7 @@ export function prepareFixture({ stack, baseImage, featuresDir, tmp, config }) {
   const dir = path.join(workspace, '.devcontainer');
   mkdirSync(dir);
   copyFeatures(path.join(featuresDir, 'src'), dir);
-  const written = config ? localizeFeatures(config, { baseImage }) : fixtureConfig({ stack, baseImage });
+  const written = config ? localizeFeatures(config, { baseImage }) : fixtureConfig({ stack, baseImage, volumeName: volumeSlug(path.basename(workspace)) });
   writeFileSync(path.join(dir, 'devcontainer.json'), `${JSON.stringify(written, null, 2)}\n`);
   initRepository(workspace);
   return workspace;
@@ -99,7 +101,7 @@ export function publishedFixture({ featuresConfig, tmp }) {
   const workspace = mkdtempSync(path.join(tmp, 'adw-published-'));
   const dir = path.join(workspace, '.devcontainer');
   mkdirSync(dir);
-  const config = fixtureConfig({ baseImage: base, ids: PUBLISHED_COMPOSITION, featureRef: id => `${registry}/${id}:${features[id]}` });
+  const config = fixtureConfig({ baseImage: base, ids: PUBLISHED_COMPOSITION, volumeName: volumeSlug(path.basename(workspace)), featureRef: id => `${registry}/${id}:${features[id]}` });
   writeFileSync(path.join(dir, 'devcontainer.json'), `${JSON.stringify(config, null, 2)}\n`);
   return workspace;
 }
