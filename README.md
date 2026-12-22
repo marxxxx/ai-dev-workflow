@@ -318,6 +318,8 @@ and records the `skills` opt-in. Run
 **`adw e2e` first-run setup.** The first `adw e2e` run after this update starts a new baseline (`e2e.language`
 changes the config hash); no `upgrade` step is needed.
 
+**Upgrading to v0.49.** Rider and other JetBrains IDEs can open the Dev Container. `upgrade` does it; the next `./adw.sh` recreates the container and keeps `/workspace`.
+
 **Upgrading to v0.48.** The `agent-dev` skill is now called `adw`: run `/adw [ticket-id]` (Codex: `$adw`). `upgrade` removes the old skill and moves `.adw/custom/skills/agent-dev/` to `.adw/custom/skills/adw/`; if both exist, it keeps both and tells you to merge them. The `agentDev` key in `.adw/project.json` keeps its name.
 
 **Upgrading to v0.47.** `.adw/project.json` gets a `harnesses` list, and adw writes files only for the harnesses in it. `upgrade` records all three (`"harnesses": ["claude-code", "codex", "opencode"]`). To use fewer, remove the others from the list and run `generate`: it deletes their generated files. show-me is installed only for the harnesses you keep. `generate` warns when `.devcontainer/devcontainer.json` installs the Feature of a harness you dropped, or lacks one you kept; adw never edits that file, so remove or add the Feature yourself. Mistral Vibe is a new, opt-in harness: `upgrade` does not add it. To use it, add `"vibe"` to `harnesses`, run `generate`, then `upgrade` to install show-me for it (see [Using Mistral Vibe](#using-mistral-vibe)). With the `azure-devops` backend, `git fetch` from a `dev.azure.com` remote now works in a VS Code terminal of the container on a Windows host; `upgrade` does it.

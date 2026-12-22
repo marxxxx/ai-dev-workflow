@@ -46,16 +46,15 @@ installs after it.
 
 The workspace is `ADW_WORKSPACE`, else the git toplevel, else the working directory. adw keeps `/workspace` in a
 named volume and mounts the host's `.git` read-only next to a writable bare repository, the outbox. Without adw, set
-the same in `devcontainer.json`. The empty `workspaceMount` matters: without it the project folder is bound at
-`/workspace` (with its writable `.git`). The volume goes in `mounts`, because the Dev Container CLI resolves
-`${devcontainerId}` only there:
+the same in `devcontainer.json`. The host `.git` mount is the `workspaceMount`: without the key the project folder
+is bound at `/workspace` (with its writable `.git`), and JetBrains IDEs refuse an empty one. The volume goes in
+`mounts`, because the Dev Container CLI resolves `${devcontainerId}` only there:
 
 ```json
-"workspaceMount": "",
+"workspaceMount": "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
 "workspaceFolder": "/workspace",
 "mounts": [
   "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
-  "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
   "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind"
 ]
 ```

@@ -20,7 +20,7 @@
   },
   "remoteUser": "dev",
   "init": true,
-  "workspaceMount": "",
+  "workspaceMount": "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
   "workspaceFolder": "/workspace",
   "containerEnv": {
     "CONTEXT7_API_KEY": "${localEnv:CONTEXT7_API_KEY}",
@@ -46,7 +46,6 @@
   "mounts": [
     "source=adw-workspace-${devcontainerId},target=/workspace,type=volume",
     "source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly",
-    "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
     "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind"
   ]
 }
