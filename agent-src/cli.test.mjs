@@ -687,6 +687,20 @@ test('upgrade moves a Dev Container project to the workspace volume', () => {
   }
 });
 
+test('upgrade does not promise kept logins when they move to a new volume', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const { file, text } = seedOldPins(root);
+    fs.writeFileSync(file, text.replace('{', '{\n  "workspaceMount": "",'));
+    const { stdout } = runWithNpxLog(root, ['upgrade', '--root', root]);
+    assert.match(stdout, /The next \.\/adw\.sh recreates the container with the new pins/);
+    assert.match(stdout, /Log in once more/);
+    assert.doesNotMatch(stdout, /logins and caches on volumes are kept/);
+  } finally {
+    cleanup();
+  }
+});
+
 test('upgrade moves the base digest in pinned mode', () => {
   const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, container: { updates: 'pinned' } });
   try {
