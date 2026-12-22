@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } f
 import path from 'node:path';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
+import { localFolderLabel } from '../../agent-src/lib/old-volumes.mjs';
 import { DEVCONTAINER_FILE, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_TARGET } from '../../agent-src/lib/constants.mjs';
 import { buildsWithCerts, isUsableCaDir, loadEnv, syncCerts } from '../../agent-src/container/launch.mjs';
 import { exitText, throwIfInterrupted } from '../lib/llm.mjs';
@@ -213,13 +214,6 @@ function upResult(r) {
   if (result.outcome !== 'success') throw new Error(`devcontainer up: ${result.message ?? result.outcome}`);
   return { containerId: result.containerId, remoteUser: result.remoteUser, remoteWorkspaceFolder: result.remoteWorkspaceFolder };
 }
-
-// The label `up` (CLI 0.92.0, no --id-label) gives the project's own container and finds it again by: the workspace
-// folder, its drive letter lower-cased on Windows.
-const localFolderLabel = (root) => {
-  const folder = path.resolve(root);
-  return `devcontainer.local_folder=${process.platform === 'win32' && folder[1] === ':' ? folder[0].toLowerCase() + folder.slice(1) : folder}`;
-};
 
 // Whether the project's own dev container exists (running or stopped: `up` starts it). Without it, `up` would build
 // and start one just to look inside. `env` is the process env; a failing docker counts as none.

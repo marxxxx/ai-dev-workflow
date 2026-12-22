@@ -9,6 +9,7 @@ import {
   migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume,
 } from './workspace-volume.mjs';
 import { volumeSlug } from './identity.mjs';
+import { cleanupNote } from './old-volumes.mjs';
 import { parseJsonc } from './jsonc.mjs';
 import {
   DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, README_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, HOST_REMOTE, OLD_WORKSPACE_MOUNT, OUTBOX_TARGET,
@@ -269,17 +270,19 @@ function withRepo(fn) {
     return fn(root);
   } finally { cleanup(); }
 }
+/** migrateWorkspaceVolume with a docker that knows no container. */
+const upgradeVolumes = (root, opts = {}) => migrateWorkspaceVolume(root, { dockerRun: () => ({ status: 1, stdout: '' }), ...opts });
 const hasRemote = (root) => spawnSync('git', ['-C', root, 'remote', 'get-url', 'adw'], { encoding: 'utf8' });
 
 test('migrateWorkspaceVolume: writes the files, .gitkeep, .gitignore lines and the adw remote; dryRun writes nothing', () => withRepo((root) => {
-  const dry = migrateWorkspaceVolume(root, { dryRun: true });
+  const dry = upgradeVolumes(root, { dryRun: true });
   assert.deepEqual(dry.files.map((f) => f.file), [DEVCONTAINER_FILE]);
   assert.equal(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), OLD_DC);
   assert.ok(!fs.existsSync(path.join(root, '.adw')));
   assert.ok(!fs.existsSync(path.join(root, '.gitignore')));
   assert.notEqual(hasRemote(root).status, 0);
 
-  const real = migrateWorkspaceVolume(root);
+  const real = upgradeVolumes(root);
   const upgraded = parseJsonc(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), 'x');
   assert.equal(upgraded.workspaceMount, workspaceVolumeMount(volumeSlug(path.basename(root))), 'no .adw/project.json: the folder name');
   assert.ok(upgraded.mounts.includes(HOST_GIT_MOUNT));
@@ -290,12 +293,12 @@ test('migrateWorkspaceVolume: writes the files, .gitkeep, .gitignore lines and t
   assert.equal(remote.status, 0);
   assert.ok(remote.stdout.trim().endsWith('.adw/outbox'), remote.stdout);
   // The bind of v0.45: no container clone, so nothing unpushed can be left in an old volume.
-  assert.deepEqual(real.notes, [COMMIT_NOTE, LOGIN_NOTE, VOLUMES_NOTE]);
+  assert.deepEqual(real.notes, [COMMIT_NOTE, LOGIN_NOTE, VOLUMES_NOTE, cleanupNote([])]);
   assert.deepEqual(dry.notes, real.notes);
   assert.deepEqual(real.manual, []);
   assert.ok(real.files.some((f) => f.file === DEVCONTAINER_FILE && f.changes.length === 3));
 
-  const again = migrateWorkspaceVolume(root);
+  const again = upgradeVolumes(root);
   assert.deepEqual(again, { files: [], manual: [], notes: [] });
 }));
 
@@ -303,53 +306,66 @@ test('migrateWorkspaceVolume: names the volumes after the project and says what 
   fs.mkdirSync(path.join(root, '.adw'));
   fs.writeFileSync(path.join(root, PROJECT_FILE), '{ "project": { "name": "My Shop" } }');
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), V48);
-  const { notes } = migrateWorkspaceVolume(root);
+  const { notes } = upgradeVolumes(root);
   const written = parseJsonc(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), 'x');
   assert.equal(written.workspaceMount, workspaceVolumeMount('my-shop'));
   assert.deepEqual(written.mounts, adwMounts('my-shop', ['toolstack']));
-  assert.deepEqual(notes, [COMMIT_NOTE, UNPUSHED_NOTE, LOGIN_NOTE]);
-  assert.deepEqual(migrateWorkspaceVolume(root), { files: [], manual: [], notes: [] });
+  assert.deepEqual(notes, [COMMIT_NOTE, UNPUSHED_NOTE, LOGIN_NOTE, cleanupNote([])]);
+  assert.deepEqual(upgradeVolumes(root), { files: [], manual: [], notes: [] });
+}));
+
+test('migrateWorkspaceVolume: the cleanup note names the old volumes of this project; docker runs only when they are left behind', () => withRepo((root) => {
+  const old = `adw-state-${'a'.repeat(52)}`;
+  const dockerRun = (args) => ({ status: 0, stdout: args[0] === 'ps' ? 'c1\n' : JSON.stringify([{ Mounts: [{ Type: 'volume', Name: old }] }]) });
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), V48);
+  assert.equal(upgradeVolumes(root, { dockerRun, dryRun: true }).notes.at(-1), cleanupNote([old]));
+  assert.equal(upgradeVolumes(root, { dockerRun }).notes.at(-1), cleanupNote([old]));
+  const never = () => assert.fail('docker must not run');
+  upgradeVolumes(root, { dockerRun: never }); // done already
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "dockerComposeFile": "compose.yml", "service": "ai-dev-workflow" }\n');
+  fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE);
+  assert.ok(upgradeVolumes(root, { dockerRun: never }).files.length);
 }));
 
 test('migrateWorkspaceVolume: updates an existing .adw/README.md, also when devcontainer.json is done; dryRun writes nothing', () => withRepo((root) => {
   fs.mkdirSync(path.join(root, '.adw'));
   fs.writeFileSync(path.join(root, README_FILE), OLD_README);
-  const dry = migrateWorkspaceVolume(root, { dryRun: true });
+  const dry = upgradeVolumes(root, { dryRun: true });
   assert.ok(dry.files.some((f) => f.file === README_FILE && f.changes.length === 2));
   assert.equal(fs.readFileSync(path.join(root, README_FILE), 'utf8'), OLD_README);
 
-  migrateWorkspaceVolume(root);
+  upgradeVolumes(root);
   assert.equal(fs.readFileSync(path.join(root, README_FILE), 'utf8'), migrateReadmeText(OLD_README).text);
   fs.writeFileSync(path.join(root, README_FILE), OLD_README);
-  const second = migrateWorkspaceVolume(root);
+  const second = upgradeVolumes(root);
   assert.deepEqual(second.files.map((f) => f.file), [README_FILE]);
   assert.deepEqual(second.notes, []);
-  assert.deepEqual(migrateWorkspaceVolume(root), { files: [], manual: [], notes: [] });
+  assert.deepEqual(upgradeVolumes(root), { files: [], manual: [], notes: [] });
 }));
 
 test('migrateWorkspaceVolume: a mount kept below /workspace gets a note, in both files', () => withRepo((root) => {
   const mine = '{ "source": "my-cache", "target": "/workspace/.cache", "type": "volume" }';
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), dc(`${mine}, ${MASK}`));
-  const { notes } = migrateWorkspaceVolume(root);
+  const { notes } = upgradeVolumes(root);
   assert.equal(notes.filter((n) => /^\/workspace\/\.cache stays mounted below \/workspace/.test(n)).length, 1, notes.join('\n'));
-  assert.deepEqual(migrateWorkspaceVolume(root).notes, []);
+  assert.deepEqual(upgradeVolumes(root).notes, []);
 
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "dockerComposeFile": "compose.yml", "service": "ai-dev-workflow" }\n');
   fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE.replace('- "..:/workspace:cached"', '- "..:/workspace:cached"\n      - "data:/workspace/data"'));
-  const compose = migrateWorkspaceVolume(root).notes;
+  const compose = upgradeVolumes(root).notes;
   assert.equal(compose.filter((n) => /^\/workspace\/data stays mounted below/.test(n)).length, 1, compose.join('\n'));
 
   // Only volumes count, in short and long syntax; a list item elsewhere that merely contains ":/workspace/" does not.
   fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE
     .replace('- "..:/workspace:cached"', '- "..:/workspace:cached"\n      - type: volume\n        source: cache\n        target: /workspace/.cache')
     .replace('    env_file:', '    command:\n      - "PATH=/usr/bin:/workspace/bin"\n    env_file:'));
-  const long = migrateWorkspaceVolume(root).notes.filter((n) => /stays mounted below/.test(n));
+  const long = upgradeVolumes(root).notes.filter((n) => /stays mounted below/.test(n));
   assert.deepEqual(long.map((n) => n.split(' ')[0]), ['/workspace/.cache']);
 }));
 
 test('migrateWorkspaceVolume: an adw remote left on a moved folder\'s outbox is re-pointed and reported', () => withRepo((root) => {
   assert.equal(spawnSync('git', ['-C', root, 'remote', 'add', 'adw', '/old/place/.adw/outbox']).status, 0);
-  const { files } = migrateWorkspaceVolume(root);
+  const { files } = upgradeVolumes(root);
   assert.deepEqual(files.find((f) => f.file === '.git/config')?.changes, ["pointed the remote adw at this folder's .adw/outbox (the project moved)"]);
   assert.ok(hasRemote(root).stdout.trim().endsWith(`${path.basename(root)}/.adw/outbox`));
 }));
@@ -357,13 +373,13 @@ test('migrateWorkspaceVolume: an adw remote left on a moved folder\'s outbox is 
 test('migrateWorkspaceVolume: compose.yml is migrated too; no devcontainer.json means nothing to do', () => withRepo((root) => {
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "dockerComposeFile": "compose.yml", "service": "ai-dev-workflow" }\n');
   fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE);
-  const { files, notes } = migrateWorkspaceVolume(root);
+  const { files, notes } = upgradeVolumes(root);
   assert.ok(files.some((f) => f.file === DEVCONTAINER_COMPOSE));
   assert.ok(fs.readFileSync(path.join(root, DEVCONTAINER_COMPOSE), 'utf8').includes('"../.git:/var/lib/adw/host.git:ro"'));
   assert.equal(notes.length, 1, 'no adw-nm note for compose masks');
   const { root: empty, cleanup } = makeTmpRoot();
   try {
-    assert.deepEqual(migrateWorkspaceVolume(empty), { files: [], manual: [], notes: [] });
+    assert.deepEqual(upgradeVolumes(empty), { files: [], manual: [], notes: [] });
     assert.ok(!fs.existsSync(path.join(empty, '.adw')));
   } finally { cleanup(); }
 }));

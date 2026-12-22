@@ -12,6 +12,7 @@ import {
 import { readJson } from './config.mjs';
 import { DEVCONTAINER_IGNORES, ensureLine, loadFeaturesConfig } from './container.mjs';
 import { volumeSlug } from './identity.mjs';
+import { cleanupNote, oldVolumeNames } from './old-volumes.mjs';
 import { arrayElements, parseJsonc, sameLineComments, skipTrivia, stringEnd, topLevelValue, valueEnd } from './jsonc.mjs';
 import { ensureHostRemote, ensureOutbox } from '../container/launch.mjs';
 
@@ -395,7 +396,7 @@ export function migrateReadmeText(text) {
  * new section on the workspace. A project without devcontainer.json is left alone. Returns the files changed with what changed, the steps left to the user and the notes on
  * what to do before the next start.
  */
-export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = {}) {
+export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn, dockerRun } = {}) {
   const files = [];
   const manual = [];
   const notes = [];
@@ -438,6 +439,7 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = 
   if (relogin) notes.push(LOGIN_NOTE);
   if (masksRemoved) notes.push(VOLUMES_NOTE);
   notes.push(...nested.map(nestedMountNote));
+  if (relogin || hadVolume) notes.push(cleanupNote(oldVolumeNames(projectRoot, { run: dockerRun })));
   if (!dryRun) {
     if (ensureOutbox(projectRoot)) files.push({ file: `${OUTBOX_DIR}/.gitkeep`, changes: ['created'] });
     const ignored = OUTBOX_IGNORES.filter((line) => ensureLine(path.join(projectRoot, '.gitignore'), line));
