@@ -1,7 +1,7 @@
 {
   "azure-cli": {
-    "version": "1.0.4",
-    "hash": "sha256:e13b89e7cbdd6e7cc35567c3ec6d32a5859c73ecbd08f75e38ac3f0bd748619f"
+    "version": "1.0.5",
+    "hash": "sha256:186ae2936d85a08c68ce3018095939f16009df252901c793c310211ca044dfdc"
   },
   "claude-code": {
     "version": "1.0.4",
@@ -56,7 +56,7 @@
     "hash": "sha256:bb00744acf31497d541e80b9b6af326e4399de9161cd80a0ad7538dba72e8fd1"
   },
   "toolstack": {
-    "version": "1.0.21",
-    "hash": "sha256:63b8a75cb825e703f09e3f83b1e2ddb749cd05876cb972748d7634fe300a51ae"
+    "version": "1.0.22",
+    "hash": "sha256:6ff09df17c31e24c861ffaf14c7361296f8439eaa7345c456e628056a959b1a5"
   }
 }
