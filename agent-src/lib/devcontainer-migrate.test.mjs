@@ -611,7 +611,8 @@ test('translate: image shape has the shared volumes and both git mounts, no node
   assert.ok(!dc.mounts.some((m) => m.target?.endsWith('/node_modules')));
   assert.equal(out.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)).length, 1);
   // upgrade has nothing left to do on what the migration wrote
-  assert.deepEqual(migrateDevcontainerText(fileOf(out.files, DEVCONTAINER_FILE).content).changes, []);
+  const again = migrateDevcontainerText(fileOf(out.files, DEVCONTAINER_FILE).content, { volumeName: 'shop' });
+  assert.deepEqual([again.changes, again.manual], [[], []]);
 });
 
 test('translate: a named volume under /workspace that is no node_modules mask is carried over, in both shapes', () => {
@@ -650,7 +651,7 @@ test('translate: compose shape mounts workspace, ../.git read-only and the outbo
   assert.doesNotMatch(yml, /\.\.:\/workspace/);
   const moved = migrateComposeText(yml);
   assert.deepEqual([moved.changes, moved.manual, moved.text === yml], [[], [], true]);
-  assert.deepEqual(migrateDevcontainerText(fileOf(files, DEVCONTAINER_FILE).content).changes, []);
+  assert.deepEqual(migrateDevcontainerText(fileOf(files, DEVCONTAINER_FILE).content, { volumeName: 'x' }).changes, []);
 
   // a volume of the project already called workspace: the new one gets the next free name
   const config = load('compose-sidecars.json', SIDECARS_ROOT);

@@ -4,11 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume } from './workspace-volume.mjs';
+import {
+  COMMIT_NOTE, LOGIN_NOTE, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE,
+  migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume,
+} from './workspace-volume.mjs';
+import { volumeSlug } from './identity.mjs';
 import { parseJsonc } from './jsonc.mjs';
 import {
-  DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, README_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, HOST_REMOTE, OLD_WORKSPACE_MOUNT, OUTBOX_MOUNT, OUTBOX_TARGET,
-  OLD_WORKSPACE_VOLUME_MOUNT,
+  DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, README_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, HOST_REMOTE, OLD_WORKSPACE_MOUNT, OUTBOX_TARGET,
+  OLD_WORKSPACE_VOLUME_MOUNT, PROJECT_FILE, adwMounts, workspaceVolumeMount,
 } from './constants.mjs';
 import { makeTmpRoot } from '../test-helpers.mjs';
 
@@ -20,9 +24,6 @@ const OLD_COMPOSE = fs.readFileSync(path.join(FIXTURES, 'compose.yml'), 'utf8');
 const OLD_README = fs.readFileSync(path.join(FIXTURES, 'README.md'), 'utf8');
 const TEMPLATE_README = fs.readFileSync(path.join(FIXTURES, '..', '..', '..', 'container', 'README.md'), 'utf8');
 
-const sourceOf = (m) => (typeof m === 'string' ? /(?:^|,)source=([^,]*)/.exec(m)?.[1] : m.source);
-const targetOf = (m) => (typeof m === 'string' ? /(?:^|,)target=([^,]*)/.exec(m)?.[1] : m.target);
-
 /** A small image-mode devcontainer.json with `extra` inside its mounts array. */
 const dc = (mounts, workspaceMount = OLD_WORKSPACE_MOUNT) => `{
   // mine
@@ -33,173 +34,131 @@ const dc = (mounts, workspaceMount = OLD_WORKSPACE_MOUNT) => `{
 `;
 const MASK = '{ "source": "adw-nm-${devcontainerId}-root", "target": "/workspace/node_modules", "type": "volume" }';
 
-test('devcontainer: switches adw\'s bind to the volume, drops adw-nm masks, makes the host .git mount the workspaceMount, adds the outbox', () => {
-  const { text, changes, manual } = migrateDevcontainerText(OLD_DC);
+const FIXED = workspaceVolumeMount('x');
+const [HOST, OUTBOX, STATE, DOTNET, DIND] = adwMounts('x', ['toolstack', 'dotnet-stack', 'docker-in-docker']).map((m) => JSON.stringify(m));
+const OLD_WS = JSON.stringify(OLD_WORKSPACE_VOLUME_MOUNT);
+const up = (text) => migrateDevcontainerText(text, { volumeName: 'x' });
+// What v0.46 to v0.48 wrote (here with a comment on the host .git mount), and what it becomes.
+const V48 = dc(`\n    ${OLD_WS},\n    ${HOST}, // ro\n    ${OUTBOX}\n  `, '');
+const TARGET = dc(`\n    ${HOST}, // ro\n    ${OUTBOX},\n    ${STATE}\n  `, FIXED);
+const withFeatures = (text, features) => text.replace('"mounts"', `"features": {${features}},\n  "mounts"`);
+
+test('devcontainer: v0.46 to v0.48 moves to the fixed names', () => {
+  const r = up(V48);
+  assert.equal(r.text, TARGET);
+  assert.deepEqual([r.manual, r.reseed, r.hadVolume, r.relogin], [[], true, true, true]);
+});
+
+test('devcontainer: the bind of v0.45 moves too; there was no container clone', () => {
+  const r = up(dc(`\n    ${MASK}\n  `));
+  assert.equal(r.text, dc(`\n    ${HOST},\n    ${OUTBOX},\n    ${STATE}\n  `, FIXED));
+  assert.deepEqual([r.reseed, r.hadVolume, r.relogin], [true, false, true]);
+});
+
+test('devcontainer: a real file loses its masks and keeps every other byte', () => {
+  const { text, changes, manual } = up(OLD_DC);
   const out = parseJsonc(text, 'out');
-  assert.equal(out.workspaceMount, HOST_GIT_MOUNT);
-  assert.equal(out.mounts[0], OLD_WORKSPACE_VOLUME_MOUNT);
-  assert.ok(!out.mounts.some((m) => sourceOf(m).startsWith('adw-nm-')), 'no adw-nm mask left');
-  assert.ok(out.mounts.includes('source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly'));
-  assert.ok(!out.mounts.includes(HOST_GIT_MOUNT) && out.mounts.includes(OUTBOX_MOUNT));
-  assert.equal(text.slice(0, text.indexOf('{')), OLD_DC.slice(0, OLD_DC.indexOf('{')), 'the header comments stay');
+  assert.equal(out.workspaceMount, FIXED);
+  assert.deepEqual(out.mounts, ['source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly', ...adwMounts('x', ['toolstack'])]);
   assert.equal(text.slice(0, text.indexOf('"workspaceMount"')), OLD_DC.slice(0, OLD_DC.indexOf('"workspaceMount"')));
   assert.ok(text.includes(OLD_DC.slice(OLD_DC.indexOf('"workspaceFolder"'), OLD_DC.indexOf('"mounts"'))), 'the rest stays byte for byte');
   assert.equal(changes.length, 3, changes.join('\n'));
   assert.deepEqual(manual, []);
 });
 
-test('devcontainer: a custom workspaceMount stays and is reported', () => {
-  // A workspace that is still a bind mount needs its masks: the whole file stays as it is.
-  const custom = 'source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached';
-  const input = dc(`\n    ${MASK},\n    "source=mine,target=/data,type=volume"\n  `, custom);
-  const { text, changes, manual } = migrateDevcontainerText(input);
-  assert.equal(text, input);
-  assert.deepEqual(changes, []);
-  assert.equal(manual.length, 1);
-  assert.match(manual[0], /workspaceMount/);
-  assert.match(manual[0], /left as is/);
-  for (const part of [OLD_WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT, 'adw-nm-']) assert.ok(manual[0].includes(part), part);
+test('devcontainer: a file in the new shape stays, whatever its names are', () => {
+  for (const text of [TARGET, TARGET.replaceAll('-x,', '-second-checkout,')]) {
+    assert.deepEqual(up(text), { text, changes: [], manual: [], reseed: false, hadVolume: false, relogin: false });
+  }
 });
 
-test('devcontainer: a file without workspaceMount stays and is reported', () => {
-  const input = `{\n  "name": "x",\n  "mounts": [ ${MASK} ]\n}\n`;
-  const { text, changes, manual } = migrateDevcontainerText(input);
-  assert.deepEqual([text, changes, manual.length], [input, [], 1]);
-  assert.match(manual[0], /no workspaceMount/);
+test('devcontainer: Feature volumes follow the installed Features', () => {
+  const reg = 'ghcr.io/marxxxx/ai-dev-workflow';
+  const mounts = (features) => parseJsonc(up(withFeatures(V48, features)).text, 'x').mounts.map((m) => JSON.stringify(m));
+  assert.deepEqual(mounts(`"${reg}/dotnet-stack:1.0.4": {}, "${reg}/docker-in-docker:1.0.1": {}`), [HOST, OUTBOX, STATE, DOTNET, DIND]);
+  assert.deepEqual(mounts(`"${reg}/dotnet-stack@sha256:${'a'.repeat(64)}": {}`), [HOST, OUTBOX, STATE, DOTNET]);
+  assert.deepEqual(mounts(`\n // "${reg}/dotnet-stack:1.0.4": {}\n`), [HOST, OUTBOX, STATE]);
+  // Added by hand after the upgrade: the next upgrade gives it the fixed volume, and asks for nothing else.
+  const later = up(withFeatures(TARGET, `"${reg}/dotnet-stack:1.0.4": {}`));
+  assert.ok(later.text.includes(DOTNET));
+  assert.deepEqual([later.reseed, later.relogin], [false, false]);
+});
+
+test('devcontainer: a volume of the user stays', () => {
+  const ws = 'source=mine,target=/workspace,type=volume';
+  const r = up(dc(`"${ws}", ${HOST}, ${OUTBOX}`, ''));
+  assert.equal(parseJsonc(r.text, 'x').workspaceMount, ws);
+  assert.equal(r.reseed, false);
+  assert.equal(r.text.split(ws).length, 2, 'mounted once');
+  // On an adw target, also with a trailing slash or as an object: no second mount there.
+  for (const own of ['"source=logins,target=/var/lib/adw/state/,type=volume"', '{ "source": "logins", "target": "/var/lib/adw/state", "type": "volume" }']) {
+    const kept = up(dc(`${OLD_WS}, ${HOST}, ${OUTBOX}, ${own}`, ''));
+    assert.ok(kept.text.includes(own) && !kept.text.includes('adw-state-x'), kept.text);
+    assert.equal(kept.relogin, false);
+  }
+  // Below /workspace: not the workspace.
+  const nested = '{ "source": "my-cache", "target": "/workspace/.cache", "type": "volume" }';
+  const { text } = up(dc(`\n    // my cache\n    ${nested},\n    ${MASK}\n  `));
+  assert.ok(text.includes(`    // my cache\n    ${nested},\n`), text);
+  assert.equal(parseJsonc(text, 'x').workspaceMount, FIXED);
+});
+
+test('devcontainer: what cannot move is reported with the new shape, and nothing changes', () => {
+  for (const input of [
+    dc(`"source=mine-\${devcontainerId},target=/workspace,type=volume", ${HOST}`, ''), // the CLI does not resolve it in workspaceMount
+    dc(`{ "source": "mine", "target": "/workspace", "type": "volume" }, ${HOST}`, ''),
+    dc(MASK, 'source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached'), // still a bind: it needs its masks
+    dc('', 'source=mine-${devcontainerId},target=/workspace,type=volume'),
+    `{\n  "name": "x",\n  "mounts": [ ${MASK} ]\n}\n`,
+  ]) {
+    const { text, changes, manual } = up(input);
+    assert.deepEqual([text, changes, manual.length], [input, [], 1]);
+    for (const part of [FIXED, JSON.parse(HOST), JSON.parse(OUTBOX), JSON.parse(STATE)]) assert.ok(manual[0].includes(part), part);
+  }
 });
 
 test('devcontainer: a kept mount keeps its comments; a mask takes its same-line comment along', () => {
   const mine = '"source=mine,target=/data,type=volume"';
-  const ws = JSON.stringify(OLD_WORKSPACE_VOLUME_MOUNT);
-  const outbox = JSON.stringify(OUTBOX_MOUNT);
+  const added = `    ${HOST},\n    ${OUTBOX},\n    ${STATE}\n`;
   const cases = [
-    [`\n    ${MASK},\n    ${mine} // KEEP ME\n  `, `\n    ${ws},\n    ${mine}, // KEEP ME\n    ${outbox}\n  `],
-    [`\n    ${mine}, // KEEP ME\n    ${MASK}, // the mask\n  `, `\n    ${ws},\n    ${mine}, // KEEP ME\n    ${outbox}\n  `],
-    [`\n    ${mine} /* KEEP */,\n    ${MASK}\n  `, `\n    ${ws},\n    ${mine}, /* KEEP */\n    ${outbox}\n  `],
-    [`\n    // mine\n    ${mine},\n    ${MASK}\n    // tail\n  `, `\n    ${ws},\n    // mine\n    ${mine},\n    ${outbox}\n    // tail\n  `],
+    [`\n    ${MASK},\n    ${mine} // KEEP ME\n  `, `\n    ${mine}, // KEEP ME\n${added}  `],
+    [`\n    ${mine}, // KEEP ME\n    ${MASK}, // the mask\n  `, `\n    ${mine}, // KEEP ME\n${added}  `],
+    [`\n    ${mine} /* KEEP */,\n    ${MASK}\n  `, `\n    ${mine}, /* KEEP */\n${added}  `],
+    [`\n    // mine\n    ${mine},\n    ${MASK}\n    // tail\n  `, `\n    // mine\n    ${mine},\n${added}    // tail\n  `],
   ];
   for (const [mounts, expected] of cases) {
-    const { text } = migrateDevcontainerText(dc(mounts));
-    assert.equal(text, dc(expected, HOST_GIT_MOUNT));
-    assert.equal(migrateDevcontainerText(text).text, text, 'idempotent');
+    const { text } = up(dc(mounts));
+    assert.equal(text, dc(expected, FIXED));
+    assert.equal(up(text).text, text, 'idempotent');
   }
 });
 
 test('devcontainer: CRLF files stay CRLF; a new mounts array goes after a same-line comment', () => {
-  const crlf = dc(`\n    ${MASK}\n  `).replace(/\n/g, '\r\n');
-  const { text } = migrateDevcontainerText(crlf);
-  assert.ok(!/[^\r]\n/.test(text), JSON.stringify(text));
+  assert.equal(up(V48.replace(/\n/g, '\r\n')).text, TARGET.replace(/\n/g, '\r\n'));
   const input = `{\n  "workspaceMount": ${JSON.stringify(OLD_WORKSPACE_MOUNT)} // note\n}\n`;
-  assert.equal(migrateDevcontainerText(input).text, `{\n  "workspaceMount": ${JSON.stringify(HOST_GIT_MOUNT)}, // note\n  "mounts": [\n`
-    + `    ${JSON.stringify(OLD_WORKSPACE_VOLUME_MOUNT)},\n    ${JSON.stringify(OUTBOX_MOUNT)}\n  ]\n}\n`);
+  assert.equal(up(input).text, `{\n  "workspaceMount": ${JSON.stringify(FIXED)}, // note\n  "mounts": [\n    ${HOST},\n    ${OUTBOX},\n    ${STATE}\n  ]\n}\n`);
 });
 
 test('devcontainer: string-form masks are removed too', () => {
-  const { text } = migrateDevcontainerText(dc('\n    "source=adw-nm-${devcontainerId}-apps-web,target=/workspace/apps/web/node_modules,type=volume"\n  '));
-  const out = parseJsonc(text, 'out');
-  assert.deepEqual(out.mounts, [OLD_WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT]);
-});
-
-test('devcontainer: the volume in workspaceMount (0.46.0 before its release) moves to mounts: the CLI resolves ${devcontainerId} only there', () => {
-  const input = dc(`\n    ${JSON.stringify(HOST_GIT_MOUNT)},\n    ${JSON.stringify(OUTBOX_MOUNT)}\n  `, OLD_WORKSPACE_VOLUME_MOUNT);
-  const { text, changes, manual } = migrateDevcontainerText(input);
-  assert.equal(text, dc(`\n    ${JSON.stringify(OLD_WORKSPACE_VOLUME_MOUNT)},\n    ${JSON.stringify(OUTBOX_MOUNT)}\n  `, HOST_GIT_MOUNT));
-  assert.equal(changes.length, 2, changes.join('\n'));
-  assert.deepEqual(manual, []);
-  assert.deepEqual(migrateDevcontainerText(text).changes, []);
-});
-
-test('devcontainer: a user volume under /workspace with another name stays', () => {
-  const mine = '{ "source": "my-cache", "target": "/workspace/.cache", "type": "volume" }';
-  const { text } = migrateDevcontainerText(dc(`\n    // my cache\n    ${mine},\n    ${MASK}\n  `));
-  assert.ok(text.includes(`    // my cache\n    ${mine},\n`), text);
-  assert.deepEqual(parseJsonc(text, 'out').mounts.map(targetOf), ['/workspace', '/workspace/.cache', OUTBOX_TARGET]);
+  const { text } = up(dc('\n    "source=adw-nm-${devcontainerId}-apps-web,target=/workspace/apps/web/node_modules,type=volume"\n  '));
+  assert.deepEqual(parseJsonc(text, 'out').mounts, adwMounts('x', ['toolstack']));
 });
 
 test('devcontainer: idempotent', () => {
-  for (const input of [OLD_DC, dc(`\n    ${MASK}\n  `), dc('')]) {
-    const once = migrateDevcontainerText(input);
-    const twice = migrateDevcontainerText(once.text);
+  for (const input of [OLD_DC, V48, dc(`\n    ${MASK}\n  `), dc(''), dc(`${HOST}`, OLD_WORKSPACE_VOLUME_MOUNT)]) {
+    const once = up(input);
+    const twice = up(once.text);
     assert.equal(twice.text, once.text);
-    assert.deepEqual([twice.changes, twice.manual], [[], []]);
-  }
-});
-
-test('devcontainer: a file without mounts gets a mounts array', () => {
-  const input = `{\n  "name": "x",\n  "workspaceMount": ${JSON.stringify(OLD_WORKSPACE_MOUNT)}\n}\n`;
-  const { text } = migrateDevcontainerText(input);
-  assert.equal(text, `{\n  "name": "x",\n  "workspaceMount": ${JSON.stringify(HOST_GIT_MOUNT)},\n  "mounts": [\n`
-    + `    ${JSON.stringify(OLD_WORKSPACE_VOLUME_MOUNT)},\n    ${JSON.stringify(OUTBOX_MOUNT)}\n  ]\n}\n`);
-});
-
-// What v0.46 to v0.48 wrote: an empty workspaceMount and the host .git mount in mounts (here with a comment on its line).
-const WS = JSON.stringify(OLD_WORKSPACE_VOLUME_MOUNT);
-const OUTBOX = JSON.stringify(OUTBOX_MOUNT);
-const V48 = dc(`\n    ${WS},\n    ${JSON.stringify(HOST_GIT_MOUNT)}, // ro\n    ${OUTBOX}\n  `, '');
-const EDITED_HOST = 'source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind';
-
-test('devcontainer: the host .git mount moves out of mounts, byte for byte', () => {
-  const { text, changes, manual, reseed } = migrateDevcontainerText(V48);
-  assert.equal(text, dc(`\n    ${WS},\n    ${OUTBOX}\n  `, HOST_GIT_MOUNT));
-  assert.equal(changes.length, 1, changes.join('\n'));
-  assert.match(changes[0], /^workspaceMount: "" → the host \.git mount.*JetBrains/);
-  assert.equal(reseed, false);
-  assert.deepEqual(manual, []);
-  assert.deepEqual(migrateDevcontainerText(text).changes, []);
-});
-
-test('devcontainer: a hand-edited host .git mount moves as written', () => {
-  const { text } = migrateDevcontainerText(dc(`\n    ${WS},\n    ${JSON.stringify(EDITED_HOST)},\n    ${OUTBOX}\n  `, ''));
-  const out = parseJsonc(text, 'out');
-  assert.equal(out.workspaceMount, EDITED_HOST);
-  assert.ok(!out.mounts.some((m) => targetOf(m) === HOST_GIT_TARGET), text);
-});
-
-test('devcontainer: "" without a host .git mount gets adw\'s', () => {
-  const { text } = migrateDevcontainerText(dc(`\n    ${WS},\n    ${OUTBOX}\n  `, ''));
-  const out = parseJsonc(text, 'out');
-  assert.equal(out.workspaceMount, HOST_GIT_MOUNT);
-  assert.deepEqual(out.mounts, [OLD_WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT]);
-});
-
-test('devcontainer: the target shape is left alone', () => {
-  for (const host of [HOST_GIT_MOUNT, EDITED_HOST]) {
-    const input = dc(`\n    ${WS},\n    ${OUTBOX}\n  `, host);
-    assert.deepEqual(migrateDevcontainerText(input), { text: input, changes: [], manual: [], reseed: false });
-  }
-});
-
-test('devcontainer: an object-form host .git mount is reported', () => {
-  const input = dc(`\n    ${WS},\n    { "source": "\${localWorkspaceFolder}/.git", "target": "/var/lib/adw/host.git", "type": "bind" },\n    ${OUTBOX}\n  `, '');
-  const { text, changes, manual } = migrateDevcontainerText(input);
-  assert.equal(text, input);
-  assert.deepEqual(changes, []);
-  assert.equal(manual.length, 1);
-  assert.match(manual[0], /host\.git/);
-  assert.ok(manual[0].includes(HOST_GIT_MOUNT), manual[0]);
-});
-
-test('devcontainer: no host .git mount is left in mounts next to the workspaceMount (Docker refuses two on one target)', () => {
-  const host = JSON.stringify(HOST_GIT_MOUNT);
-  const slash = JSON.stringify(EDITED_HOST.replace('host.git,', 'host.git/,'));
-  for (const [input, workspaceMount] of [
-    [dc(`\n    ${WS},\n    ${host},\n    ${host},\n    ${OUTBOX}\n  `, ''), HOST_GIT_MOUNT], // listed twice
-    [dc(`\n    ${WS},\n    ${slash},\n    ${OUTBOX}\n  `, ''), JSON.parse(slash)], // a trailing slash on the target
-    [dc(`\n    ${WS},\n    ${host},\n    ${OUTBOX}\n  `, HOST_GIT_MOUNT), HOST_GIT_MOUNT], // a hand edit that kept it in mounts
-  ]) {
-    const { text, changes, reseed } = migrateDevcontainerText(input);
-    assert.equal(text, dc(`\n    ${WS},\n    ${OUTBOX}\n  `, workspaceMount));
-    assert.ok(changes.length >= 1, input);
-    assert.equal(reseed, false);
+    assert.deepEqual([once.manual, twice.changes, twice.manual], [[], [], []]);
   }
 });
 
 test('devcontainer: compose mode only loses its masks; the mounts belong in compose.yml', () => {
   const input = `{ "dockerComposeFile": "compose.yml", "service": "x", "mounts": [ ${MASK} ] }`;
-  const { text, manual } = migrateDevcontainerText(input);
+  const { text, manual, reseed, hadVolume, relogin } = up(input);
   assert.deepEqual(parseJsonc(text, 'out').mounts, []);
-  assert.deepEqual(manual, []);
-  assert.deepEqual(migrateDevcontainerText('{ "dockerComposeFile": "compose.yml" }').changes, []);
+  assert.deepEqual([manual, reseed, hadVolume, relogin], [[], false, false, false]);
+  assert.deepEqual(up('{ "dockerComposeFile": "compose.yml" }').changes, []);
 });
 
 test('compose: switches ..:/workspace:cached to the volume, drops deps-* masks and their declarations, adds the git lines', () => {
@@ -271,6 +230,15 @@ test('readme: idempotent', () => {
   assert.deepEqual(migrateReadmeText(current), { text: current, changes: [], manual: [] });
 });
 
+test('readme: the sentence on moved folders is brought up to date, also when reflowed', () => {
+  const current = TEMPLATE_README.replace(/@@[A-Z_]+@@/g, '');
+  const old = current.replace(README_MOVED, 'A moved project folder gets a\nfresh volume (and a fresh clone).');
+  assert.notEqual(old, current);
+  const { text, changes } = migrateReadmeText(old);
+  assert.equal(changes.length, 1);
+  assert.ok(text.includes(README_MOVED) && !text.includes('fresh clone'));
+});
+
 test('readme: CRLF stays CRLF; a reflowed node_modules sentence is still removed', () => {
   const reflowed = OLD_README.replace('Each `node_modules`\ndirectory has', 'Each\n`node_modules` directory has').replace(/\n/g, '\r\n');
   const { text, changes } = migrateReadmeText(reflowed);
@@ -310,22 +278,20 @@ test('migrateWorkspaceVolume: writes the files, .gitkeep, .gitignore lines and t
   assert.ok(!fs.existsSync(path.join(root, '.adw')));
   assert.ok(!fs.existsSync(path.join(root, '.gitignore')));
   assert.notEqual(hasRemote(root).status, 0);
-  assert.equal(dry.notes.length, 2);
 
   const real = migrateWorkspaceVolume(root);
   const upgraded = parseJsonc(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), 'x');
-  assert.equal(upgraded.workspaceMount, HOST_GIT_MOUNT);
-  assert.equal(upgraded.mounts[0], OLD_WORKSPACE_VOLUME_MOUNT);
+  assert.equal(upgraded.workspaceMount, workspaceVolumeMount(volumeSlug(path.basename(root))), 'no .adw/project.json: the folder name');
+  assert.ok(upgraded.mounts.includes(HOST_GIT_MOUNT));
   assert.ok(fs.existsSync(path.join(root, '.adw', 'outbox', '.gitkeep')));
   const ignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8').split('\n');
   assert.ok(ignore.includes('.adw/outbox/*') && ignore.includes('!.adw/outbox/.gitkeep'));
   const remote = hasRemote(root);
   assert.equal(remote.status, 0);
   assert.ok(remote.stdout.trim().endsWith('.adw/outbox'), remote.stdout);
-  assert.deepEqual(real.notes, [
-    'Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.',
-    'The old node_modules volumes are no longer used: docker volume rm $(docker volume ls -q --filter name=adw-nm-)',
-  ]);
+  // The bind of v0.45: no container clone, so nothing unpushed can be left in an old volume.
+  assert.deepEqual(real.notes, [COMMIT_NOTE, LOGIN_NOTE, VOLUMES_NOTE]);
+  assert.deepEqual(dry.notes, real.notes);
   assert.deepEqual(real.manual, []);
   assert.ok(real.files.some((f) => f.file === DEVCONTAINER_FILE && f.changes.length === 3));
 
@@ -333,15 +299,16 @@ test('migrateWorkspaceVolume: writes the files, .gitkeep, .gitignore lines and t
   assert.deepEqual(again, { files: [], manual: [], notes: [] });
 }));
 
-test('migrateWorkspaceVolume: the host .git move alone prints no commit note', () => withRepo((root) => {
-  // The next ./adw.sh recreates the container but keeps the workspace volume: nothing is cloned again.
+test('migrateWorkspaceVolume: names the volumes after the project and says what stays in the old ones', () => withRepo((root) => {
+  fs.mkdirSync(path.join(root, '.adw'));
+  fs.writeFileSync(path.join(root, PROJECT_FILE), '{ "project": { "name": "My Shop" } }');
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), V48);
-  const { files, notes } = migrateWorkspaceVolume(root);
-  assert.ok(files.some((f) => f.file === DEVCONTAINER_FILE), JSON.stringify(files));
-  assert.deepEqual(notes, []);
-  // A mount below /workspace was already in the clone: no note about it either.
-  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), V48.replace(`${WS},`, `${WS},\n    "source=c,target=/workspace/.cache,type=volume",`));
-  assert.deepEqual(migrateWorkspaceVolume(root).notes, []);
+  const { notes } = migrateWorkspaceVolume(root);
+  const written = parseJsonc(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), 'x');
+  assert.equal(written.workspaceMount, workspaceVolumeMount('my-shop'));
+  assert.deepEqual(written.mounts, adwMounts('my-shop', ['toolstack']));
+  assert.deepEqual(notes, [COMMIT_NOTE, UNPUSHED_NOTE, LOGIN_NOTE]);
+  assert.deepEqual(migrateWorkspaceVolume(root), { files: [], manual: [], notes: [] });
 }));
 
 test('migrateWorkspaceVolume: updates an existing .adw/README.md, also when devcontainer.json is done; dryRun writes nothing', () => withRepo((root) => {
