@@ -1,6 +1,6 @@
 // The `upgrade` step that moves a project already on a Dev Container to the workspace volume: /workspace in
-// the named volume adw-workspace-${devcontainerId}, the host's .git mounted read-only and the outbox the
-// container pushes to. It edits the project-owned .devcontainer/devcontainer.json (and compose.yml in compose
+// the named volume adw-workspace-${devcontainerId}, the host's .git mounted read-only (as the workspaceMount, which
+// JetBrains IDEs need to be a real mount) and the outbox the container pushes to. It edits the project-owned .devcontainer/devcontainer.json (and compose.yml in compose
 // mode) textually, like pins.mjs: comments, formatting and everything the user added stay. Idempotent.
 
 import fs from 'node:fs';
@@ -14,8 +14,16 @@ import { arrayElements, parseJsonc, sameLineComments, skipTrivia, stringEnd, top
 import { ensureHostRemote, ensureOutbox } from '../container/launch.mjs';
 
 const MASK_PREFIX = 'adw-nm-${devcontainerId}-';
-// The mounts adw needs, by target: the workspace volume first, then the host .git and the outbox.
-const ADW_MOUNTS = [[WORKSPACE_TARGET, WORKSPACE_VOLUME_MOUNT], [HOST_GIT_TARGET, HOST_GIT_MOUNT], [OUTBOX_TARGET, OUTBOX_MOUNT]];
+// The mounts adw needs in "mounts", by target: the workspace volume first, then the outbox. The host .git mount is the
+// workspaceMount: JetBrains IDEs refuse an empty one.
+const ADW_MOUNTS = [[WORKSPACE_TARGET, WORKSPACE_VOLUME_MOUNT], [OUTBOX_TARGET, OUTBOX_MOUNT]];
+const isHostGit = (value) => typeof value === 'string' && mountFields(value).target === HOST_GIT_TARGET;
+// The workspaceMount values adw wrote, and the change line for replacing each with the host .git mount.
+const OWN_WORKSPACE_MOUNTS = new Map([
+  [OLD_WORKSPACE_MOUNT, 'workspaceMount: the bind mount of the project folder → the host .git mount; /workspace is the volume adw-workspace-${devcontainerId} (in "mounts")'],
+  [WORKSPACE_VOLUME_MOUNT, 'workspaceMount: the volume adw-workspace-${devcontainerId} moves to "mounts", where the Dev Container CLI resolves ${devcontainerId}; workspaceMount is the host .git mount'],
+  ['', 'workspaceMount: "" → the host .git mount (JetBrains IDEs need a real mount there)'],
+]);
 const listed = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const OUTBOX_IGNORES = DEVCONTAINER_IGNORES.filter((line) => line.replace(/^!/, '').startsWith(`${OUTBOX_DIR}/`));
 
@@ -81,70 +89,95 @@ function arrayText(items, { indent, closeIndent, tail = '', eol }) {
 }
 
 /**
- * Move devcontainer.json `text` to the workspace volume: adw's old bind `workspaceMount` (or the volume 0.46.0 put there
- * before its release) becomes "", the `adw-nm-${devcontainerId}-*` node_modules masks go, and the volume, the host .git
- * and the outbox mounts are added to "mounts", where the Dev Container CLI resolves ${devcontainerId}. A file with
- * a customized or missing `workspaceMount` stays as it is (its workspace is still a bind mount that needs the
- * masks) and is reported in `manual`; compose mode only loses its masks.
+ * Move devcontainer.json `text` to the workspace volume: adw's old bind `workspaceMount`, the volume 0.46.0 put there
+ * before its release, or the empty one of v0.46 to v0.48 becomes the host .git mount (the one in "mounts" as written,
+ * else adw's), the `adw-nm-${devcontainerId}-*` node_modules masks go, and the volume and the outbox mounts are added to
+ * "mounts", where the Dev Container CLI resolves ${devcontainerId}. A file with a customized or missing
+ * `workspaceMount` (its workspace is still a bind mount that needs the masks), or with the host .git mount in object
+ * form, stays as it is and is reported in `manual`; compose mode only loses its masks. `reseed` tells whether
+ * /workspace itself changes, so the next start clones it again.
  */
 export function migrateDevcontainerText(text) {
   const changes = [];
-  const manual = [];
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
-  let out = text;
+  const unchanged = (manual = []) => ({ text, changes: [], manual, reseed: false });
   let wantsMounts = false;
-  if (!topLevelValue(out, 'dockerComposeFile')) {
-    const span = topLevelValue(out, 'workspaceMount');
+  let from; // the workspaceMount value that becomes the host .git mount, when it does
+  if (!topLevelValue(text, 'dockerComposeFile')) {
+    const span = topLevelValue(text, 'workspaceMount');
     let value;
-    try { value = span ? JSON.parse(out.slice(span.start, span.end)) : undefined; } catch { value = out.slice(span.start, span.end); }
-    if (value === OLD_WORKSPACE_MOUNT || value === WORKSPACE_VOLUME_MOUNT) {
-      out = `${out.slice(0, span.start)}""${out.slice(span.end)}`;
-      changes.push(value === OLD_WORKSPACE_MOUNT
-        ? 'workspaceMount: the bind mount of the project folder → the volume adw-workspace-${devcontainerId} (in "mounts")'
-        : 'workspaceMount: the volume adw-workspace-${devcontainerId} moves to "mounts", where the Dev Container CLI resolves ${devcontainerId}');
-      wantsMounts = true;
-    } else if (value === '') {
-      wantsMounts = true;
-    } else {
+    try { value = span ? JSON.parse(text.slice(span.start, span.end)) : undefined; } catch { value = text.slice(span.start, span.end); }
+    if (OWN_WORKSPACE_MOUNTS.has(value)) from = value;
+    else if (!isHostGit(value)) {
       const what = value === undefined ? 'has no workspaceMount' : `has a customized workspaceMount (${typeof value === 'string' ? value : JSON.stringify(value)})`;
-      return {
-        text, changes: [], manual: [`${DEVCONTAINER_FILE} ${what}, so the file was left as is. To keep /workspace in a volume, change it by hand: `
-          + `set "workspaceMount": "" and add the mounts ${listed(ADW_MOUNTS.map(([, m]) => JSON.stringify(m)))}; `
-          + `then the ${MASK_PREFIX}* node_modules volumes in "mounts" can go.`],
-      };
+      return unchanged([`${DEVCONTAINER_FILE} ${what}, so the file was left as is. To keep /workspace in a volume, change it by hand: `
+        + `set "workspaceMount": ${JSON.stringify(HOST_GIT_MOUNT)} and add the mounts ${listed(ADW_MOUNTS.map(([, m]) => JSON.stringify(m)))}; `
+        + `then the ${MASK_PREFIX}* node_modules volumes in "mounts" can go.`]);
+    }
+    wantsMounts = true;
+  }
+
+  let out = text;
+  let host = HOST_GIT_MOUNT; // the new workspaceMount, when `from` is set
+  let reseed = from === OLD_WORKSPACE_MOUNT || from === WORKSPACE_VOLUME_MOUNT;
+  if (from !== undefined) changes.push(OWN_WORKSPACE_MOUNTS.get(from));
+  const span = topLevelValue(out, 'mounts');
+  if (!span || out[span.start] === '[') {
+    const elements = span ? arrayElements(out, span.start).map((e) => ({ ...e, text: out.slice(e.start, e.end) })) : [];
+    const mounts = elements.map((e) => mountOf(e.text));
+    const hostAt = from === undefined ? -1 : mounts.findIndex((m) => m?.target === HOST_GIT_TARGET);
+    if (hostAt >= 0) {
+      const value = parseJsonc(elements[hostAt].text, 'mount');
+      if (typeof value !== 'string') {
+        return unchanged([`${DEVCONTAINER_FILE}: the host .git mount (${HOST_GIT_TARGET}) in "mounts" is an object, so the file was left as is. `
+          + `JetBrains IDEs need it as the workspaceMount: set "workspaceMount": ${JSON.stringify(HOST_GIT_MOUNT)} and remove it from "mounts".`]);
+      }
+      host = value;
+    }
+    const kept = elements.filter((e, i) => i !== hostAt && !(typeof mounts[i]?.source === 'string' && mounts[i].source.startsWith(MASK_PREFIX)));
+    const removed = elements.length - kept.length - (hostAt >= 0 ? 1 : 0);
+    const missing = wantsMounts ? ADW_MOUNTS.filter(([target]) => !mounts.some((m) => m?.target === target)) : [];
+    if (missing.some(([target]) => target === WORKSPACE_TARGET)) reseed = true;
+    if (removed) changes.push(`removed ${plural(removed, 'node_modules volume')} (${MASK_PREFIX}*)`);
+    if (missing.length) changes.push(`added the mount${missing.length === 1 ? '' : 's'} ${listed(missing.map(([t]) => t))}`);
+    if (removed || missing.length || hostAt >= 0) {
+      const added = (list) => list.map(([, m]) => ({ text: JSON.stringify(m), trailing: [] }));
+      const items = [...added(missing.filter(([t]) => t === WORKSPACE_TARGET)), ...kept, ...added(missing.filter(([t]) => t !== WORKSPACE_TARGET))];
+      if (span) out = replaceArray(out, span, elements, items, eol);
+      else {
+        out = withMounts(out, items, eol);
+        if (out === null) return unchanged([`${DEVCONTAINER_FILE}: no top-level object found; add the mounts by hand.`]);
+      }
     }
   }
-
-  const span = topLevelValue(out, 'mounts');
-  if (span && out[span.start] !== '[') return { text: out, changes, manual };
-  const elements = span ? arrayElements(out, span.start).map((e) => ({ ...e, text: out.slice(e.start, e.end) })) : [];
-  const mounts = elements.map((e) => mountOf(e.text));
-  const kept = elements.filter((e, i) => !(typeof mounts[i]?.source === 'string' && mounts[i].source.startsWith(MASK_PREFIX)));
-  const removed = elements.length - kept.length;
-  const missing = wantsMounts ? ADW_MOUNTS.filter(([target]) => !mounts.some((m) => m?.target === target)) : [];
-  if (!removed && !missing.length) return { text: out, changes, manual };
-  if (removed) changes.push(`removed ${plural(removed, 'node_modules volume')} (${MASK_PREFIX}*)`);
-  if (missing.length) changes.push(`added the mount${missing.length === 1 ? '' : 's'} ${listed(missing.map(([t]) => t))}`);
-  const added = (list) => list.map(([, m]) => ({ text: JSON.stringify(m), trailing: [] }));
-  const items = [...added(missing.filter(([t]) => t === WORKSPACE_TARGET)), ...kept, ...added(missing.filter(([t]) => t !== WORKSPACE_TARGET))];
-
-  if (!span) {
-    const { end, indent } = lastMember(out);
-    if (end === null) return { text, changes: [], manual: [...manual, `${DEVCONTAINER_FILE}: no top-level object found; add the mounts by hand.`] };
-    // After the last member's comma and the comments on its line, so they stay with it.
-    const sep = skipTrivia(out, end);
-    const comma = out[sep] === ',' && !out.slice(end, sep).includes('\n');
-    const at = sameLineComments(out, comma ? sep + 1 : end);
-    const member = `${eol}${indent}"mounts": ${arrayText(items, { indent: `${indent}  `, closeIndent: indent, eol })}`;
-    const next = comma ? `${out.slice(0, at)}${member},` : `${out.slice(0, end)},${out.slice(end, at)}${member}`;
-    return { text: next + out.slice(at), changes, manual };
+  if (from !== undefined) {
+    const at = topLevelValue(out, 'workspaceMount');
+    out = `${out.slice(0, at.start)}${JSON.stringify(host)}${out.slice(at.end)}`;
   }
-  const close = valueEnd(out, span.start) - 1;
-  const keyIndent = lineIndent(out, span.start).indent;
-  const first = elements.length ? lineIndent(out, elements[0].start) : { alone: false };
+  return changes.length ? { text: out, changes, manual: [], reseed } : unchanged();
+}
+
+/** `text` with the top-level "mounts" array at `span` (its parsed `elements`) replaced by `items`. */
+function replaceArray(text, span, elements, items, eol) {
+  const close = valueEnd(text, span.start) - 1;
+  const keyIndent = lineIndent(text, span.start).indent;
+  const first = elements.length ? lineIndent(text, elements[0].start) : { alone: false };
   const indent = first.alone ? first.indent : `${keyIndent}  `;
-  const tail = out.slice(elements.length ? elements.at(-1).trailEnd : span.start + 1, close).trim();
-  return { text: out.slice(0, span.start) + arrayText(items, { indent, closeIndent: keyIndent, tail, eol }) + out.slice(close + 1), changes, manual };
+  const tail = text.slice(elements.length ? elements.at(-1).trailEnd : span.start + 1, close).trim();
+  return text.slice(0, span.start) + arrayText(items, { indent, closeIndent: keyIndent, tail, eol }) + text.slice(close + 1);
+}
+
+/** `text` with a "mounts" array of `items` after the last top-level member, or null without a top-level object. */
+function withMounts(text, items, eol) {
+  const { end, indent } = lastMember(text);
+  if (end === null) return null;
+  // After the last member's comma and the comments on its line, so they stay with it.
+  const sep = skipTrivia(text, end);
+  const comma = text[sep] === ',' && !text.slice(end, sep).includes('\n');
+  const at = sameLineComments(text, comma ? sep + 1 : end);
+  const member = `${eol}${indent}"mounts": ${arrayText(items, { indent: `${indent}  `, closeIndent: indent, eol })}`;
+  const next = comma ? `${text.slice(0, at)}${member},` : `${text.slice(0, end)},${text.slice(end, at)}${member}`;
+  return next + text.slice(at);
 }
 
 // ---- compose.yml (the shapes composeShape in devcontainer-migrate.mjs writes) ----
@@ -341,7 +374,7 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = 
   const notes = [];
   if (!fs.existsSync(path.join(projectRoot, DEVCONTAINER_FILE))) return { files, manual, notes };
   let masksRemoved = false;
-  let containerChanged = false;
+  let reseeds = false;
   const nested = [];
   for (const [rel, migrate] of [[DEVCONTAINER_FILE, migrateDevcontainerText], [DEVCONTAINER_COMPOSE, migrateComposeText], [README_FILE, migrateReadmeText]]) {
     const abs = path.join(projectRoot, rel);
@@ -359,12 +392,13 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn } = 
     if (!dryRun) fs.writeFileSync(abs, result.text);
     files.push({ file: rel, changes: result.changes });
     if (rel !== README_FILE) {
-      containerChanged = true;
+      // compose.yml changes only when its workspace becomes the volume; devcontainer.json says so in `reseed`
+      if (rel === DEVCONTAINER_COMPOSE || result.reseed) reseeds = true;
       nested.push(...nestedTargets(rel, result.text));
     }
     if (rel === DEVCONTAINER_FILE && result.changes.some((c) => c.includes('adw-nm-'))) masksRemoved = true;
   }
-  if (containerChanged) notes.push(COMMIT_NOTE);
+  if (reseeds) notes.push(COMMIT_NOTE);
   if (masksRemoved) notes.push(VOLUMES_NOTE);
   notes.push(...nested.map(nestedMountNote));
   if (!dryRun) {

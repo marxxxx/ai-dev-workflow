@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROJECT_FILE, WORKSPACE_VOLUME_MOUNT } from './lib/constants.mjs';
+import { HOST_GIT_MOUNT, PROJECT_FILE, WORKSPACE_VOLUME_MOUNT } from './lib/constants.mjs';
 import { parseJsonc } from './lib/jsonc.mjs';
 import { runCli, runCliViaSymlink, canSymlink, tmpProject, makeTmpRoot, MINIMAL_PROJECT, COMPOSE_TEMPLATE_CONFIG } from './test-helpers.mjs';
 
@@ -674,7 +674,7 @@ test('upgrade moves a Dev Container project to the workspace volume', () => {
     assert.equal(real.status, 0, real.stderr);
     assert.match(real.stdout, /Updated \.devcontainer\/devcontainer\.json: workspaceMount: .*removed 12 node_modules volumes/);
     const upgraded = parseJsonc(fs.readFileSync(file, 'utf8'), 'x');
-    assert.equal(upgraded.workspaceMount, '');
+    assert.equal(upgraded.workspaceMount, HOST_GIT_MOUNT);
     assert.equal(upgraded.mounts[0], WORKSPACE_VOLUME_MOUNT);
     assert.ok(real.stdout.includes('Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.'));
     assert.ok(real.stdout.includes('docker volume rm $(docker volume ls -q --filter name=adw-nm-)'));
