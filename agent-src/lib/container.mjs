@@ -9,8 +9,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   SRC_DIR, ADW_DIR, ENV_FILE, README_FILE, LAUNCHERS, DEVCONTAINER_DIR, DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE,
-  CERTS_DIR, CONFIG_HASH_FILE, OUTBOX_DIR, WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT,
+  CERTS_DIR, CONFIG_HASH_FILE, OUTBOX_DIR, adwMounts, workspaceVolumeMount,
 } from './constants.mjs';
+import { volumeSlug } from './identity.mjs';
 import { HARNESS_TABLE, HARNESS_IDS, DEFAULT_HARNESSES } from './harnesses.mjs';
 import { syncCerts, isUsableCaDir, ensureOutbox, ensureHostRemote } from '../container/launch.mjs';
 
@@ -68,23 +69,23 @@ export function featureIds({ stack, harnesses = DEFAULT_HARNESSES, backend, dind
   ].filter(Boolean);
 }
 
-/** The devcontainer.json content of a setup as an object. */
+/** The devcontainer.json content of a setup as an object. `volumeName` is the project's part of the volume names. */
 export function devcontainerConfig({
-  name, stack, harnesses = DEFAULT_HARNESSES, backend, dind = false, certs = false, features = loadFeaturesConfig(),
+  name, volumeName = volumeSlug(name), stack, harnesses = DEFAULT_HARNESSES, backend, dind = false, certs = false, features = loadFeaturesConfig(),
 }) {
+  const ids = featureIds({ stack, harnesses, backend, dind });
   const proxy = Object.fromEntries(PROXY_VARS.map((v) => [v, `\${localEnv:${v}}`]));
   const config = { name };
   if (certs) config.build = { dockerfile: 'Dockerfile', args: { BASE_IMAGE: features.base, ...proxy } };
   else config.image = features.base;
-  config.features = Object.fromEntries(featureIds({ stack, harnesses, backend, dind }).map((id) => {
+  config.features = Object.fromEntries(ids.map((id) => {
     if (!features.features[id]) throw new Error(`agent-src/config/features.json pins no version for the Feature '${id}'`);
     return [`${features.registry}/${id}:${features.features[id]}`, {}];
   }));
   Object.assign(config, {
     remoteUser: 'dev',
     init: true,
-    // A real mount (JetBrains IDEs refuse an empty one); the volume is in mounts, where the CLI resolves ${devcontainerId}.
-    workspaceMount: HOST_GIT_MOUNT,
+    workspaceMount: workspaceVolumeMount(volumeName),
     workspaceFolder: '/workspace',
     containerEnv: {
       CONTEXT7_API_KEY: '\${localEnv:CONTEXT7_API_KEY}',
@@ -92,7 +93,7 @@ export function devcontainerConfig({
       ...proxy,
     },
     runArgs: [...(dind ? [] : HARDENING), '--shm-size=1g'],
-    mounts: [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT],
+    mounts: adwMounts(volumeName, ids),
   });
   return config;
 }
@@ -127,10 +128,10 @@ export function renderContainerTemplate(rel, values = {}) {
  * placeholder after rendering.
  */
 export function renderDevcontainerFiles({
-  name, stack, harnesses = DEFAULT_HARNESSES, backend, dind = false, certs = false, giteaLogin = '',
+  name, volumeName = volumeSlug(name), stack, harnesses = DEFAULT_HARNESSES, backend, dind = false, certs = false, giteaLogin = '',
   features = loadFeaturesConfig(),
 }) {
-  const config = devcontainerConfig({ name, stack, harnesses, backend, dind, certs, features });
+  const config = devcontainerConfig({ name, volumeName, stack, harnesses, backend, dind, certs, features });
   const values = {
     CONFIG: JSON.stringify(config, null, 2), GITEA_LOGIN: giteaLogin, ORIGIN: INIT_ORIGIN,
     CERTS_DOCKERFILE: readTemplate('Dockerfile').trimEnd().replace(/^(?=.)/gm, '   '), // for the README
@@ -211,7 +212,7 @@ export function writeContainerFiles(projectRoot, { env = {}, ...opts }) {
   let synced = null;
   fs.mkdirSync(path.join(projectRoot, ADW_DIR), { recursive: true });
   fs.mkdirSync(path.join(projectRoot, DEVCONTAINER_DIR), { recursive: true });
-  for (const f of renderDevcontainerFiles(opts)) {
+  for (const f of renderDevcontainerFiles({ volumeName: volumeSlug(opts.name, path.basename(projectRoot)), ...opts })) {
     const dest = path.join(projectRoot, f.path);
     if (fs.existsSync(dest)) { skipped.push(f.path); continue; }
     fs.writeFileSync(dest, f.content);

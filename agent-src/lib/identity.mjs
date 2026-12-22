@@ -8,6 +8,11 @@ export function kebabCase(name) {
   return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+/** The part of the volume names that is the project's: the first of `names` Docker can use, else `project`. */
+export function volumeSlug(...names) {
+  return names.map((name) => kebabCase(name ?? '')).find(Boolean) ?? 'project';
+}
+
 /** Extract `owner/repo` (or the Azure repo name) from a git remote URL. */
 export function slugFromRemoteUrl(url) {
   const u = url.trim().replace(/\.git$/, '');

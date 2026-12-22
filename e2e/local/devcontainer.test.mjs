@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, trialIdLabel, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
-import { HOST_GIT_MOUNT, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_MOUNT, OUTBOX_TARGET, WORKSPACE_VOLUME_MOUNT } from '../../agent-src/lib/constants.mjs';
+import { HOST_GIT_MOUNT, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_MOUNT, OUTBOX_TARGET, OLD_WORKSPACE_VOLUME_MOUNT } from '../../agent-src/lib/constants.mjs';
 
 function project(t, config) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-dc-'));
@@ -141,7 +141,7 @@ test('overrideConfig: image mode masks the old home with an empty tmpfs, and giv
 });
 
 test('overrideConfig: image mode binds the trial checkout at /workspace and drops the host git and outbox mounts', () => {
-  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: '', mounts: [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT, 'type=volume,target=/a'] }, composeMode: false },
+  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: '', mounts: [OLD_WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT, 'type=volume,target=/a'] }, composeMode: false },
     { tag: 't', checkout: '/runs/1/work' });
   // The image's label carries the workspace volume too: the bind on the same target in mounts replaces it.
   assert.equal(config.workspaceMount, '');
@@ -155,7 +155,7 @@ test('overrideConfig: image mode binds the trial checkout at /workspace and drop
 
 test('overrideConfig: a host .git workspaceMount is dropped for a trial', () => {
   // The image's label carries only mounts, so the host .git mount in workspaceMount needs no tmpfs mask.
-  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: HOST_GIT_MOUNT, mounts: [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT] }, composeMode: false },
+  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: HOST_GIT_MOUNT, mounts: [OLD_WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT] }, composeMode: false },
     { tag: 't', checkout: '/runs/1/work' });
   assert.equal(config.workspaceMount, '');
   assert.ok(!config.mounts.some((m) => String(m).includes(HOST_GIT_TARGET)));

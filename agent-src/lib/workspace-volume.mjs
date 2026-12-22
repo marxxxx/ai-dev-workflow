@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEVCONTAINER_COMPOSE, DEVCONTAINER_FILE, HOST_GIT_MOUNT, HOST_GIT_TARGET, HOST_REMOTE, OLD_WORKSPACE_MOUNT, OUTBOX_DIR,
-  OUTBOX_MOUNT, OUTBOX_TARGET, README_FILE, SRC_DIR, WORKSPACE_TARGET, WORKSPACE_VOLUME_MOUNT,
+  OUTBOX_MOUNT, OUTBOX_TARGET, README_FILE, SRC_DIR, WORKSPACE_TARGET, OLD_WORKSPACE_VOLUME_MOUNT,
 } from './constants.mjs';
 import { DEVCONTAINER_IGNORES, ensureLine } from './container.mjs';
 import { arrayElements, parseJsonc, sameLineComments, skipTrivia, stringEnd, topLevelValue, valueEnd } from './jsonc.mjs';
@@ -16,14 +16,14 @@ import { ensureHostRemote, ensureOutbox } from '../container/launch.mjs';
 const MASK_PREFIX = 'adw-nm-${devcontainerId}-';
 // The mounts adw needs in "mounts", by target: the workspace volume first, then the outbox. The host .git mount is the
 // workspaceMount: JetBrains IDEs refuse an empty one.
-const ADW_MOUNTS = [[WORKSPACE_TARGET, WORKSPACE_VOLUME_MOUNT], [OUTBOX_TARGET, OUTBOX_MOUNT]];
+const ADW_MOUNTS = [[WORKSPACE_TARGET, OLD_WORKSPACE_VOLUME_MOUNT], [OUTBOX_TARGET, OUTBOX_MOUNT]];
 /** Whether a mount `target` is the host .git one, also written with a trailing slash. */
 const onHostGit = (target) => typeof target === 'string' && path.posix.normalize(target).replace(/(.)\/+$/, '$1') === HOST_GIT_TARGET;
 const isHostGit = (value) => typeof value === 'string' && onHostGit(mountFields(value).target);
 // The workspaceMount values adw wrote, and the change line for replacing each with the host .git mount.
 const OWN_WORKSPACE_MOUNTS = new Map([
   [OLD_WORKSPACE_MOUNT, 'workspaceMount: the bind mount of the project folder → the host .git mount; /workspace is the volume adw-workspace-${devcontainerId} (in "mounts")'],
-  [WORKSPACE_VOLUME_MOUNT, 'workspaceMount: the volume adw-workspace-${devcontainerId} moves to "mounts", where the Dev Container CLI resolves ${devcontainerId}; workspaceMount is the host .git mount'],
+  [OLD_WORKSPACE_VOLUME_MOUNT, 'workspaceMount: the volume adw-workspace-${devcontainerId} moves to "mounts", where the Dev Container CLI resolves ${devcontainerId}; workspaceMount is the host .git mount'],
   ['', 'workspaceMount: "" → the host .git mount (JetBrains IDEs need a real mount there)'],
 ]);
 const listed = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
@@ -123,7 +123,7 @@ export function migrateDevcontainerText(text) {
 
   let out = text;
   let host = HOST_GIT_MOUNT; // the new workspaceMount, when `from` is set
-  let reseed = from === OLD_WORKSPACE_MOUNT || from === WORKSPACE_VOLUME_MOUNT;
+  let reseed = from === OLD_WORKSPACE_MOUNT || from === OLD_WORKSPACE_VOLUME_MOUNT;
   if (from !== undefined) changes.push(OWN_WORKSPACE_MOUNTS.get(from));
   const span = topLevelValue(out, 'mounts');
   if (!span || out[span.start] === '[') {

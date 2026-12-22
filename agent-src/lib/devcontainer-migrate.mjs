@@ -22,6 +22,7 @@ import {
 } from './constants.mjs';
 import { isOldLauncher } from './launchers.mjs';
 import { readJson } from './config.mjs';
+import { volumeSlug } from './identity.mjs';
 import { isUsableCaDir, loadEnv, syncCerts } from '../container/launch.mjs';
 import { nestedMountNote } from './workspace-volume.mjs';
 
@@ -502,10 +503,10 @@ function certsNote(root, b) {
 const devcontainerText = (config) => renderContainerTemplate('devcontainer.json', { CONFIG: JSON.stringify(config, null, 2), ORIGIN: UPGRADE_ORIGIN });
 
 /** devcontainer.json in image or build mode, for a project without services of its own. */
-function imageShape(c, { root, features, harnesses, backend, unknown, notes }) {
+function imageShape(c, { root, features, harnesses, backend, volumeName, unknown, notes }) {
   const devAt = `services.${DEV_SERVICE}`;
   const devDir = path.join(root, DEVCONTAINER_DIR);
-  const base = devcontainerConfig({ name: c.name, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, features });
+  const base = devcontainerConfig({ name: c.name, volumeName, stack: c.stack, harnesses, backend, dind: c.dind, certs: c.certs, features });
   const ref = (value, label, at) => {
     const r = toLocalEnv(value, label);
     if (r.unknown) { unknown.push(`${at}: ${r.unknown}`); return null; }
@@ -747,9 +748,10 @@ function composeShape(c, { root, features, harnesses, backend, unknown, notes })
  * The Dev Container files for a classified compose setup (`classify`), relative to the project
  * root, in write order. `unknown` and `notes` hold only what the translation adds to the
  * classification's own. The workspace lives in a named volume, so the old node_modules volumes
- * are dropped (and a note says so). Deterministic: the same input gives the same files.
+ * are dropped (and a note says so). `volumeName` is the project's part of the volume names in image shape.
+ * Deterministic: the same input gives the same files.
  */
-export function translate(classified, { root, features = loadFeaturesConfig(), harnesses = DEFAULT_HARNESSES, backend } = {}) {
+export function translate(classified, { root, features = loadFeaturesConfig(), harnesses = DEFAULT_HARNESSES, backend, volumeName = volumeSlug(classified.name) } = {}) {
   const c = classified;
   const unknown = [];
   const notes = [];
@@ -757,7 +759,7 @@ export function translate(classified, { root, features = loadFeaturesConfig(), h
     notes.push(`node_modules volumes are no longer needed: the workspace is a volume of its own, so host and container installs no longer share files; the old volumes (${c.masks.map((m) => `${m.name} for ${path.posix.relative('/workspace', m.target)}`).join(', ')}) can be removed with docker volume rm`);
   }
   for (const v of c.volumes) if (v.target.startsWith('/workspace/')) notes.push(nestedMountNote(v.target));
-  const ctx = { root, features, harnesses, backend, unknown, notes };
+  const ctx = { root, features, harnesses, backend, volumeName, unknown, notes };
   const files = c.shape === 'compose' ? composeShape(c, ctx) : imageShape(c, ctx);
   return { files, unknown, notes };
 }
@@ -997,7 +999,7 @@ export function migrateCompose(root, { dryRun = false, run, env = process.env, f
   result.files = composeFilesFor(root, env).map((f) => path.relative(root, f).split(path.sep).join('/'));
   const plan = () => {
     const c = classify(readComposeConfig(root, env, { run }), { root, env: full });
-    const t = translate(c, { root, features, backend });
+    const t = translate(c, { root, features, backend, volumeName: volumeSlug(proj.project?.name, path.basename(root)) });
     return { c, t, unknown: [...c.unknown, ...t.unknown], notes: [...c.notes, ...t.notes] };
   };
   // The old README is never a doc to update by hand: it is replaced once the migration is finished.

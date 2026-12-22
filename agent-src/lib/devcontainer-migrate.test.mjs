@@ -12,7 +12,7 @@ import {
 import { parseJsonc } from './jsonc.mjs';
 import { makeTmpRoot } from '../test-helpers.mjs';
 import {
-  DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE, DEVCONTAINER_DOCKERFILE, HOST_GIT_MOUNT, OUTBOX_MOUNT, WORKSPACE_VOLUME_MOUNT,
+  DEVCONTAINER_FILE, DEVCONTAINER_COMPOSE, DEVCONTAINER_DOCKERFILE, adwMounts, workspaceVolumeMount,
 } from './constants.mjs';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -584,12 +584,11 @@ test('translate: other volumes and the legacy home use the full volume names fro
     deps: { name: 'shared-deps' }, cache: { name: 'fixture-ai_cache' }, seed: { name: 'seed-data', external: true },
     'agent-home': { name: 'shared-home', external: true },
   });
-  const { files, unknown } = migrate(config, root);
+  const { files, unknown } = migrate(config, root, {}, { volumeName: 'shop' });
   assert.deepEqual(unknown, []);
   const { mounts } = dcOf(files);
   assert.deepEqual(mounts, [
-    WORKSPACE_VOLUME_MOUNT,
-    OUTBOX_MOUNT,
+    ...adwMounts('shop', ['toolstack']),
     { source: 'fixture-ai_cache', target: '/home/dev/.cache', type: 'volume' },
     'source=seed-data,target=/seed,type=volume,readonly',
     'source=shared-home,target=/var/lib/adw/legacy-home,type=volume,readonly',
@@ -599,16 +598,16 @@ test('translate: other volumes and the legacy home use the full volume names fro
   assert.match(migrate(config, root).unknown.join('\n'), /^volumes\.cache: driver, driver_opts/);
 }));
 
-test('translate: image shape has the volume workspace and both git mounts, no node_modules masks', () => {
+test('translate: image shape has the shared volumes and both git mounts, no node_modules masks', () => {
   const plain = migrate(withoutDind(), '/p');
   assert.deepEqual(plain.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)), []);
   const config = withoutDind();
   dev(config).volumes.push({ type: 'volume', source: 'deps', target: '/workspace/node_modules', volume: {} });
   config.volumes.deps = {};
-  const out = migrate(config, '/p');
+  const out = migrate(config, '/p', {}, { volumeName: 'shop' });
   const dc = dcOf(out.files);
-  assert.equal(dc.workspaceMount, HOST_GIT_MOUNT);
-  assert.deepEqual(dc.mounts.slice(0, 2), [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT]);
+  assert.equal(dc.workspaceMount, workspaceVolumeMount('shop'));
+  assert.deepEqual(dc.mounts.slice(0, 3), adwMounts('shop', ['toolstack']));
   assert.ok(!dc.mounts.some((m) => m.target?.endsWith('/node_modules')));
   assert.equal(out.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)).length, 1);
   // upgrade has nothing left to do on what the migration wrote
@@ -884,6 +883,15 @@ test('migrateCompose copies the certificates of AGENT_CA_DIR', () => withRoot({ 
   assert.equal(r.status, 'migrated');
   assert.deepEqual(r.certs, { copied: ['corp.crt'], removed: [] });
   assert.equal(fs.readFileSync(path.join(root, '.devcontainer/certs/corp.crt'), 'utf8'), 'PEM');
+}));
+
+test('migrateCompose: the volumes are named after the project, not after the compose project', () => withRoot({
+  '.adw/compose.yml': 'x', '.adw/project.json': '{ "project": { "name": "Shop App" } }',
+}, (root) => {
+  const r = migrateCompose(root, { run: templateRun(root), env: {}, features });
+  assert.equal(r.status, 'migrated');
+  const written = parseJsonc(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), 'x');
+  assert.equal(written.workspaceMount, workspaceVolumeMount('shop-app'));
 }));
 
 test('migrateCompose: the carried classification names the project-specific parts', () => {

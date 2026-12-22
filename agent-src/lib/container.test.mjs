@@ -9,10 +9,11 @@ import {
   STACKS, HARNESSES, HARNESS_FEATURE, detectStack, featureIds, devcontainerConfig, loadFeaturesConfig,
   renderDevcontainerFiles, ensureLine, setEnvVar, replaceLine, writeContainerFiles, nextSteps, DIND_WARNING,
 } from './container.mjs';
+import { volumeSlug } from './identity.mjs';
 import { parseJsonc } from './jsonc.mjs';
 import { makeTmpRoot } from '../test-helpers.mjs';
 import {
-  DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE, WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT,
+  DEVCONTAINER_FILE, DEVCONTAINER_DOCKERFILE, README_FILE, FEATURE_VOLUMES, HOST_GIT_MOUNT, OUTBOX_MOUNT, workspaceVolumeMount,
 } from './constants.mjs';
 
 const features = {
@@ -213,13 +214,44 @@ test('devcontainerConfig: no secret value, only ${localEnv:…} references', () 
   }
 });
 
-test('devcontainerConfig: the host .git mount is the workspaceMount (JetBrains needs a real one), the workspace volume and the outbox are in mounts', () => {
-  for (const stack of ['generic', 'node']) {
-    const c = devcontainerConfig({ ...args, stack });
-    // The CLI substitutes ${devcontainerId} in mounts only; JetBrains IDEs refuse an empty workspaceMount.
-    assert.equal(c.workspaceMount, HOST_GIT_MOUNT, stack);
-    assert.deepEqual(c.mounts, [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT], stack);
+test('volumeSlug: the first name Docker can use, never empty', () => {
+  assert.equal(volumeSlug('Wire Terminal (v2)'), 'wire-terminal-v2');
+  assert.equal(volumeSlug('Wire_Terminal'), 'wire-terminal');
+  assert.equal(volumeSlug('项目', 'my shop'), 'my-shop');
+  assert.equal(volumeSlug(undefined, ''), 'project');
+});
+
+test('devcontainerConfig: the workspace volume is the workspaceMount; mounts hold the git mounts and the Feature volumes', () => {
+  const state = 'source=adw-state-demo,target=/var/lib/adw/state,type=volume';
+  const dotnet = 'source=adw-dotnet-demo,target=/var/cache/adw/dotnet,type=volume';
+  const dind = 'source=adw-dind-demo,target=/var/lib/docker,type=volume';
+  for (const [opts, volumes] of [
+    [{ stack: 'node' }, [state]],
+    [{ stack: 'dotnet' }, [state, dotnet]],
+    [{ stack: 'generic', dind: true }, [state, dind]],
+  ]) {
+    const c = devcontainerConfig({ ...args, ...opts });
+    assert.equal(c.workspaceMount, 'source=adw-workspace-demo,target=/workspace,type=volume');
+    assert.deepEqual(c.mounts, [HOST_GIT_MOUNT, OUTBOX_MOUNT, ...volumes]);
+    assert.ok(!JSON.stringify(c).includes('devcontainerId'));
   }
+});
+
+test('FEATURE_VOLUMES sit on the targets the Features mount: the project mount replaces the one of the Feature', () => {
+  for (const { feature, volume, target } of FEATURE_VOLUMES) {
+    const file = new URL(`../../features/src/${feature}/devcontainer-feature.json`, import.meta.url);
+    const { mounts } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(mounts, [{ source: `${volume}-\${devcontainerId}`, target, type: 'volume' }], feature);
+  }
+});
+
+test('writeContainerFiles: a project name without usable letters falls back to the folder name', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    writeContainerFiles(root, { ...args, name: '项目' });
+    const c = parseJsonc(fs.readFileSync(path.join(root, DEVCONTAINER_FILE), 'utf8'), 'x');
+    assert.equal(c.workspaceMount, workspaceVolumeMount(volumeSlug(path.basename(root))));
+  } finally { cleanup(); }
 });
 
 test('renderDevcontainerFiles: the rendered devcontainer.json parses as JSONC', () => {
