@@ -117,7 +117,9 @@ function teardown() {
 
 const temporary = mkdtempSync(path.join(tmpdir(), 'adw smoke '));
 try {
-  const rendered = renderDevcontainerFiles({ name: 'smoke', stack: 'generic', backend: 'azure-devops', harnesses: [...DEFAULT_HARNESSES, 'vibe'] })
+  // Unique: the volumes are named after the project, and a run must not start on those of an aborted one.
+  const name = `smoke-${randomUUID()}`;
+  const rendered = renderDevcontainerFiles({ name, stack: 'generic', backend: 'azure-devops', harnesses: [...DEFAULT_HARNESSES, 'vibe'] })
     .find(f => f.path === DEVCONTAINER_FILE);
   const config = parseJsonc(rendered.content, DEVCONTAINER_FILE);
   assert.ok(config.init && config.runArgs.includes('--cap-drop=ALL'), `the generated config lacks init or the hardening runArgs: ${rendered.content}`);
@@ -126,6 +128,12 @@ try {
   const preserved = ['.mcp.json', '.codex/config.toml'];
   const before = preserved.map(file => readFileSync(path.join(workspace, file), 'utf8'));
   let id = up(workspace);
+
+  // 0. The volumes have the fixed names every tool resolves alike, and replace the per-container ones of the Features.
+  const volumes = JSON.parse(ok(docker(['inspect', '--type', 'container', '--format', '{{json .Mounts}}', id]), 'docker inspect'))
+    .filter(m => m.Type === 'volume').map(m => `${m.Name} ${m.Destination}`).sort();
+  assert.deepEqual(volumes, [`adw-state-${name} /var/lib/adw/state`, `adw-workspace-${name} /workspace`], 'the container mounts other volumes than the fixed names');
+  console.log('ok: the workspace and state volumes are named after the project');
 
   // 1. Every harness has the MCP servers of the Features.
   const claudeServers = sh(workspace, `cd /workspace && node -e ${shellQuote(CLAUDE_TRUST)} && claude mcp list`, 'claude mcp list');
@@ -212,7 +220,7 @@ try {
   console.log('ok: a second start writes no config file');
 
   preserved.forEach((file, index) => assert.equal(sh(workspace, `cat /workspace/${file}`, `read ${file}`), before[index], `the start modified ${file} in the workspace`));
-  console.log('devcontainer smoke passed: generated config, MCP servers, Superpowers, hardening, logins in the state volume, idempotent start, workspace volume with host seed and outbox push.');
+  console.log('devcontainer smoke passed: generated config, fixed volume names, MCP servers, Superpowers, hardening, logins in the state volume, idempotent start, workspace volume with host seed and outbox push.');
 } finally {
   teardown();
   try {

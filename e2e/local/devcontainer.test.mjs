@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, trialIdLabel, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
-import { HOST_GIT_MOUNT, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_MOUNT, OUTBOX_TARGET, OLD_WORKSPACE_VOLUME_MOUNT } from '../../agent-src/lib/constants.mjs';
+import { HOST_GIT_MOUNT, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_MOUNT, OUTBOX_TARGET, OLD_WORKSPACE_VOLUME_MOUNT, adwMounts, workspaceVolumeMount } from '../../agent-src/lib/constants.mjs';
 
 function project(t, config) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-dc-'));
@@ -153,13 +153,17 @@ test('overrideConfig: image mode binds the trial checkout at /workspace and drop
   assert.ok(config.mounts.some((m) => String(m).includes('target=/a')));
 });
 
-test('overrideConfig: a host .git workspaceMount is dropped for a trial', () => {
-  // The image's label carries only mounts, so the host .git mount in workspaceMount needs no tmpfs mask.
-  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: HOST_GIT_MOUNT, mounts: [OLD_WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT] }, composeMode: false },
-    { tag: 't', checkout: '/runs/1/work' });
+test('overrideConfig: a trial gets none of the volumes the project shares', () => {
+  const base = { image: 'b', workspaceMount: workspaceVolumeMount('shop'), mounts: adwMounts('shop', ['toolstack', 'dotnet-stack', 'docker-in-docker']) };
+  const { config } = overrideConfig({ config: base, composeMode: false }, { tag: 't', checkout: '/runs/1/work' });
   assert.equal(config.workspaceMount, '');
-  assert.ok(!config.mounts.some((m) => String(m).includes(HOST_GIT_TARGET)));
-  assert.ok(config.mounts.includes(`type=tmpfs,target=${OUTBOX_TARGET}`));
+  assert.deepEqual(config.mounts, [
+    'source=/runs/1/work,target=/workspace,type=bind',
+    'source=adw-state-shop-${devcontainerId},target=/var/lib/adw/state,type=volume',
+    'source=adw-dotnet-shop-${devcontainerId},target=/var/cache/adw/dotnet,type=volume',
+    'source=adw-dind-shop-${devcontainerId},target=/var/lib/docker,type=volume',
+    `type=tmpfs,target=${HOST_GIT_TARGET}`, `type=tmpfs,target=${OUTBOX_TARGET}`,
+  ]);
 });
 
 test('overrideConfig: compose mode masks the host git and outbox targets with tmpfs', () => {
