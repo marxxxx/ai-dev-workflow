@@ -66,7 +66,8 @@ What `init` writes for a project named `Wire Terminal` with the dotnet stack and
 ]
 ```
 
-- **Name:** `kebabCase(project.name)`, else of the folder name, else `project`. It is written once and then belongs to the
+- **Name:** `kebabCase(project.name)`, else of the folder name, else `project`. A name that loses non-ASCII letters or
+  digits gets a short hash of itself, so that different projects do not end up with one name. It is written once and then belongs to the
   project: renaming the project later changes nothing, and editing the names by hand is how to get separate volumes.
 - **Feature volumes:** `adw-state-*` always; `adw-dotnet-*` only with the `dotnet-stack` Feature and `adw-dind-*` only with
   `docker-in-docker`. The Features keep their `${devcontainerId}` mounts as the default for use without adw.
@@ -80,10 +81,10 @@ What `init` writes for a project named `Wire Terminal` with the dotnet stack and
 The target is the shape above, edited textually as today. By the current `workspaceMount`:
 
 - **adw's own old values** (the bind up to v0.45, `""` of v0.46 to v0.48): becomes the fixed workspace volume. In `mounts`,
-  `adw-workspace-${devcontainerId}` goes. Any other string mount on `/workspace` there is the user's own volume: it becomes
-  the `workspaceMount` as written.
+  `adw-workspace-${devcontainerId}` goes. A named volume of the user's on `/workspace` there becomes the `workspaceMount`
+  as written; comments above a removed mount stay.
 - **A named volume on `/workspace`** (already upgraded, or edited by hand): kept. This makes the step idempotent.
-- **Anything else**, or a mount on `/workspace` in object form: left as is and reported in `manual` with the new shape.
+- **Anything else**, or a bind or an object-form mount on `/workspace` in `mounts`: left as is and reported in `manual` with the new shape.
 
 In the first two cases, a missing host `.git`, outbox or Feature volume mount is added to `mounts`. A target that already
 has a mount there keeps it, so a volume the user chose for logins or caches stays. A Feature added by hand later gets its
@@ -95,6 +96,9 @@ What `upgrade` prints when the workspace volume changes:
   login once. `upgrade` runs after the fact, so the note also says how to get back to work that was not pushed: put the
   previous `devcontainer.json` back, run `./adw.sh` (same folder, so the same old volume), `git push host <branch>`,
   `git fetch adw` on the host, then restore the new file. Nothing deletes the old volume.
+- **What else stays behind.** Agent sessions and settings and, with docker-in-docker, images and databases are in the old
+  volumes. The notes say so before they give the command that deletes them. With docker-in-docker, `upgrade` also warns
+  against running two containers at once.
 - **Cleanup.** The exact `docker volume rm` command for this project's old volumes, to run after the next start. The names
   come from the mounts of the project's existing container (label `devcontainer.local_folder`), read before anything is
   recreated. **Never a name filter** as in v0.46: `--filter name=adw-state-` also matches the logins of every other

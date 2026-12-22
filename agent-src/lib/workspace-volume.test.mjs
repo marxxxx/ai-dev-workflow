@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  COMMIT_NOTE, LOGIN_NOTE, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE,
+  COMMIT_NOTE, DIND_NOTE, LOGIN_NOTE, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE,
   migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume,
 } from './workspace-volume.mjs';
 import { volumeSlug } from './identity.mjs';
@@ -69,7 +69,7 @@ test('devcontainer: a real file loses its masks and keeps every other byte', () 
 
 test('devcontainer: a file in the new shape stays, whatever its names are', () => {
   for (const text of [TARGET, TARGET.replaceAll('-x,', '-second-checkout,')]) {
-    assert.deepEqual(up(text), { text, changes: [], manual: [], reseed: false, hadVolume: false, relogin: false });
+    assert.deepEqual(up(text), { text, changes: [], manual: [], reseed: false, hadVolume: false, relogin: false, sharesDocker: false });
   }
 });
 
@@ -91,6 +91,8 @@ test('devcontainer: a volume of the user stays', () => {
   assert.equal(parseJsonc(r.text, 'x').workspaceMount, ws);
   assert.equal(r.reseed, false);
   assert.equal(r.text.split(ws).length, 2, 'mounted once');
+  // Without a type, Docker mounts a volume.
+  assert.deepEqual(up(up(dc('"source=mine,target=/workspace"', '')).text).manual, []);
   // On an adw target, also with a trailing slash or as an object: no second mount there.
   for (const own of ['"source=logins,target=/var/lib/adw/state/,type=volume"', '{ "source": "logins", "target": "/var/lib/adw/state", "type": "volume" }']) {
     const kept = up(dc(`${OLD_WS}, ${HOST}, ${OUTBOX}, ${own}`, ''));
@@ -108,6 +110,7 @@ test('devcontainer: what cannot move is reported with the new shape, and nothing
   for (const input of [
     dc(`"source=mine-\${devcontainerId},target=/workspace,type=volume", ${HOST}`, ''), // the CLI does not resolve it in workspaceMount
     dc(`{ "source": "mine", "target": "/workspace", "type": "volume" }, ${HOST}`, ''),
+    dc(`"${OLD_WORKSPACE_MOUNT}", ${HOST}`, ''), // as the workspaceMount it would look like the one adw wrote, and go at the next upgrade
     dc(MASK, 'source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached'), // still a bind: it needs its masks
     dc('', 'source=mine-${devcontainerId},target=/workspace,type=volume'),
     `{\n  "name": "x",\n  "mounts": [ ${MASK} ]\n}\n`,
@@ -132,6 +135,16 @@ test('devcontainer: a kept mount keeps its comments; a mask takes its same-line 
     assert.equal(text, dc(expected, FIXED));
     assert.equal(up(text).text, text, 'idempotent');
   }
+});
+
+test('devcontainer: comments above a removed mount stay, for the next one or the end of the list', () => {
+  const mine = '    // my AWS creds, enable when needed:\n    // "source=${localEnv:HOME}/.aws,target=/home/dev/.aws,type=bind",\n';
+  const first = up(dc(`\n${mine}    ${OLD_WS},\n    ${HOST},\n    ${OUTBOX}\n  `, ''));
+  assert.equal(first.text, dc(`\n${mine}    ${HOST},\n    ${OUTBOX},\n    ${STATE}\n  `, FIXED));
+  // The removed one is the last, and nothing is added behind it.
+  const last = up(dc(`\n    ${HOST},\n    ${OUTBOX},\n    ${STATE},\n${mine}    ${OLD_WS}\n    // tail\n  `, ''));
+  assert.equal(last.text, dc(`\n    ${HOST},\n    ${OUTBOX},\n    ${STATE}\n${mine}    // tail\n  `, FIXED));
+  for (const { text } of [first, last]) assert.equal(up(text).text, text, 'idempotent');
 });
 
 test('devcontainer: CRLF files stay CRLF; a new mounts array goes after a same-line comment', () => {
@@ -325,6 +338,15 @@ test('migrateWorkspaceVolume: the cleanup note names the old volumes of this pro
   fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "dockerComposeFile": "compose.yml", "service": "ai-dev-workflow" }\n');
   fs.writeFileSync(path.join(root, DEVCONTAINER_COMPOSE), OLD_COMPOSE);
   assert.ok(upgradeVolumes(root, { dockerRun: never }).files.length);
+}));
+
+test('migrateWorkspaceVolume: warns about two Docker daemons when the docker-in-docker volume becomes shared', () => withRepo((root) => {
+  const dind = '"ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:1.0.1": {}';
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), withFeatures(V48, dind));
+  assert.ok(upgradeVolumes(root).notes.includes(DIND_NOTE));
+  assert.deepEqual(upgradeVolumes(root).notes, []);
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), V48);
+  assert.ok(!upgradeVolumes(root).notes.includes(DIND_NOTE));
 }));
 
 test('migrateWorkspaceVolume: updates an existing .adw/README.md, also when devcontainer.json is done; dryRun writes nothing', () => withRepo((root) => {

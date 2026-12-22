@@ -20,6 +20,7 @@ const DEVCONTAINER_ID = '${devcontainerId}';
 const MASK_PREFIX = `adw-nm-${DEVCONTAINER_ID}-`;
 const OLD_WORKSPACE_SOURCE = mountFields(OLD_WORKSPACE_VOLUME_MOUNT).source;
 const STATE_TARGET = FEATURE_VOLUMES.find((v) => v.feature === 'toolstack').target;
+const DIND_TARGET = FEATURE_VOLUMES.find((v) => v.feature === 'docker-in-docker').target;
 // The workspaceMount values adw wrote, and how the change line calls each.
 const OWN_WORKSPACE_MOUNTS = new Map([
   [OLD_WORKSPACE_MOUNT, 'the bind mount of the project folder'],
@@ -32,7 +33,7 @@ const sameTarget = (a, b) => typeof a === 'string' && path.posix.join(a, '/') ==
 function isSharedVolume(value) {
   if (typeof value !== 'string' || value.includes(DEVCONTAINER_ID)) return false;
   const { type, source, target } = mountFields(value);
-  return type === 'volume' && Boolean(source) && sameTarget(target, WORKSPACE_TARGET);
+  return (type ?? 'volume') === 'volume' && Boolean(source) && sameTarget(target, WORKSPACE_TARGET);
 }
 const listed = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const OUTBOX_IGNORES = DEVCONTAINER_IGNORES.filter((line) => line.replace(/^!/, '').startsWith(`${OUTBOX_DIR}/`));
@@ -40,7 +41,10 @@ const OUTBOX_IGNORES = DEVCONTAINER_IGNORES.filter((line) => line.replace(/^!/, 
 export const COMMIT_NOTE = 'Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.';
 export const UNPUSHED_NOTE = `Work in the container that you never pushed stays in the old volume. To get it: put the previous ${DEVCONTAINER_FILE} back, `
   + 'run ./adw.sh, run git push host <branch> in the container and git fetch adw on the host, then restore the new file.';
-export const LOGIN_NOTE = 'Log in once more in the new container (coding agents and ticketing CLI). ./adw.sh, VS Code and JetBrains IDEs then share the logins.';
+export const DIND_NOTE = 'The Docker daemon in the container keeps its data in a volume that every tool now shares. A JetBrains IDE starts a container of its own: '
+  + 'do not run it at the same time as the one of ./adw.sh or VS Code, because two daemons on one volume can corrupt it.';
+export const LOGIN_NOTE = 'The new container starts without the sessions and settings of your coding agents; they stay in the old volume. Log in once more '
+  + '(coding agents and ticketing CLI). ./adw.sh, VS Code and JetBrains IDEs then share all of it.';
 /** The note for a mount the upgrade keeps below /workspace: Docker creates its folder in the workspace clone. */
 export const nestedMountNote = (target) => `${target} stays mounted below /workspace, so it shows up as a folder in the workspace clone; git-ignore it if it is not already.`;
 
@@ -112,15 +116,15 @@ function volumeFeatures(text) {
 /**
  * Move devcontainer.json `text` to the volumes named after the project (`volumeName`), which every tool shares: a
  * `workspaceMount` adw wrote (the bind up to v0.45, the empty one of v0.46 to v0.48) becomes the workspace volume, or the
- * user's own mount of /workspace in "mounts"; `adw-workspace-${devcontainerId}` and the `adw-nm-${devcontainerId}-*`
+ * user's own volume at /workspace in "mounts"; `adw-workspace-${devcontainerId}` and the `adw-nm-${devcontainerId}-*`
  * node_modules masks go; the host .git, outbox and Feature volume mounts are added where nothing is mounted yet. A
  * workspace volume with a fixed name stays, whatever the name. Any other `workspaceMount`, or a mount of /workspace that
  * cannot move there, leaves the file as it is and is reported in `manual`; compose mode only loses its masks.
  * For the notes: `reseed` when /workspace becomes adw's new volume, `hadVolume` when the container had a clone of its own,
- * `relogin` when the logins move to a new volume.
+ * `relogin` when the logins move to a new volume, `sharesDocker` when the data of docker-in-docker does.
  */
 export function migrateDevcontainerText(text, { volumeName }) {
-  const unchanged = (manual = []) => ({ text, changes: [], manual, reseed: false, hadVolume: false, relogin: false });
+  const unchanged = (manual = []) => ({ text, changes: [], manual, reseed: false, hadVolume: false, relogin: false, sharesDocker: false });
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const image = !topLevelValue(text, 'dockerComposeFile');
   const wanted = image ? adwMounts(volumeName, volumeFeatures(text)) : [];
@@ -146,9 +150,10 @@ export function migrateDevcontainerText(text, { volumeName }) {
     if (OWN_WORKSPACE_MOUNTS.has(value)) {
       const own = mounts.findIndex((m) => onWorkspace(m) && !isOldVolume(m));
       const moved = own < 0 ? workspaceVolumeMount(volumeName) : parseJsonc(elements[own].text, 'mount');
-      if (typeof moved !== 'string' || moved.includes(DEVCONTAINER_ID)) return report(`mounts ${WORKSPACE_TARGET} in a way that cannot become the workspaceMount (${elements[own].text})`);
+      // A bind would look like the one adw wrote, and the next upgrade would replace it.
+      if (!isSharedVolume(moved)) return report(`mounts ${WORKSPACE_TARGET} in "mounts" with something else than a named volume (${JSON.stringify(moved)})`);
       next = moved;
-      changes.push(`workspaceMount: ${OWN_WORKSPACE_MOUNTS.get(value)} → ${own < 0 ? `the volume adw-workspace-${volumeName}, which every tool shares` : `your mount of ${WORKSPACE_TARGET} from "mounts"`}`);
+      changes.push(`workspaceMount: ${OWN_WORKSPACE_MOUNTS.get(value)} → ${own < 0 ? `the volume adw-workspace-${volumeName}, which every tool shares` : `your volume at ${WORKSPACE_TARGET} from "mounts"`}`);
     } else if (!isSharedVolume(value)) {
       return report(`has a customized workspaceMount (${typeof value === 'string' ? value : JSON.stringify(value)})`);
     }
@@ -164,8 +169,13 @@ export function migrateDevcontainerText(text, { volumeName }) {
 
   let out = text;
   if (missing.length || stays.includes(false)) {
-    const items = [...elements.filter((e, i) => stays[i]), ...missing.map((m) => ({ text: JSON.stringify(m), trailing: [] }))];
-    out = span ? replaceArray(out, span, elements, items, eol) : withMounts(out, items, eol);
+    // The comments above a removed mount are the user's: they go to the next mount, or to the end of the list.
+    let above = '';
+    const items = [];
+    const add = (item) => { items.push({ ...item, text: above + item.text }); above = ''; };
+    elements.forEach((e, i) => { if (stays[i]) add(e); else above += e.text.slice(0, skipTrivia(e.text, 0)); });
+    for (const m of missing) add({ text: JSON.stringify(m), trailing: [] });
+    out = span ? replaceArray(out, span, elements, items, eol, above.trim()) : withMounts(out, items, eol);
   }
   if (next !== undefined) {
     const at = topLevelValue(out, 'workspaceMount');
@@ -176,16 +186,18 @@ export function migrateDevcontainerText(text, { volumeName }) {
     reseed: next === workspaceVolumeMount(volumeName),
     hadVolume: mounts.some(isOldVolume),
     relogin: missing.some((m) => mountFields(m).target === STATE_TARGET),
+    sharesDocker: missing.some((m) => mountFields(m).target === DIND_TARGET),
   };
 }
 
-/** `text` with the top-level "mounts" array at `span` (its parsed `elements`) replaced by `items`. */
-function replaceArray(text, span, elements, items, eol) {
+/** `text` with the top-level "mounts" array at `span` (its parsed `elements`) replaced by `items`; the comments `above` go before its closing comment. */
+function replaceArray(text, span, elements, items, eol, above = '') {
   const close = valueEnd(text, span.start) - 1;
   const keyIndent = lineIndent(text, span.start).indent;
   const first = elements.length ? lineIndent(text, elements[0].start) : { alone: false };
   const indent = first.alone ? first.indent : `${keyIndent}  `;
-  const tail = text.slice(elements.length ? elements.at(-1).trailEnd : span.start + 1, close).trim();
+  const end = text.slice(elements.length ? elements.at(-1).trailEnd : span.start + 1, close).trim();
+  const tail = [above, end].filter(Boolean).join(`${eol}${indent}`);
   return text.slice(0, span.start) + arrayText(items, { indent, closeIndent: keyIndent, tail, eol }) + text.slice(close + 1);
 }
 
@@ -405,6 +417,7 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn, doc
   let reseeds = false;
   let hadVolume = false;
   let relogin = false;
+  let sharesDocker = false;
   const volumeName = volumeSlug(readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false)?.project?.name, path.basename(projectRoot));
   const nested = [];
   for (const [rel, migrate] of [[DEVCONTAINER_FILE, migrateDevcontainerText], [DEVCONTAINER_COMPOSE, migrateComposeText], [README_FILE, migrateReadmeText]]) {
@@ -432,11 +445,13 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn, doc
     }
     if (result.hadVolume) hadVolume = true;
     if (result.relogin) relogin = true;
+    if (result.sharesDocker) sharesDocker = true;
     if (rel === DEVCONTAINER_FILE && result.changes.some((c) => c.includes('adw-nm-'))) masksRemoved = true;
   }
   if (reseeds) notes.push(COMMIT_NOTE);
   if (reseeds && hadVolume) notes.push(UNPUSHED_NOTE);
   if (relogin) notes.push(LOGIN_NOTE);
+  if (sharesDocker) notes.push(DIND_NOTE);
   if (masksRemoved) notes.push(VOLUMES_NOTE);
   notes.push(...nested.map(nestedMountNote));
   if (relogin || hadVolume) notes.push(cleanupNote(oldVolumeNames(projectRoot, { run: dockerRun })));

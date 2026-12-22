@@ -221,6 +221,14 @@ test('volumeSlug: the first name Docker can use, never empty', () => {
   assert.equal(volumeSlug(undefined, ''), 'project');
 });
 
+test('volumeSlug: names that lose letters stay apart, and come out the same on every machine', () => {
+  assert.match(volumeSlug('项目 app'), /^app-[0-9a-f]{6}$/);
+  assert.notEqual(volumeSlug('项目 app'), volumeSlug('商店 app'));
+  assert.match(volumeSlug('购物车', '商店'), /^project-[0-9a-f]{6}$/);
+  assert.notEqual(volumeSlug('购物车', '商店'), volumeSlug('项目', '商店'));
+  assert.equal(volumeSlug('Caf\u00e9'), volumeSlug('Cafe\u0301'), 'composed and decomposed spelling');
+});
+
 test('devcontainerConfig: the workspace volume is the workspaceMount; mounts hold the git mounts and the Feature volumes', () => {
   const state = 'source=adw-state-demo,target=/var/lib/adw/state,type=volume';
   const dotnet = 'source=adw-dotnet-demo,target=/var/cache/adw/dotnet,type=volume';

@@ -41,8 +41,9 @@ export function oldVolumeNames(root, { run = runDocker } = {}) {
 /** What to do with the old volumes: the command for `names`, or how to recognize them when there are none. */
 export function cleanupNote(names) {
   return names.length
-    ? `After the next ./adw.sh, and once you have pushed what you need, remove this project's old volumes: docker volume rm ${names.join(' ')}. `
+    ? 'After the next ./adw.sh the old volumes of this project are unused. They still hold container work you did not push, the sessions and settings of your coding agents and, '
+      + `with docker-in-docker, its images and databases. To delete all of that for good: docker volume rm ${names.join(' ')}. `
       + 'A JetBrains IDE had its own: docker volume ls --filter name=adw- shows them with 32 hex digits at the end.'
     : "This project's old volumes stay until you remove them. docker volume ls --filter name=adw- lists the volumes of all your projects; "
-      + 'the old ones end in a long id instead of a project name. Remove only those you recognize.';
+      + 'the old ones end in a long id instead of a project name. They hold unpushed container work, agent sessions and settings, and docker-in-docker data, so remove only those you recognize.';
 }
