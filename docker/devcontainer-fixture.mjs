@@ -27,9 +27,10 @@ export function fixtureConfig({ stack, baseImage, featureRef = id => `./${id}`, 
     image: baseImage,
     features: Object.fromEntries(ids.map(id => [featureRef(id), {}])),
     remoteUser: 'dev',
-    workspaceMount: '', // the volume is in mounts, where the CLI resolves ${devcontainerId}
+    // A real mount (JetBrains IDEs refuse an empty one); the volume is in mounts, where the CLI resolves ${devcontainerId}.
+    workspaceMount: HOST_GIT_MOUNT,
     workspaceFolder: '/workspace',
-    mounts: [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT],
+    mounts: [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT],
   };
 }
 

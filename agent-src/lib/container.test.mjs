@@ -213,12 +213,12 @@ test('devcontainerConfig: no secret value, only ${localEnv:…} references', () 
   }
 });
 
-test('devcontainerConfig: the workspace is a volume in mounts (no workspaceMount), the host .git read-only, the outbox writable', () => {
+test('devcontainerConfig: the host .git mount is the workspaceMount (JetBrains needs a real one), the workspace volume and the outbox are in mounts', () => {
   for (const stack of ['generic', 'node']) {
     const c = devcontainerConfig({ ...args, stack });
-    // The CLI substitutes ${devcontainerId} in mounts only; an empty workspaceMount mounts nothing of its own.
-    assert.equal(c.workspaceMount, '', stack);
-    assert.deepEqual(c.mounts, [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT], stack);
+    // The CLI substitutes ${devcontainerId} in mounts only; JetBrains IDEs refuse an empty workspaceMount.
+    assert.equal(c.workspaceMount, HOST_GIT_MOUNT, stack);
+    assert.deepEqual(c.mounts, [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT], stack);
   }
 });
 

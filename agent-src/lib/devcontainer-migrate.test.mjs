@@ -589,7 +589,6 @@ test('translate: other volumes and the legacy home use the full volume names fro
   const { mounts } = dcOf(files);
   assert.deepEqual(mounts, [
     WORKSPACE_VOLUME_MOUNT,
-    HOST_GIT_MOUNT,
     OUTBOX_MOUNT,
     { source: 'fixture-ai_cache', target: '/home/dev/.cache', type: 'volume' },
     'source=seed-data,target=/seed,type=volume,readonly',
@@ -608,8 +607,8 @@ test('translate: image shape has the volume workspace and both git mounts, no no
   config.volumes.deps = {};
   const out = migrate(config, '/p');
   const dc = dcOf(out.files);
-  assert.equal(dc.workspaceMount, '');
-  assert.deepEqual(dc.mounts.slice(0, 3), [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT]);
+  assert.equal(dc.workspaceMount, HOST_GIT_MOUNT);
+  assert.deepEqual(dc.mounts.slice(0, 2), [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT]);
   assert.ok(!dc.mounts.some((m) => m.target?.endsWith('/node_modules')));
   assert.equal(out.notes.filter((n) => /node_modules volumes are no longer needed/.test(n)).length, 1);
   // upgrade has nothing left to do on what the migration wrote

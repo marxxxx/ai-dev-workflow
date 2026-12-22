@@ -83,7 +83,8 @@ export function devcontainerConfig({
   Object.assign(config, {
     remoteUser: 'dev',
     init: true,
-    workspaceMount: '', // the volume is in mounts, where the CLI resolves ${devcontainerId}
+    // A real mount (JetBrains IDEs refuse an empty one); the volume is in mounts, where the CLI resolves ${devcontainerId}.
+    workspaceMount: HOST_GIT_MOUNT,
     workspaceFolder: '/workspace',
     containerEnv: {
       CONTEXT7_API_KEY: '\${localEnv:CONTEXT7_API_KEY}',
@@ -91,7 +92,7 @@ export function devcontainerConfig({
       ...proxy,
     },
     runArgs: [...(dind ? [] : HARDENING), '--shm-size=1g'],
-    mounts: [WORKSPACE_VOLUME_MOUNT, HOST_GIT_MOUNT, OUTBOX_MOUNT],
+    mounts: [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT],
   });
   return config;
 }

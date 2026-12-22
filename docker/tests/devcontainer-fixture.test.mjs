@@ -16,9 +16,9 @@ test('fixtureConfig lists the stack Feature last and references local copies', (
   assert.deepEqual(Object.keys(config.features), TEST_COMPOSITIONS.dotnet.map(id => `./${id}`));
   assert.equal(config.remoteUser, 'dev');
   assert.equal(config.workspaceFolder, '/workspace');
-  assert.equal(config.workspaceMount, '');
+  assert.equal(config.workspaceMount, 'source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly');
   assert.equal(config.mounts[0], 'source=adw-workspace-${devcontainerId},target=/workspace,type=volume');
-  assert.ok(config.mounts.some(mount => mount.includes('target=/var/lib/adw/host.git') && mount.endsWith('readonly')));
+  assert.ok(!config.mounts.some(mount => mount.includes('target=/var/lib/adw/host.git')));
   assert.ok(config.mounts.some(mount => mount.includes('target=/var/lib/adw/outbox.git')));
 });
 

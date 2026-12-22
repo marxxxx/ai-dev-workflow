@@ -46,8 +46,8 @@ export const CERTS_DIR = '.devcontainer/certs';
 // /workspace lives in a named volume; the host's .git is mounted read-only and the outbox (a bare repo the
 // container pushes to, the host remote `adw` points at it) is the only writable path back to the host.
 // agent-src/container/launch.mjs is copied into projects and repeats OUTBOX_DIR and HOST_REMOTE (a test pins them).
-// The volume goes in "mounts" with an empty "workspaceMount": the Dev Container CLI resolves ${devcontainerId} in
-// "mounts" only, and an empty workspaceMount mounts nothing of its own.
+// The volume goes in "mounts", the only place the Dev Container CLI resolves ${devcontainerId}. The host .git mount
+// is the "workspaceMount": JetBrains IDEs refuse an empty one, and without the key the CLI binds the project at /workspace.
 export const WORKSPACE_TARGET = '/workspace';
 export const WORKSPACE_VOLUME_MOUNT = `source=adw-workspace-\${devcontainerId},target=${WORKSPACE_TARGET},type=volume`;
 export const OLD_WORKSPACE_MOUNT = 'source=${localWorkspaceFolder},target=/workspace,type=bind';

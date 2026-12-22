@@ -153,6 +153,15 @@ test('overrideConfig: image mode binds the trial checkout at /workspace and drop
   assert.ok(config.mounts.some((m) => String(m).includes('target=/a')));
 });
 
+test('overrideConfig: a host .git workspaceMount is dropped for a trial', () => {
+  // The image's label carries only mounts, so the host .git mount in workspaceMount needs no tmpfs mask.
+  const { config } = overrideConfig({ config: { image: 'b', workspaceMount: HOST_GIT_MOUNT, mounts: [WORKSPACE_VOLUME_MOUNT, OUTBOX_MOUNT] }, composeMode: false },
+    { tag: 't', checkout: '/runs/1/work' });
+  assert.equal(config.workspaceMount, '');
+  assert.ok(!config.mounts.some((m) => String(m).includes(HOST_GIT_TARGET)));
+  assert.ok(config.mounts.includes(`type=tmpfs,target=${OUTBOX_TARGET}`));
+});
+
 test('overrideConfig: compose mode masks the host git and outbox targets with tmpfs', () => {
   const { config, compose } = overrideConfig({ ...composeDevcontainer, config: { ...composeDevcontainer.config, mounts: [HOST_GIT_MOUNT, OUTBOX_MOUNT] } },
     { tag: 't', checkout: '/runs/1/work', composeFile: '/r/c.yml' });
