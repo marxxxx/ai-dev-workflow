@@ -1,6 +1,6 @@
 # README and docs rework: design
 
-Ticket: #195. Status: awaiting approval.
+Ticket: #195. Status: approved 2026-12-23, with the IDE and E2E additions below.
 
 ## Intent
 
@@ -59,8 +59,11 @@ Then, in this order:
    the branch). Works with Claude Code, Codex, OpenCode and (opt-in) Mistral Vibe, and with
    GitHub, Gitea, Azure DevOps or plain files as ticketing backend. A Mermaid flow marks the human decision points.
 3. **Dev Container.** Agents run autonomously but see only this project. Value: isolation, the same
-   tools for the whole team once the container files are committed, opens from the terminal, VS Code and JetBrains IDEs. States that docker-in-docker is opt-in and root-equivalent.
-4. **E2E testing of your agent setup.** Replay a real ticket in a throwaway clone and score the result, to measure
+   tools for the whole team once the container files are committed, works with your favorite IDE (VS Code, IntelliJ IDEA, Rider and other JetBrains IDEs) or just the
+   terminal, all on the same code, logins and caches. The IDE integration is a headline benefit, not a footnote. States that docker-in-docker is opt-in and root-equivalent.
+4. **E2E testing of your agent setup.** Leads with the question it answers, decided by the user: *how do changes to your
+   agentic setup influence the quality and cost of the outcome?* The overview diagram and `docs/e2e-testing.md` carry the
+   same question, and the flow shows it: change the setup, replay the same ticket, compare quality and cost. Replay a real ticket in a throwaway clone and score the result, to measure
    what a change to skills, MCP servers, models or `AGENTS.md` does to code quality, tokens and cost (no cost for Vibe). Nothing reaches the
    tracker or remote. A small Mermaid flow.
 5. **Try it.** Prerequisites (Node.js 24+; Docker for areas 2 and 3; superpowers, which the Dev Container already includes), then `init`, `generate`, `/adw 42`.
