@@ -21,7 +21,8 @@ import { majorHint, refresh } from './refresh.mjs';
 const AGENTS_MD_GUIDANCE =
   'Create AGENTS.md with your coding agent\'s native `/init` command. The adw skill reads it first, so\n' +
   'keep build/test commands and project conventions there. For end-to-end checks, add an\n' +
-  '"End-to-end testing" section describing how to start the app (see the ai-dev-workflow README).';
+  '"End-to-end testing" section describing how to start the app:\n' +
+  'https://github.com/marxxxx/ai-dev-workflow/blob/main/docs/workflow.md#end-to-end-testing';
 
 /**
  * The tooling the agents expect, printed after onboarding. Deliberately names and links each
