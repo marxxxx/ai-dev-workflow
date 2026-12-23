@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">ai-dev-workflow at a glance</title>
-  <desc id="d">A ticket goes through the workflow: interview, you approve the spec, the agent builds, tests and reviews, records decisions and diagrams, opens a draft pull request, and you accept. The workflow runs in an isolated dev container that works with your IDE. E2E testing answers how changes to the agent setup affect quality and cost.</desc>
+  <desc id="d">A ticket goes through the workflow: you shape requirements and technical approach in an interview, you approve the spec, the agent builds, tests and reviews, records decisions and diagrams, opens a draft pull request, and you review and accept. The workflow runs in an isolated dev container that works with your IDE. E2E testing answers how changes to the agent setup affect quality and cost.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#475569"/></marker>
   </defs>
@@ -17,24 +17,24 @@
 
   <g font-size="16" text-anchor="middle" fill="#1e293b">
     <g fill="#eef2ff" stroke="#6366f1" stroke-width="1.5">
-      <rect x="78" y="146" width="112" height="76" rx="8"/>
-      <rect x="222" y="146" width="112" height="76" rx="8"/>
+      <rect x="78" y="146" width="86" height="76" rx="8"/>
       <rect x="510" y="146" width="124" height="76" rx="8"/>
       <rect x="666" y="146" width="112" height="76" rx="8"/>
     </g>
     <g fill="#fde68a" stroke="#b45309" stroke-width="2">
+      <rect x="196" y="146" width="138" height="76" rx="38"/>
       <rect x="366" y="146" width="112" height="76" rx="38"/>
       <rect x="810" y="146" width="112" height="76" rx="38"/>
     </g>
-    <text x="134" y="190">Ticket</text>
-    <text x="278" y="190">Interview</text>
+    <text x="121" y="190">Ticket</text>
+    <text x="265" y="169" font-size="13">Interview:</text><text x="265" y="188" font-weight="700">You shape</text><text x="265" y="207" font-size="14">what and how</text>
     <text x="422" y="180" font-weight="700">You</text><text x="422" y="200">approve</text>
     <text x="572" y="180">Build, test,</text><text x="572" y="200">review</text>
     <text x="722" y="180">Draft pull</text><text x="722" y="200">request</text>
-    <text x="866" y="180" font-weight="700">You</text><text x="866" y="200">accept</text>
+    <text x="866" y="180"><tspan font-weight="700">You</tspan> review</text><text x="866" y="200">and accept</text>
   </g>
   <g stroke="#475569" stroke-width="2" marker-end="url(#a)">
-    <path d="M192 184H219"/><path d="M336 184H363"/><path d="M480 184H507"/><path d="M636 184H663"/><path d="M780 184H807"/>
+    <path d="M166 184H193"/><path d="M336 184H363"/><path d="M480 184H507"/><path d="M636 184H663"/><path d="M780 184H807"/>
   </g>
 
   <text x="78" y="262" font-size="15" font-weight="700" fill="#475569">What keeps you in touch</text>

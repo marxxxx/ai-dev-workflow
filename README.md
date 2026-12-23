@@ -5,7 +5,7 @@
 Humans stay in the driver's seat: agents run autonomously within guardrails you define, while condensed specs, decision
 records and architecture diagrams show you where your judgment is needed.
 
-![Overview: a ticket goes through the workflow to a draft pull request, with you approving the spec and accepting the result. It runs in an isolated dev container, and E2E testing measures how setup changes influence quality and cost.](docs/images/overview.svg)
+![Overview: a ticket goes through the workflow to a draft pull request, with you shaping and approving the spec and reviewing and accepting the result. It runs in an isolated dev container, and E2E testing measures how setup changes influence quality and cost.](docs/images/overview.svg)
 
 It works in any repository, with the coding agents you already use: **Claude Code**, **Codex**, **OpenCode** and, opt-in,
 **Mistral Vibe**. Start with the workflow, and add the dev container and E2E testing when you need them.
@@ -17,13 +17,14 @@ One command, `/adw 42`, takes a ticket to a draft pull request. It builds on
 
 ```mermaid
 flowchart LR
-  T[Ticket] --> I[Interview] --> S{{You approve<br/>the spec}} --> B[Plan, build,<br/>test, review] --> E[Optional: end-to-end<br/>test in the browser] --> A[Decision records,<br/>C4 diagrams] --> P[Draft pull request,<br/>cost summary] --> H{{You accept}}
+  T[Ticket] --> I{{Interview: you shape<br/>what and how}} --> S{{You approve<br/>the spec}} --> B[Plan, build,<br/>test, review] --> E[Optional: end-to-end<br/>test in the browser] --> A[Decision records,<br/>C4 diagrams] --> P[Draft pull request,<br/>cost summary] --> H{{You review<br/>and accept}}
   classDef human fill:#fde68a,stroke:#b45309,color:#1f2937
-  class S,H human
+  class I,S,H human
 ```
 
-- **Decide before code exists.** The agent interviews you first, then posts a condensed spec of what will be built on the
-  ticket.
+- **Shape it before code exists.** In the interview you refine the requirements and bring in your technical ideas:
+  approaches, constraints, technologies. The agent asks, compares options and writes the spec with you. A condensed version
+  goes on the ticket.
 - **Set guardrails once.** Agents read your architecture decision records and tell you when an approach contradicts one.
 - **Stay in touch with the system.** Decisions and C4 diagrams are updated with the change and reviewed like code.
 - **The same quality gates as hand-written code.** Test-driven development, code review and your approval.
