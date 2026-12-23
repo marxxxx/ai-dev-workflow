@@ -1,7 +1,7 @@
 {
   "name": "@strobl_dev/adw",
   "version": "0.49.0",
-  "description": "Single-source agent & skill definitions for Claude Code, Codex, and OpenCode, generated per project from a small config. Language-agnostic: usable in any repo (incl. C#/.NET) via npx; only requires Node to run the generator.",
+  "description": "Agentic development workflow for Claude Code, Codex, OpenCode and Mistral Vibe: from ticket to pull request, with an isolated dev container and E2E tests of your agent setup. Works in any repo.",
   "type": "module",
   "bin": {
     "adw": "agent-src/generate.mjs",

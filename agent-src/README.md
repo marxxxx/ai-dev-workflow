@@ -127,8 +127,7 @@ forking the package by adding a committed `.adw/custom/{agents,skills}/<name>/` 
 `append.md` is **appended** after the platform overlay (safe, upstream-tracking default). Both get
 the same `{{token}}` treatment; an unresolved token throws. Resolution order is **package body (or the
 project override) → platform overlay → project append**. These files are generation *inputs*, so
-`check` stays meaningful; a customized unit's `DO NOT EDIT` banner also names its `.adw/custom/` dir. See the root
-[README](../README.md#customizing-the-skill) for the consumer-facing guide.
+`check` stays meaningful; a customized unit's `DO NOT EDIT` banner also names its `.adw/custom/` dir.
 
 ## Manifest schema
 

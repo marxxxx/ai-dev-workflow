@@ -163,8 +163,9 @@ logically; the ticketing include defines their encoding per backend.
 
 ## Releasing
 
-The Git tag is the release: bump `version` in `package.json`, update version references in
-`README.md` (`@X.Y.Z`), merge to `main`, then tag `vX.Y.Z` and push the tag.
+The Git tag is the release: bump `version` in `package.json`, run `node agent-src/generate.mjs upgrade --root .`
+(launchers and Dev Container pins of this repo), merge to `main`, then tag `vX.Y.Z` and push the tag. The user docs
+name no current version.
 `.github/workflows/release.yml` checks that the tag matches `package.json`, runs the tests and
 publishes to npm via trusted publishing (it skips versions already on npm).
 
@@ -215,11 +216,14 @@ allowed only in `e2e/agents/` (Harbor custom agents). See `docs/adw-e2e/README.m
 - **Every new feature needs an upgrade path and E2E coverage.** Before calling a change done, answer
   two questions in its spec and plan. How does an existing project get it with one
   `npx @strobl_dev/adw@<new> upgrade`, without reading release notes? Extend `upgrade.mjs` /
-  `skills.mjs` and the README "Updating" notes. And how does `e2e/` show that it works? Add or
+  `skills.mjs` and the notes in `docs/updating.md`. And how does `e2e/` show that it works? Add or
   adjust a contract check in `e2e/lib/trial.mjs` / `e2e/tasks/_shared/` and run it with the
   `e2e-run` skill. If a feature needs neither, say why.
 
-- **User docs say only what the user needs.** README notes (e.g. "Upgrading to vX") state the
+- **The README is a landing page** for users of the workflow: what the three areas (workflow, Dev Container, E2E
+  testing) are worth to them, at most about 120 lines, public commands only (`npx @strobl_dev/adw …`, `./adw.sh`), nothing
+  about this repo's internals. Details go to one page per topic in `docs/`.
+- **User docs say only what the user needs.** The version notes in `docs/updating.md` (newest first) state the
   user-visible change and what to do, usually "`upgrade` does it". No states that existed only
   during development, no implementation details; those belong in commit messages.
 - **Zero runtime dependencies** — don't add packages.

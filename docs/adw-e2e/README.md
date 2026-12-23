@@ -103,5 +103,5 @@ Variance is large between identical runs. Compare rates and medians, never singl
 ## Local runs on your project
 
 This self-test runs on synthetic tasks through Harbor. To run the same kind of check on your own
-project and a real ticket, with no Harbor or Python, use `adw e2e`: see "E2E on your project" in the
-top-level `README.md`.
+project and a real ticket, with no Harbor or Python, use `adw e2e`: see
+[E2E testing of your agent setup](../e2e-testing.md).

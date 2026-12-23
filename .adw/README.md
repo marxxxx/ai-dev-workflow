@@ -85,7 +85,8 @@ Then work with:
 
 and ask the agent to work on a ticket with the `adw` skill.
 
-`adw e2e` replays the `adw` skill on one of your tickets in this container (see the ai-dev-workflow README, "E2E on your project").
+`adw e2e` replays the `adw` skill on one of your tickets in this container and
+scores the result: https://github.com/marxxxx/ai-dev-workflow/blob/main/docs/e2e-testing.md
 
 ## 3. Ticketing and Git
 
@@ -194,4 +195,4 @@ It also turns off the capability hardening in `runArgs`.
 `./adw.sh` recreates the container. Keep the `/workspace` volume, the two git mounts, the `dev` user and the
 `ghcr.io/marxxxx/ai-dev-workflow/*` Features: the runtime depends on them. Run `npx @strobl_dev/adw@<version> upgrade` to
 move the Feature and base image pins; nothing else in the file is touched.
-Details: https://github.com/marxxxx/ai-dev-workflow/blob/main/docker/README.md
+Details: https://github.com/marxxxx/ai-dev-workflow/blob/main/docs/dev-container.md

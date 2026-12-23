@@ -198,7 +198,7 @@ unchanged; in PowerShell quote a bare `--` as `'--'`, which PowerShell otherwise
 container with **Dev Containers: Reopen in Container**.
 
 A project that still has `.adw/compose.yml` is refused by the launchers, `generate`, `check` and `init`:
-`npx @strobl_dev/adw@<version> upgrade` moves it to a Dev Container (see the README "Updating" notes).
+`npx @strobl_dev/adw@<version> upgrade` moves it to a Dev Container.
 
 `/workspace` is a Docker named volume `adw-workspace-<project>` (the `workspaceMount`), not a bind of the project.
 `init` and `upgrade` take `<project>` from the project name and write it into `devcontainer.json`, so `./adw.sh`,
