@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">ai-dev-workflow at a glance</title>
+  <desc id="d">A ticket goes through the workflow: interview, you approve the spec, the agent builds, tests and reviews, records decisions and diagrams, opens a draft pull request, and you accept. The workflow runs in an isolated dev container that works with your IDE. E2E testing answers how changes to the agent setup affect quality and cost.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#475569"/></marker>
+  </defs>
+  <rect x="1" y="1" width="998" height="558" rx="16" fill="#f8fafc" stroke="#cbd5e1"/>
+
+  <!-- 2 Dev Container encloses 1 Workflow -->
+  <rect x="30" y="30" width="940" height="338" rx="14" fill="#e0f2fe" stroke="#0369a1" stroke-width="2"/>
+  <text x="54" y="64" font-size="20" font-weight="700" fill="#0c4a6e">2  Dev Container</text>
+  <text x="946" y="64" font-size="16" text-anchor="end" fill="#0c4a6e">Agents see only this project · opens in your IDE</text>
+
+  <rect x="54" y="84" width="892" height="260" rx="12" fill="#ffffff" stroke="#4338ca" stroke-width="2"/>
+  <text x="78" y="118" font-size="20" font-weight="700" fill="#312e81">1  Workflow</text>
+  <text x="922" y="118" font-size="16" text-anchor="end" fill="#312e81">Claude Code · Codex · OpenCode · Mistral Vibe</text>
+
+  <g font-size="16" text-anchor="middle" fill="#1e293b">
+    <g fill="#eef2ff" stroke="#6366f1" stroke-width="1.5">
+      <rect x="78" y="146" width="112" height="76" rx="8"/>
+      <rect x="222" y="146" width="112" height="76" rx="8"/>
+      <rect x="510" y="146" width="124" height="76" rx="8"/>
+      <rect x="666" y="146" width="112" height="76" rx="8"/>
+    </g>
+    <g fill="#fde68a" stroke="#b45309" stroke-width="2">
+      <rect x="366" y="146" width="112" height="76" rx="38"/>
+      <rect x="810" y="146" width="112" height="76" rx="38"/>
+    </g>
+    <text x="134" y="190">Ticket</text>
+    <text x="278" y="190">Interview</text>
+    <text x="422" y="180" font-weight="700">You</text><text x="422" y="200">approve</text>
+    <text x="572" y="180">Build, test,</text><text x="572" y="200">review</text>
+    <text x="722" y="180">Draft pull</text><text x="722" y="200">request</text>
+    <text x="866" y="180" font-weight="700">You</text><text x="866" y="200">accept</text>
+  </g>
+  <g stroke="#475569" stroke-width="2" marker-end="url(#a)">
+    <path d="M192 184H219"/><path d="M336 184H363"/><path d="M480 184H507"/><path d="M636 184H663"/><path d="M780 184H807"/>
+  </g>
+
+  <text x="78" y="262" font-size="15" font-weight="700" fill="#475569">What keeps you in touch</text>
+  <g font-size="15" text-anchor="middle" fill="#1e293b">
+    <g fill="#f1f5f9" stroke="#94a3b8">
+      <rect x="78" y="276" width="196" height="44" rx="22"/>
+      <rect x="294" y="276" width="196" height="44" rx="22"/>
+      <rect x="510" y="276" width="196" height="44" rx="22"/>
+      <rect x="726" y="276" width="196" height="44" rx="22"/>
+    </g>
+    <text x="176" y="303">Condensed spec</text>
+    <text x="392" y="303">Decision records</text>
+    <text x="608" y="303">Architecture diagrams</text>
+    <text x="824" y="303">Cost summary</text>
+  </g>
+
+  <!-- 3 E2E -->
+  <path d="M300 424V374" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+  <text x="314" y="404" font-size="15" fill="#475569">replays a real ticket</text>
+  <path d="M700 374V424" stroke="#475569" stroke-width="2" marker-end="url(#a)"/>
+  <text x="714" y="404" font-size="15" fill="#475569">scores the result</text>
+  <rect x="30" y="430" width="940" height="100" rx="14" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
+  <text x="54" y="466" font-size="20" font-weight="700" fill="#14532d">3  E2E testing</text>
+  <text x="54" y="502" font-size="19" fill="#14532d">How do changes to your agentic setup influence the quality and cost of the outcome?</text>
+</svg>
