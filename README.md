@@ -17,7 +17,7 @@ One command, `/adw 42`, takes a ticket to a draft pull request. It builds on
 
 ```mermaid
 flowchart LR
-  T[Ticket] --> I[Interview] --> S{{You approve<br/>the spec}} --> B[Plan, build,<br/>test, review] --> A[Decision records,<br/>C4 diagrams] --> P[Draft pull request,<br/>cost summary] --> H{{You accept}}
+  T[Ticket] --> I[Interview] --> S{{You approve<br/>the spec}} --> B[Plan, build,<br/>test, review] --> E[Optional: end-to-end<br/>test in the browser] --> A[Decision records,<br/>C4 diagrams] --> P[Draft pull request,<br/>cost summary] --> H{{You accept}}
   classDef human fill:#fde68a,stroke:#b45309,color:#1f2937
   class S,H human
 ```
@@ -27,6 +27,8 @@ flowchart LR
 - **Set guardrails once.** Agents read your architecture decision records and tell you when an approach contradicts one.
 - **Stay in touch with the system.** Decisions and C4 diagrams are updated with the change and reviewed like code.
 - **The same quality gates as hand-written code.** Test-driven development, code review and your approval.
+- **Tested the way a user would.** In addition to the automated test suites, the agent can start your app and go through the
+  changed flows in a real browser with Playwright. You choose per ticket: the agent does it, or you test by hand.
 - **Know what it cost.** Each run ends with a summary of tokens and estimated cost (not yet for Mistral Vibe).
 - **No lock-in.** Four coding agents, and tickets in GitHub, Gitea, Azure DevOps or plain files (where opening
   the pull request may be left to you).
