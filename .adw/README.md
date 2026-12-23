@@ -63,8 +63,7 @@ container (or run them in the container). The files the agents write (specs, pla
 `file`-backend tickets) live in the container as well: open them through **Reopen in Container**, or
 push them.
 
-Removing the volume loses work you have not pushed. A moved project folder gets a fresh volume (and a
-fresh clone). `./adw.sh rebuild` keeps the volume.
+Removing the volume loses work you have not pushed. A moved project folder keeps its volume. `./adw.sh rebuild` keeps the volume.
 
 ## 2. Log in your coding agent
 

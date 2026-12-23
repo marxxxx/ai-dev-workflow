@@ -6,9 +6,9 @@
 // Secrets are never written here: ${localEnv:NAME} reads them from your shell when the container starts.
 {
   "name": "ai-dev-workflow",
-  "image": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:ff70eac50475007dafd7bd178008df064c30f0015e08d1f7128ceba3091090ab",
+  "image": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:c92caf1a3e47ceadb0824f9f45a0f39cbe8a2d4c40ea693c4421d228b2438e42",
   "features": {
-    "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.20": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.23": {},
     "ghcr.io/marxxxx/ai-dev-workflow/claude-code:1.0.4": {},
     "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.3": {},
     "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.3": {},
