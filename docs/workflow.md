@@ -7,7 +7,7 @@ documentation and your pull requests, and keeps you at the points where a decisi
 
 ```mermaid
 flowchart TD
-  T[Ticket] --> I[Interview<br/>about the requirements]
+  T[Ticket] --> I{{Interview:<br/>you shape what and how}}
   I --> S{{You approve<br/>what gets built}}
   S -->|condensed spec| C1[(Ticket comment)]
   S --> P[Plan]
@@ -19,7 +19,7 @@ flowchart TD
   D -->|implementation and cost summary| C2[(Ticket comment)]
   D --> H{{You review, test<br/>and accept}}
   classDef human fill:#fde68a,stroke:#b45309,color:#1f2937
-  class S,R,H human
+  class I,S,R,H human
 ```
 
 Superpowers sizes the work: a small change is agreed in the chat and may need no written spec or plan.
