@@ -15,12 +15,7 @@ It works in any repository, with the coding agents you already use: **Claude Cod
 One command, `/adw 42`, takes a ticket to a draft pull request. It builds on
 [superpowers](https://github.com/obra/superpowers) and connects it to your tickets and your architecture.
 
-```mermaid
-flowchart LR
-  T[Ticket] --> I{{Interview: you shape<br/>what and how}} --> S{{You approve<br/>the spec}} --> B[Plan, build,<br/>test, review] --> E[Optional: end-to-end<br/>test in the browser] --> A[Decision records,<br/>C4 diagrams] --> P[Draft pull request,<br/>cost summary] --> H{{You review<br/>and accept}}
-  classDef human fill:#fde68a,stroke:#b45309,color:#1f2937
-  class I,S,H human
-```
+![Workflow: A ticket leads to an interview in which you shape what and how. You approve the spec. The agent plans, builds, tests and reviews, optionally runs an end-to-end test in the browser, updates decision records and C4 diagrams, and opens a draft pull request with a cost summary. You review and accept.](docs/images/workflow.svg)
 
 - **Shape it before code exists.** In the interview you refine the requirements and bring in your technical ideas:
   approaches, constraints, technologies. The agent asks, compares options and writes the spec with you. A condensed version
@@ -61,12 +56,7 @@ your project and do not see the rest of your files.
 A new skill, another MCP server, a cheaper model, a longer `AGENTS.md`: find out instead of guessing. An agent builds one of
 your real tickets in a throwaway clone, and you compare the result with the one before your change.
 
-```mermaid
-flowchart LR
-  C[Change your setup:<br/>skills, MCP servers,<br/>model, AGENTS.md] --> R[Replay the<br/>same ticket] --> Q[Compare quality,<br/>tokens and cost] --> D{{You keep it<br/>or drop it}} --> C
-  classDef human fill:#fde68a,stroke:#b45309,color:#1f2937
-  class D human
-```
+![E2E testing loop: Change your setup (skills, MCP servers, model, AGENTS.md), replay the same ticket, compare quality, tokens and cost, then you keep the change or drop it, and start again with the next change.](docs/images/e2e-loop.svg)
 
 - **Quality:** acceptance criteria checked in the running app, and a scored code review.
 - **Cost:** tokens, money and time (no money value for Mistral Vibe).
