@@ -27,8 +27,9 @@ a note below says otherwise.
 Rider and other JetBrains IDEs can open the dev container, and `./adw.sh`, VS Code and the IDE share one clone of the
 project, the logins and the caches.
 
-**Push your container work before you run `upgrade`:** `git push host <branch>` in the container, then `git fetch adw` on the
-host. Teammates should do the same before they pull this change.
+**Save your work before you run `upgrade`.** Commit what is open on the host. Push your container work: `git push host <branch>`
+in the container, then `git fetch adw` on the host (containers from before v0.46 work in your host folder and need no
+push). Teammates should do the same before they pull this change.
 
 The next `./adw.sh` starts on new Docker volumes:
 

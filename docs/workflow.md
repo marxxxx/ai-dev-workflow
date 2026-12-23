@@ -1,6 +1,7 @@
 # The workflow
 
-`/adw 42` (Codex: `$adw 42`) takes a ticket to a draft pull request. The development itself follows
+`/adw 42` (Codex: `$adw 42`) takes a ticket to a draft pull request (with file-based tickets, the agent may
+only [push the branch](ticketing.md#files)). The development itself follows
 [superpowers](https://github.com/obra/superpowers), unmodified. adw connects it to your tickets, your architecture
 documentation and your pull requests, and keeps you at the points where a decision is yours.
 

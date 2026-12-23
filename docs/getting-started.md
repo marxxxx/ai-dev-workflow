@@ -29,7 +29,7 @@ Then write the files for your agents:
 npx @strobl_dev/adw@latest generate
 ```
 
-Commit `.adw/` and everything `generate` wrote. [Configuration](configuration.md#files-in-your-repository) lists the files.
+Commit everything `init` and `generate` wrote. [Configuration](configuration.md#files-in-your-repository) lists the files.
 
 ## 2. Install the tools
 
@@ -66,6 +66,9 @@ it to write the file), then check that it contains:
 This file and your decision records are the guardrails the agents work within.
 
 ## 4. Run your first ticket
+
+On GitHub and Gitea, first create the three status labels the workflow uses: [GitHub](ticketing.md#github),
+[Gitea](ticketing.md#gitea).
 
 Start your coding agent in the project and give it a ticket number:
 

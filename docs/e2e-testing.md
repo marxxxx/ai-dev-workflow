@@ -44,15 +44,19 @@ implemented at the commit you start from.
 npx @strobl_dev/adw@latest e2e HEAD 42 claude-code
 ```
 
-The first run asks for what is missing (logins, models, how to start your app), then drafts acceptance criteria for you to
-confirm. You answer the agent's interview questions once; later runs replay your answers. Commit `ticket.md`,
-`answers.json` and `acceptance.md` under `.adw/e2e/42/`, together with the settings it added.
+The first run asks for what is missing (logins, models, how to start your app). Then you answer the agent's interview
+questions, which later runs replay. When the agent is done, confirm the drafted acceptance criteria; the run waits for
+you there. Commit `ticket.md`, `answers.json` and `acceptance.md` under `.adw/e2e/42/`, together with the settings it added to
+`.adw/project.json` and `AGENTS.md`.
 
-**2. Baseline.** Run it again, now without questions. Repeat it a few times, because identical runs differ a lot:
+**2. Baseline.** Run it again. Repeat it a few times, because identical runs differ a lot:
 
 ```bash
 npx @strobl_dev/adw@latest e2e HEAD 42 claude-code --repetitions 3
 ```
+
+The agent may still ask something new; your answer is stored too. Such a run ends with `not comparable` and cannot be the
+baseline. Repeat this step until a run ends without that line.
 
 **3. Change one thing.** For example, edit `AGENTS.md` or add a skill. Do not commit it yet.
 
@@ -65,13 +69,28 @@ npx @strobl_dev/adw@latest e2e . 42 claude-code --repetitions 3
 **5. Read the comparison.** Results are in `.adw/e2e/42/runs/<time>/<agent>/`: `report.md` has the scores of this run,
 `compare.md` the verdict against the baseline.
 
-A run is compared with the newest earlier run of the same ticket, commit and coding agent. To compare across commits or
-agents, name the other run: `--baseline .adw/e2e/42/runs/<time>/<agent>`. To compare models, keep the commit and add
-`--model <model>`.
+| Verdict | Meaning |
+|---|---|
+| `worse` | A check, an acceptance criterion or a review score dropped, or tokens, cost or time clearly rose |
+| `better` | Something improved and nothing got worse |
+| `inconclusive` | The medians differ a lot, but the runs vary so much that they overlap |
+| `same` | No difference large enough to count |
+
+**`same` does not mean the same cost.** Tokens, cost and time only count when their median changes by more than 50%. For smaller
+differences, compare the medians in the two `report.md` files yourself, or lower the limits in `e2e.thresholds`, for example
+`"costMedianRise": 0.2`.
+
+### Which run is the baseline
+
+adw takes the newest earlier run of the same ticket, commit and coding agent. It skips runs that stopped early, runs with new
+questions, and every run on uncommitted changes (`.`). To choose it yourself, for example to compare two commits, two
+coding agents or two experiments, name it: `--baseline .adw/e2e/42/runs/<time>/<agent>`.
+
+To compare models, keep the commit, add `--model <model>` and name the baseline.
 
 ## Read the numbers with care
 
-- **Compare medians of several runs, never single runs.** `inconclusive` means the results vary more than they differ.
+- **Compare medians of several runs, never single runs.**
 - **Change one thing at a time,** or you will not know what made the difference.
 - **Your first answers shape the result.** They are replayed in every later run.
 - **An agent judging its own model** may be lenient. The report warns about it; give the review another model.
@@ -89,7 +108,7 @@ adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode|vibe] [options]
 | `--model <model>` | Model of the agent under test |
 | `--baseline <folder>` | Compare with this run instead of the newest matching one |
 | `--ticket-file <file>` | Read the ticket from a Markdown file: `# <title>` in the first line, then the text |
-| `--reconfigure` | Ask the setup questions again |
+| `--reconfigure` | Ask again for the `e2e` settings. To be asked again about a login copy or the `AGENTS.md` section, delete `.adw/e2e/local.json` |
 | `--no-input` | Ask nothing and fail if something is missing |
 | `--answers <file>` | Answer the setup questions from a JSON file; a yes/no question it leaves out counts as no |
 | `--root <folder>` | The project, if it is not the current folder |

@@ -30,6 +30,8 @@ Commit all of them, except where noted.
 | `docs/superpowers/` | yes | Specs and plans of the runs |
 | `.devcontainer/`, `.adw/README.md` | yes | The [dev container](dev-container.md) and its guide. adw only changes the versions, or on an upgrade what that version needs |
 | `.adw/.env` | yes, **not committed** | Settings of your machine, such as proxy variables |
+| `.adw/e2e/` | yes | Ticket, answers and acceptance criteria of [E2E testing](e2e-testing.md). Its `runs/` and `local.json` are **not committed** |
+| `.adw/outbox/` | no, **not committed** | Receives what the dev container pushes |
 | `.claude/`, `.codex/`, `.opencode/`, `.agents/` | no | Generated skills for your coding agents. Your own skills next to them are left alone |
 | `adw.sh`, `adw.ps1`, `.adw/launch.mjs` | no | Generated: they start the dev container |
 | `skills-lock.json` and the `show-me` folders | no | The show-me skill, installed by `init` and `upgrade` |
@@ -57,8 +59,9 @@ A complete `.adw/project.json` for a project on GitHub:
 |---|---|---|
 | `project.name` | Name of the project, also used for the container's volumes | asked by `init` |
 | `repository.slug` | Repository on your Git host, `owner/name` | asked by `init` |
-| `ticketing.backend` | `github`, `gitea`, `azure-devops` or `file`, see [Ticketing](ticketing.md) | `file` |
-| `git.prTarget` | Branch that pull requests go to | `main` |
+| `ticketing.backend` | `github`, `gitea`, `azure-devops` or `file`, see [Ticketing](ticketing.md) | asked by `init` |
+| `ticketing.gitea`, `ticketing.azureDevOps`, `ticketing.file` | Settings of that backend: login profile; organization, project and board states; ticket folder | asked by `init` |
+| `git.prTarget` | Branch that pull requests go to | asked by `init` |
 | `harnesses` | The coding agents you use | all except `vibe` |
 | `skills.show-me` | `false` opts out of the [show-me](workflow.md#reviewing-specs-and-plans) skill | `true` |
 | `agentDev.discardPlan` | `true` discards the plan before each pull request without asking; remove the key to be asked again | ask |
@@ -78,7 +81,8 @@ your choice. Then run `generate`, and `upgrade` to install show-me for a newly a
 
 Mistral Vibe is opt-in. A few things differ from the other agents:
 
-- **Cost:** its sessions are not part of the [cost summary](workflow.md#cost-summary) or of E2E results.
+- **Cost:** its sessions are not part of the [cost summary](workflow.md#cost-summary). E2E results show its tokens and time, but
+  no cost.
 - **In the dev container** it is ready to use after `./adw.sh vibe --setup`. Telemetry and update checks are off. The
   connectors of your Mistral account (such as Gmail or Slack) stay on; to turn them off, set
   `VIBE_ENABLE_CONNECTORS=false` in `remoteEnv` of `devcontainer.json`.

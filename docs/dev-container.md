@@ -4,7 +4,8 @@ Coding agents are most useful when they can run commands without asking each tim
 reasonable: inside it the agents see your project, not your machine.
 
 It is a standard [Dev Container](https://containers.dev), so your IDE can open it too. You need Docker and Node.js 24 or
-later on the host. `init` sets it up when you answer yes to *Set up the dev container?*
+later on the host, and the project must be a Git repository; a checkout that is itself a Git worktree is not supported.
+`init` sets it up when you answer yes to *Set up the dev container?*
 
 ```mermaid
 flowchart LR
@@ -91,7 +92,8 @@ remove a volume: work that was not pushed is lost with it.
 ## Several sessions, checkouts and projects
 
 - **Parallel sessions:** open several terminals in one container and give each session its own Git worktree below
-  `/workspace`, for example `git worktree add .worktrees/<name> -b <branch>`. Ports and databases are shared.
+  `/workspace`, for example `git worktree add .worktrees/<name> -b <branch>`. Run `echo '.worktrees/' >> .git/info/exclude`
+  once, so Git does not list them as new files. Ports and databases are shared.
 - **A second checkout** of the same project shares the volumes of the first, because they are named after the project. To
   separate them, change the volume names in the `devcontainer.json` of one of them.
 
@@ -150,5 +152,9 @@ Desktop virtual machine, which can reach your drives. Add it only where that is 
 Set `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` in your shell or in the git-ignored `.adw/.env`. Keep
 `localhost,127.0.0.1,::1` in `NO_PROXY`.
 
+Only `./adw.sh` reads `.adw/.env`. If you open the container from your IDE, set the variables in the environment the IDE
+starts from.
+
 If the proxy inspects TLS, the container also needs your company's root certificates. Answer yes to the certificate question
-in `init` and give the folder that holds them. To switch this on later, follow section 4 of your project's `.adw/README.md`.
+in `init` and give the folder that holds them. When the certificates change, run `./adw.sh` once before you open the container
+in the IDE: it copies them into the build. To switch this on later, follow section 4 of your project's `.adw/README.md`.

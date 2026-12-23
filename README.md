@@ -66,7 +66,7 @@ flowchart LR
 ```
 
 - **Quality:** acceptance criteria checked in the running app, and a scored code review.
-- **Cost:** tokens, money and time.
+- **Cost:** tokens, money and time (no money value for Mistral Vibe).
 - **Safe:** nothing is written to your tracker or your remote.
 
 ```bash
@@ -77,7 +77,9 @@ npx @strobl_dev/adw@latest e2e . 42 claude-code
 
 ## Try it
 
-You need Node.js 24 or later, and Docker for the dev container. In the root of your repository:
+You need Node.js 24 or later, and Docker for the dev container and E2E testing. The workflow requires
+[superpowers](https://github.com/obra/superpowers) in your coding agent; the dev container includes it. In the root of your
+repository:
 
 ```bash
 npx @strobl_dev/adw@latest init        # asks a few questions, offers the dev container
@@ -85,7 +87,7 @@ npx @strobl_dev/adw@latest generate    # writes the files for your coding agents
 ```
 
 Commit the result, start your coding agent and run `/adw 42` (Codex: `$adw 42`) with one of your tickets.
-[Getting started](docs/getting-started.md) goes through each step, including the tools you need without the dev container.
+[Getting started](docs/getting-started.md) goes through each step, including ticketing and the tools you need without the dev container.
 
 ## Documentation
 
