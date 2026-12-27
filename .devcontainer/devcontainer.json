@@ -9,14 +9,15 @@
   "image": "ghcr.io/marxxxx/ai-dev-workflow/base@sha256:c92caf1a3e47ceadb0824f9f45a0f39cbe8a2d4c40ea693c4421d228b2438e42",
   "features": {
     "ghcr.io/marxxxx/ai-dev-workflow/toolstack:1.0.23": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/claude-code:1.0.4": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.3": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.3": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/claude-code:1.0.5": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.4": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.4": {},
     "ghcr.io/marxxxx/ai-dev-workflow/superpowers:1.0.2": {},
     "ghcr.io/marxxxx/ai-dev-workflow/serena:1.0.5": {},
     "ghcr.io/marxxxx/ai-dev-workflow/playwright:1.0.2": {},
     "ghcr.io/marxxxx/ai-dev-workflow/context7:1.0.3": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/github-cli:1.0.0": {}
+    "ghcr.io/marxxxx/ai-dev-workflow/github-cli:1.0.0": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:1.0.2": {}
   },
   "remoteUser": "dev",
   "init": true,
