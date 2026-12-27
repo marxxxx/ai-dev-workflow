@@ -5,15 +5,15 @@
   "devcontainerCli": "0.93.0",
   "features": {
     "azure-cli": "1.0.5",
-    "claude-code": "1.0.4",
-    "codex": "1.0.3",
+    "claude-code": "1.0.5",
+    "codex": "1.0.4",
     "context7": "1.0.3",
     "docker-in-docker": "1.0.2",
     "dotnet-stack": "1.0.5",
     "github-cli": "1.0.0",
-    "mistral-vibe": "1.0.4",
+    "mistral-vibe": "1.0.5",
     "node-stack": "1.0.3",
-    "opencode": "1.0.3",
+    "opencode": "1.0.4",
     "playwright": "1.0.2",
     "serena": "1.0.5",
     "superpowers": "1.0.2",
@@ -23,19 +23,19 @@
   "harnesses": {
     "claude-code": {
       "package": "@anthropic-ai/claude-code",
-      "version": "2.1.353"
+      "version": "2.1.358"
     },
     "codex": {
       "package": "@openai/codex",
-      "version": "0.179.0"
+      "version": "0.180.0"
     },
     "opencode": {
       "package": "@opencode/cli",
-      "version": "2.6.4"
+      "version": "2.6.7"
     },
     "mistral-vibe": {
       "package": "mistral-vibe",
-      "version": "3.2.7",
+      "version": "3.2.9",
       "registry": "pypi"
     }
   }
