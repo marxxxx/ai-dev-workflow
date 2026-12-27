@@ -4,12 +4,12 @@
     "hash": "sha256:186ae2936d85a08c68ce3018095939f16009df252901c793c310211ca044dfdc"
   },
   "claude-code": {
-    "version": "1.0.4",
-    "hash": "sha256:6088dd21da9bf0822b29856b68a3d8209405715245d01a48fac46694b16f265f"
+    "version": "1.0.5",
+    "hash": "sha256:fa1b9961caeb0f6fcce98122b693b09e635b25160d364d18b369115d2a38416a"
   },
   "codex": {
-    "version": "1.0.3",
-    "hash": "sha256:98bb61e6147e448d44bba36b5367025765964f70ebb8e746ab4a973ca36f9dc1"
+    "version": "1.0.4",
+    "hash": "sha256:e223010448e3623d87ab8d53ae169a8b104e827283972d716f5f6dc110510fe1"
   },
   "context7": {
     "version": "1.0.3",
@@ -28,16 +28,16 @@
     "hash": "sha256:8a35295abeddf2a5b8f501ad6278d68c196a05226df91af3b4a36156c4050e96"
   },
   "mistral-vibe": {
-    "version": "1.0.4",
-    "hash": "sha256:686b8b516be3b213f4addd910e53b45b7273ab6cac278055a34a3d3068e0af41"
+    "version": "1.0.5",
+    "hash": "sha256:dffd05cfdb96382fd356882ba420bc7b57d2505e9489cfbcfe1ad474c026bb43"
   },
   "node-stack": {
     "version": "1.0.3",
     "hash": "sha256:294364276d4030bcfd660679a9b57761367ae56d485961015946e35c437d6ba3"
   },
   "opencode": {
-    "version": "1.0.3",
-    "hash": "sha256:acd115397073159e8da252a12912a9e3957ac998f3c14dc83375531d2866d616"
+    "version": "1.0.4",
+    "hash": "sha256:c7dbc6fe66418ecaa600e1a3e60ccd630fe17adb3a5326ff7cab503e5dec3138"
   },
   "playwright": {
     "version": "1.0.2",

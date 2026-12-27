@@ -4,8 +4,8 @@
   "description": "Pinned ACP tooling adw e2e layers on a project's dev image (derived from docker/tools/inventory.json e2eNpmPackages)",
   "license": "UNLICENSED",
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.118.1",
-    "@agentclientprotocol/codex-acp": "2.16.1",
-    "acpx": "0.27.1"
+    "@agentclientprotocol/claude-agent-acp": "0.120.1",
+    "@agentclientprotocol/codex-acp": "2.18.0",
+    "acpx": "0.27.4"
   }
 }
