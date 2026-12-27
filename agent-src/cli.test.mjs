@@ -336,6 +336,9 @@ test('one upgrade deletes the agent-custom of the old root layout', () => {
   try {
     fs.writeFileSync(path.join(root, 'ai-project.json'), JSON.stringify(MINIMAL_PROJECT, null, 2) + '\n');
     writeCustomRule(root, 'agent-custom');
+    const dry = runCli(['upgrade', '--root', root, '--dry-run']);
+    assert.match(dry.stdout, /Would delete agent-custom\/skills\/agent-dev\/append\.md/);
+    assert.ok(fs.existsSync(path.join(root, 'agent-custom')));
     const { status, stderr } = runCli(['upgrade', '--root', root]);
     assert.equal(status, 0, stderr);
     assert.ok(!fs.existsSync(path.join(root, 'agent-custom')));
@@ -844,6 +847,20 @@ function unknownConfig(root) {
   fs.writeFileSync(file, JSON.stringify(config));
   return file;
 }
+
+test('the dry run of a compose migration, which stops early, still names the .adw/custom files', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    seedCompose(root);
+    writeCustomRule(root, '.adw/custom');
+    const { status, stdout, stderr } = runUpgrade(root, ['--dry-run']);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /Would delete \.adw\/custom\/skills\/agent-dev\/append\.md/);
+    assert.ok(existsRel(root, '.adw/custom/skills/agent-dev/append.md'));
+  } finally {
+    cleanup();
+  }
+});
 
 test('upgrade migrates an image-shape compose project and deletes the old files', () => {
   const { root, cleanup } = tmpProject();

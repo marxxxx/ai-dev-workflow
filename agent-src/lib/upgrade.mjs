@@ -146,9 +146,10 @@ export function pruneProjectConfig(config) {
 /**
  * Delete .adw/custom/ with everything in it. Returns the deleted files, project-relative and sorted;
  * an empty dir, or a symlink (only the link goes, never its target), counts as the dir itself.
+ * `rel` is where the dir is: a dry run has not moved the old layout's one yet.
  */
-export function removeCustomDir(projectRoot, { dryRun = false } = {}) {
-  const dir = path.join(projectRoot, CUSTOM_DIR);
+export function removeCustomDir(projectRoot, { dryRun = false, rel = CUSTOM_DIR } = {}) {
+  const dir = path.join(projectRoot, rel);
   const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
   if (!stat) return [];
   const files = !stat.isDirectory() ? [] : fs.readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -156,7 +157,7 @@ export function removeCustomDir(projectRoot, { dryRun = false } = {}) {
     .map((e) => path.relative(projectRoot, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
     .sort();
   if (!dryRun) fs.rmSync(dir, { recursive: true, force: true });
-  return files.length ? files : [CUSTOM_DIR];
+  return files.length ? files : [rel];
 }
 
 /**
