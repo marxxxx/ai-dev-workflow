@@ -65,12 +65,6 @@ export function resolveBody(unit, platform, globalTokens) {
   const tokens = mergeTokens(globalTokens, unit.manifest.tokens);
   let body = substituteTokens(unit.body, tokens, platform, `${unit.kind}/${unit.name} body`);
 
-  // Append the platform overlay if present (overlays get the same token treatment).
-  if (unit.overlays[platform]) {
-    const ov = substituteTokens(
-      unit.overlays[platform], tokens, platform, `${unit.kind}/${unit.name} overlay:${platform}`);
-    body = body.replace(/\n+$/, '\n') + '\n' + ov;
-  }
   // Append the project customization fragment last, so it wins by "later instruction" precedence.
   if (unit.append) {
     const frag = substituteTokens(

@@ -2,7 +2,7 @@
 // Generator for single-source agent & skill definitions.
 //
 // Reads the canonical units under agent-src/{agents,skills}/<name>/ (body.md +
-// manifest.json, optional overlays/<platform>.md) and renders each platform's files.
+// manifest.json) and renders each platform's files.
 //
 // Invoke directly during in-repo dev, or via the `ai-dev-workflow` bin once installed:
 //   ai-dev-workflow generate                    write all platform files (default command)

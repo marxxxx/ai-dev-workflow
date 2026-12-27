@@ -1,9 +1,9 @@
-// Canonical unit loading: agent-src/{agents,skills}/<name>/ → { kind, name, body, manifest, overlays }.
+// Canonical unit loading: agent-src/{agents,skills}/<name>/ → { kind, name, body, manifest }.
 //
 // A project may customize any shipped unit from a committed, project-owned .adw/custom/ dir that
 // mirrors this layout (.adw/custom/{agents,skills}/<name>/). Two knobs, both generation *inputs*:
 //   - body.md   → full override; replaces the package body for that unit (escape hatch).
-//   - append.md → additive fragment appended after the package body + platform overlay (safe default).
+//   - append.md → additive fragment appended after the package body (safe default).
 // Absence of the dir is a no-op, so behavior is identical to package-only when a project opts out.
 
 import fs from 'node:fs';
@@ -26,15 +26,6 @@ export function loadUnits(projectRoot) {
       }
       let body = normalizeLF(fs.readFileSync(bodyPath, 'utf8'));
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      const overlays = {};
-      const overlayDir = path.join(unitDir, 'overlays');
-      if (fs.existsSync(overlayDir)) {
-        for (const f of fs.readdirSync(overlayDir)) {
-          if (f.endsWith('.md')) {
-            overlays[f.replace(/\.md$/, '')] = normalizeLF(fs.readFileSync(path.join(overlayDir, f), 'utf8'));
-          }
-        }
-      }
 
       // Overlay project customizations from .adw/custom/<type>/<name>/ if present.
       let append;
@@ -53,7 +44,7 @@ export function loadUnits(projectRoot) {
         }
       }
 
-      units.push({ kind: type === 'agents' ? 'agent' : 'skill', name, unitDir, body, manifest, overlays, append, customized });
+      units.push({ kind: type === 'agents' ? 'agent' : 'skill', name, unitDir, body, manifest, append, customized });
     }
   }
   return units;
