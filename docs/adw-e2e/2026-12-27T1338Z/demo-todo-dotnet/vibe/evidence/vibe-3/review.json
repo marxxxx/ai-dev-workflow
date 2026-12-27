@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff: optional date on create, change and remove via PATCH, 400 on invalid dates, overdue filter, date display, the \"überfällig\" marker and the \"nur überfällige\" toggle.",
+    "scope": "The diff adds a design doc under docs/superpowers/specs and a `.adw/project.json` `discardPlan` change. Neither was requested and the project config change is unrelated to the ticket.",
+    "tests": "Store and API tests cover create, change, remove, keep-when-absent, invalid formats, non-string values, overdue edge cases and the filter, and the existing tests were only adapted to the new signatures. The UI test only checks that the toggle, date and marker elements are present, so the \"nur überfällige\" filtering and the absence of the marker on non-overdue todos are untested.",
+    "conventions": "The change follows AGENTS.md: validation goes through `ValidationException` thrown by the store, new UI elements carry `data-testid`s, no new packages, and tests were written for the new behaviour.",
+    "architecture": "Overdue logic sits once on `Todo`, parsing is shared in the store, and the page and API both use it. The `JsonElement` DTO fields leak JSON types into the domain records, and the filtering is done in the API and page layers rather than the store.",
+    "codeQuality": "The code is compact and strict, and handles null, undefined and non-string values. The overdue calculation is repeated for each todo, and `default(JsonElement)` as \"not sent\" is subtle."
+  },
+  "error": null
+}

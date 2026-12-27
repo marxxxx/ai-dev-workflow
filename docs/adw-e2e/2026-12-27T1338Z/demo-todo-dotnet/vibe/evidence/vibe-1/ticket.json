@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos get an optional due date (`dueDate`, ISO `yyyy-MM-dd`, a calendar day without time), settable on `POST /todos` and changeable or removable via `PATCH /todos/{id}` (`null` clears, an omitted field leaves it unchanged). Invalid dates (wrong format or a non-existent day like 2026-02-30) are rejected with HTTP 400. Overdue means: not done and due date before today (server UTC date); todos without a due date are never overdue. `GET /todos?overdue=true` returns only overdue todos, and the list page shows the due date, an \"überfällig\" marker on not-done overdue todos, and a \"nur überfällige\" toggle that shows only overdue todos. Not built: no input form on the page, no styling for the marker, no sorting or notifications, no ADR or architecture-doc change. End to end, the agent tests the running app with Playwright per AGENTS.md.\n\n```csharp\npublic record Todo(int Id, string Title, bool Done, DateOnly? DueDate)\n{\n    public bool IsOverdue => !Done && DueDate is { } due && due < DateOnly.FromDateTime(DateTime.UtcNow);\n}\n```\n\n```json\nGET /todos?overdue=true   → only todos with IsOverdue\nPATCH /todos/1 {\"dueDate\": null}  → clears; omitted → unchanged\n```\n\n```diff\n <h1>Todos</h1>\n+<label><input type=\"checkbox\" data-testid=\"overdue-only-toggle\" @bind=\"_overdueOnly\" /> nur überfällige</label>\n <ul data-testid=\"todo-list\">\n     <li data-testid=\"todo-item\">\n         <span data-testid=\"todo-title\">…</span>\n+        <span data-testid=\"todo-due-date\">2026-12-31</span>\n+        @if (todo.IsOverdue) { <span data-testid=\"todo-overdue\">überfällig</span> }\n     </li>\n </ul>\n```",
+      "created_at": "2026-12-27T14:39:52Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `Todo` gained `DateOnly? DueDate` and a computed `IsOverdue` (not done and due date before today, server UTC; `[JsonIgnore]`ed) — one definition shared by API and page (`src/DemoTodo/TodoStore.cs`).\n- PATCH uses a tri-state `OptionalDate` + JSON converter: omitted = unchanged, `null` = clear, value = set.\n- A strict `yyyy-MM-dd` `JsonConverter<DateOnly>` registered via `ConfigureHttpJsonOptions` makes invalid dates fail body binding → HTTP 400 via the existing middleware (`src/DemoTodo/Program.cs`).\n- `GET /todos?overdue=true` filters via `IsOverdue`; the list page shows `todo-due-date`, a `todo-overdue` marker (not-done items only), and a \"nur überfällige\" toggle (`Home.razor`).\n\n**Consequences**\n- API responses are additive: `dueDate` (`\"yyyy-MM-dd\"` or `null`); clients sending no `dueDate` are unaffected.\n- New `overdue` query parameter on `GET /todos`; invalid dates (e.g. `2026-02-30`, `30.02.2026`, non-ISO, non-string) → 400 `{\"error\": \"...\"}`.\n\n**Possible side effects**\n- None known: the store stays an in-memory singleton; thread safety unchanged (immutable records, lock on mutation).\n\n**Watch when testing**\n- Boundary: due date == today is not overdue (UTC); done todos with past dates are never overdue.\n- End-to-end status: tested by the agent — app on :3000, API checks (create/patch/clear, 400s, `?overdue=true`) and Playwright on `/` (4 items, exactly one overdue marker, toggle filters to 1 item); screenshots at `/tmp/demo-todo-e2e-all.png` and `/tmp/demo-todo-e2e-overdue-only.png`. Suite 17/17 green; whole-branch review verdict: ready to merge, no critical/important findings.\n\n**Decisions**\n- No ADR: a new field is not an architecture decision (agreed); `docs/architecture/` untouched.\n- Rulings: `[JsonIgnore]` on `IsOverdue` (derived, time-dependent, not part of the JSON contract); exact-JSON API test updated together with the model change.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T15:00:31Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T14:34:15Z → 2026-12-27T15:00:10Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 16 | 1465 | 169612 | 11608 | 182701 | 0.0781 |\n\nSessions counted: claude:3b495185-8e80-4a3b-a9e1-1f5421b07ae4\nUSD is a local ccusage estimate. Note: this run executed in Mistral Vibe, and ccusage does not read Vibe sessions — the numbers above do not cover the main Vibe session, only the subagent session active in the window.",
+      "created_at": "2026-12-27T15:00:36Z"
+    }
+  ]
+}

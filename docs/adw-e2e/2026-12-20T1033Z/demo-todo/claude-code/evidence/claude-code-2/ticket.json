@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (reines Datum `YYYY-MM-DD`, keine Uhrzeit), setzbar per POST und PATCH, `null` entfernt es; ungültige Daten ergeben 400. Jede API-Antwort enthält ein berechnetes Feld `overdue`: überfällig ist ein nicht erledigtes Todo, dessen Datum vor dem heutigen UTC-Datum liegt – heute fällige Todos und Todos ohne Datum sind nie überfällig. `GET /todos?overdue=true|false` filtert danach (anderer Wert → 400). Die Liste zeigt das Datum und das Wort „überfällig“ (ohne Farbe) und hat eine Checkbox „nur überfällige“, die über die API filtert. Nicht enthalten: Uhrzeiten, Sortierung, Erinnerungen, Formulare zum Anlegen/Bearbeiten in der Liste; keine ADR, keine Architekturänderung. Test: automatisierte Tests plus End-to-end-Test im Browser durch den Agenten.\n\n```text\noverdue(todo, heute_utc)\n  if todo.dueDate is null  → false\n  if todo.done             → false\n  return todo.dueDate < heute_utc     # fällig heute = noch nicht überfällig\n```\n\n```diff\n POST  /todos        { title, dueDate? }          dueDate: \"YYYY-MM-DD\" | null\n PATCH /todos/:id    { title?, done?, dueDate? }  null entfernt das Datum\n GET   /todos\n+GET   /todos?overdue=true    nur überfällige\n+GET   /todos?overdue=false   nur nicht überfällige   (anderer Wert → 400)\n Antwort: { id, title, done, dueDate, overdue }\n```\n\n```\n[ ] nur überfällige\n\nMilch kaufen      fällig 22.12.2026\nSteuer abgeben    fällig 15.12.2026  überfällig\nAufräumen\n```",
+      "created_at": "2026-12-20T10:46:04Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Store keeps an optional `dueDate` (`YYYY-MM-DD`, real calendar date, `null` clears) and returns every todo with a computed `overdue` flag (due date before today in UTC and not done); \"today\" is injectable for tests.\n- `GET /todos?overdue=true|false` filters on that flag; any other value returns 400.\n- List page shows \"fällig TT.MM.JJJJ\" and \"überfällig\" (no colour) and a \"nur überfällige\" checkbox that reloads via the API filter.\n\n**Consequences**\n- Every todo response now also contains `dueDate` and `overdue`.\n- A PATCH with one invalid field now changes nothing (previously earlier fields could be applied).\n- New test ids: `todo-due`, `todo-overdue`, `filter-overdue`.\n\n**Possible side effects**\n- Clients doing exact comparisons on todo objects see two extra fields.\n- \"Today\" is the server's UTC date; near midnight it can differ from the user's local date.\n\n**Watch when testing**\n- A todo due today is not overdue; one due yesterday is; done todos never are.\n- Tested end to end by the agent (Playwright): list with 5 seeded todos showed date/marker correctly; checkbox showed only the overdue todo and unchecked restored all 5; `?overdue=yes` → 400. Screenshots kept outside the repo.\n\n**Decisions**\n- No ADR (agreed: extension of the existing API following its conventions).\n- Candidate to backfill: in-memory store with no persistence.\n\nDeferred minors from the final review: no error message on the page if the API fails; very fast checkbox toggling can show a stale list; repeated `overdue` parameters use the first value; year 0000 accepted; pre-existing on main: JSON body `null` on POST/PATCH returns 500.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-20T10:50:17Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-20T10:44:24Z → 2026-12-20T10:50:17Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 14 | 1,098 | 139,920 | 8,824 | 149,856 | 0.06 |\n\nSessions counted: claude:cd6e8f2b-5a08-4eb4-8c06-9b6617d17290\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.\nIncomplete: ccusage found only this one session; the main adw session (claude-opus-5-5) and its review subagent do not appear in its data, so the real cost of this run is higher than shown.",
+      "created_at": "2026-12-20T10:50:30Z"
+    }
+  ]
+}

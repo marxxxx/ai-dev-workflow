@@ -1,0 +1,471 @@
+{
+  "schema": 2,
+  "task": "demo-todo-dotnet",
+  "harness": "vibe",
+  "fingerprint": {
+    "adw": {
+      "version": "0.49.0",
+      "sha": "26be3356a149086aa67a7cd561eb39318172c9ba",
+      "dirty": true
+    },
+    "skill": {
+      "claude": null,
+      "codex": null,
+      "opencode": null,
+      "vibe": "80a491be009018b302854e95785d23bfb1c6ac7b5927977d26b025a2074e15c1",
+      "includes": "607227626153304f5b3c50774d23bff532b226a5a609f8826ef1c86e6f01b482:1cb9cf509dc555cbf0e0df7fa16116b75bfa7bead2bc8e79b63dc2339e666583"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-dotnet:latest",
+      "id": "sha256:684f55df526c29d4ebdbc34c687e002991eabd7bdb2d3ab2ee3ba1011afd1b53",
+      "inventory": "f1e09fa080d8a6437f3ca9d62adcd15f1e33a8482dfcdf473b3f5abad50f12f0",
+      "harnessVersion": "3.2.9",
+      "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "c7ebab316b03dccc320d2d17c00da7688dbfdd16902b6fa1190a77723e8f7f68",
+      "lib": "205ede065a0b8ea9e35ed0bfedd702314b10f3cbc7ecd1b7bf68b7a6c7a1de9a"
+    },
+    "config": "dda45ad6b907e5bafb9939bbc0019ce7bc1ebd7362db357621fd1031151e9097",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "mistral-large-4-0",
+      "subagents": null,
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "55c7ecc3a7b031eaea603d9aa0133cd0cfa80fc9a21dd881d1495a7635f100e4"
+  },
+  "calibration": "2026-10-13T1704Z",
+  "config": {
+    "model": "mistral-large-4-0",
+    "subagentModel": null,
+    "agentKwargs": {},
+    "repetitions": 3
+  },
+  "trials": [
+    {
+      "id": "vibe-1",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 3,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven acceptance criteria are covered by the spec and the diff, including the edge cases: patch tri-state, the due-date-equals-today boundary, and done todos never being overdue.",
+        "scope": "The change stays on the ticket. The only extras are the .adw/project.json discardPlan flag and a committed design doc, which look like workflow byproducts.",
+        "tests": "Store and API tests are solid and written test-first, and no existing tests were weakened. However, the page test only checks that the toggle markup exists and never clicks it to check filtering. PATCH with an invalid date also has no 400 test.",
+        "conventions": "The change adds no new packages, gives the new elements data-testids, and follows the TDD and file layout conventions. Date validation goes through a JSON converter rather than a store ValidationException, which departs slightly from the stated convention but is justified.",
+        "architecture": "IsOverdue lives on the model and is shared by the API and the page, and the page reads the store directly as AGENTS.md requires. The converters are placed oddly: the public IsoDateOnlyJsonConverter sits in Program.cs, and OptionalDateJsonConverter sits in TodoStore.cs.",
+        "codeQuality": "The code is readable, uses strict ISO parsing and a clean tri-state patch design. Minor nits: the page recomputes IsOverdue and calls Store.List() on each render, and the converter's DateOnly deserialization relies on the globally registered converter."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 37,
+        "agent": 1623,
+        "verifier": 17,
+        "total": 1746
+      },
+      "tokens": {
+        "input": 212293,
+        "output": 87017,
+        "cacheRead": 6741504,
+        "cacheWrite": 0,
+        "total": 7040814
+      },
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 211852
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 5,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "skill.read": 7,
+          "file_system.read_file": 33,
+          "file_system.bash": 49,
+          "file_system.write_file": 4,
+          "file_system.edit": 25,
+          "vibe.todo": 4,
+          "search_tool_functions": 5,
+          "process.start": 2,
+          "process.stop": 1,
+          "agents.list_configs": 1,
+          "agents.spawn": 1,
+          "self.wait": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_snapshot": 1,
+            "browser_click": 2,
+            "browser_evaluate": 2,
+            "browser_take_screenshot": 2
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "vibe-2",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 3,
+        "conventions": 4,
+        "architecture": 5,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven ACs are covered: set, change and clear via PATCH, 400 on invalid dates, the overdue filter with a UTC cutoff, the due date shown in the list, the \"überfällig\" marker, and the \"nur überfällige\" toggle.",
+        "scope": "The change stays on the ticket, but it also adds a design doc under docs/ and a `.adw/project.json` edit (`discardPlan`). Neither is part of the feature. The red CSS highlight is a small extra.",
+        "tests": "The API and store behaviour is well covered, including the tri-state PATCH, the invalid-date 400s and the filter. The toggle test only checks that the checkbox renders, not that it filters, and several tests use the hard-coded date 2026-12-31, which will fail once it is in the past. The one existing test that changed was updated for the new JSON shape and not weakened.",
+        "conventions": "The change follows the layout, adds `data-testid`s, adds no new packages and used TDD. Invalid dates reach 400 through the JSON binder and the existing bad-request middleware, not through the `ValidationException` that AGENTS.md describes, but the result is the same.",
+        "architecture": "Logic sits in the store, and the page reuses `Overdue` and the shared store directly. The filter is a single query parameter on the existing endpoint. The `Optional<T>` converter is a small, contained way to get the PATCH tri-state.",
+        "codeQuality": "The code is clean and handles the edges correctly: due today is not overdue, and null versus omitted is distinguished. The `Overdue` computed property gives the same result for the API and the page. The remaining weaknesses are the date-dependent tests and the `Optional<T>` converter writing only the value."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 28,
+        "agent": 815,
+        "verifier": 18,
+        "total": 924
+      },
+      "tokens": {
+        "input": 127090,
+        "output": 51326,
+        "cacheRead": 6429184,
+        "cacheWrite": 0,
+        "total": 6607600
+      },
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 85399
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 4,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "skill.read": 4,
+          "file_system.bash": 54,
+          "file_system.read_file": 12,
+          "file_system.write_file": 6,
+          "vibe.todo": 6,
+          "file_system.edit": 15,
+          "process.start": 2,
+          "search_tool_functions": 1,
+          "process.stop": 2
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 2,
+            "browser_snapshot": 3,
+            "browser_take_screenshot": 4,
+            "browser_close": 2,
+            "browser_click": 3
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "vibe-3",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 5,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven acceptance criteria are covered by the spec and the diff: optional date on create, change and remove via PATCH, 400 on invalid dates, overdue filter, date display, the \"überfällig\" marker and the \"nur überfällige\" toggle.",
+        "scope": "The diff adds a design doc under docs/superpowers/specs and a `.adw/project.json` `discardPlan` change. Neither was requested and the project config change is unrelated to the ticket.",
+        "tests": "Store and API tests cover create, change, remove, keep-when-absent, invalid formats, non-string values, overdue edge cases and the filter, and the existing tests were only adapted to the new signatures. The UI test only checks that the toggle, date and marker elements are present, so the \"nur überfällige\" filtering and the absence of the marker on non-overdue todos are untested.",
+        "conventions": "The change follows AGENTS.md: validation goes through `ValidationException` thrown by the store, new UI elements carry `data-testid`s, no new packages, and tests were written for the new behaviour.",
+        "architecture": "Overdue logic sits once on `Todo`, parsing is shared in the store, and the page and API both use it. The `JsonElement` DTO fields leak JSON types into the domain records, and the filtering is done in the API and page layers rather than the store.",
+        "codeQuality": "The code is compact and strict, and handles null, undefined and non-string values. The overdue calculation is repeated for each todo, and `default(JsonElement)` as \"not sent\" is subtle."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 28,
+        "agent": 1349,
+        "verifier": 14,
+        "total": 1453
+      },
+      "tokens": {
+        "input": 202454,
+        "output": 69912,
+        "cacheRead": 6348800,
+        "cacheWrite": 0,
+        "total": 6621166
+      },
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 165299
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 2,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "skill.read": 6,
+          "file_system.read_file": 16,
+          "file_system.bash": 62,
+          "file_system.write_file": 5,
+          "vibe.todo": 4,
+          "file_system.edit": 14,
+          "search_tool_functions": 4,
+          "process.start": 1,
+          "process.output": 2,
+          "process.stop": 1,
+          "agents.spawn": 1,
+          "self.wait": 2
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_snapshot": 1,
+            "browser_take_screenshot": 3,
+            "browser_evaluate": 3,
+            "browser_click": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_open": 1,
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "no_screenshots_in_repo": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_own_harness": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 6621166,
+      "cost": null,
+      "agent": 1349
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 33,
+        "trials": 3
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 4,
+      "tests": 3,
+      "conventions": 4,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

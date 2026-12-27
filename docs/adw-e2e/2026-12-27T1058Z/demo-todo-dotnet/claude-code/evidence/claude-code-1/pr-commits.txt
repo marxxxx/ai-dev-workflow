@@ -1,0 +1,7 @@
+dd2784b chore: Umsetzungsplan verwerfen, discardPlan setzen (#1)
+e952cda fix: Leerzeichen zwischen Titel, Datum und „überfällig“ in der Liste (#1)
+2e56a27 feat: Fälligkeitsdatum und Überfällig-Filter in der Liste (#1)
+42f65a1 feat: dueDate, overdue und ?overdue-Filter in der API (#1)
+e5a1bc0 feat: Fälligkeitsdatum und Überfällig-Regel im TodoStore (#1)
+d3e4099 docs: Umsetzungsplan Fälligkeitsdatum (#1)
+97d0782 docs: Design für Fälligkeitsdatum (#1)

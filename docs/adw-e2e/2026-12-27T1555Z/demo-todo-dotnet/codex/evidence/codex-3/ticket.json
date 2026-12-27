@@ -1,0 +1,11 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:in-progress"
+      }
+    ]
+  },
+  "comments": []
+}

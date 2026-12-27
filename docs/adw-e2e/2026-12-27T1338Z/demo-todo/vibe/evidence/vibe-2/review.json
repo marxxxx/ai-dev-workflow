@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: optional date, change and removal, 400 on invalid dates, the overdue filter, the due date on the list page, the \"überfällig\" marker and the \"nur überfällige\" control.",
+    "scope": "The feature work stays in scope, but the diff also changes .adw/project.json (discardPlan) and commits a design doc under docs/superpowers/specs, which the ticket did not ask for.",
+    "tests": "API tests cover calendar edge cases, the clear-with-null path, today and done not being overdue, the filter and atomic PATCH, and the one changed existing assertion only adds the new fields. The UI tests only regex-match the HTML source, so the rendering, marker and filter behaviour are never exercised.",
+    "conventions": "It follows AGENTS.md: no dependencies, ValidationError maps to 400, new elements carry data-testid, and tests are written in the existing style. The committed spec doc is an extra artifact.",
+    "architecture": "Validation and the overdue rule live in the store, a single toResponse is reused across the routes, and the page only renders the server-computed flag. The filter parsing in app.mjs and the store's list({overdue}) split is slightly redundant but fine.",
+    "codeQuality": "The code is readable, the strict date round-trip check is correct, and PATCH validates the whole patch before applying it. Minor nits: isOverdue is exported without being used elsewhere, and the render() race on rapid filter toggles is not handled."
+  },
+  "error": null
+}

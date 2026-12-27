@@ -1,0 +1,7 @@
+18e271b chore: discard completed plan and remember preference
+45ac4d8 feat: show due dates and filter overdue todos in the list
+e8e9d8c feat: filter overdue todos through the API
+78268ac feat: add optional todo due dates and shared overdue rule
+ff21879 docs: plan implementation of todo due dates and filters
+2f15173 docs: Filter und abgestimmte Grenzen ergänzen
+1683317 docs: Entwurf für Ticket 1 festhalten

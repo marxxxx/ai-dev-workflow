@@ -1,0 +1,8 @@
+3e0dd81 chore: discard completed plan and remember preference
+02c585d docs: mark due date implementation plan complete
+851295b feat: display due dates and toggle overdue todos
+feef5b7 feat: expose due dates and overdue API filtering
+f483c47 feat: add validated todo due dates and shared overdue filter
+e88b071 docs: record approved scope and due date implementation plan
+b7a175d docs: include overdue filters and agreed test scope
+1ffd2ad docs: propose due date design for ticket 1

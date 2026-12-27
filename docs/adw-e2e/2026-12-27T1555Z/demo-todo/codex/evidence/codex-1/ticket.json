@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales, streng validiertes Fälligkeitsdatum `dueDate` (YYYY-MM-DD oder null) und den bei jeder Antwort berechneten Wert `overdue`: nur unerledigte Todos mit Datum vor heute (UTC) sind überfällig. `GET /todos?overdue=true` liefert nur diese Todos; ohne Parameter oder mit `false` alle, ungültige oder mehrfache Werte ergeben HTTP 400. Die Liste zeigt Datum und exakt `überfällig`; die anfangs ausgeschaltete Checkbox `nur überfällige` lädt den API-Filter, wobei auch schnelle Umschaltungen und Ladefehler korrekt behandelt werden. Der Agent prüft API und Store test-first sowie die Anzeige, Filter, leere Treffer, Ladefehler und schnelle Umschaltungen mit Playwright; zusätzliche Eingabeformulare, weitere Filter, Sortierung, Erinnerungen, Persistenz und automatischer Tageswechsel-Refresh gehören nicht zum Umfang. Ein ADR dokumentiert den API- und Datenvertrag mit UTC-Regel; Container, externe Systeme, Module und Modulabhängigkeiten ändern sich nicht.\n\n```text\n[ ] nur überfällige\nMilch kaufen   Fällig: 2026-12-26   überfällig\nBericht        Fällig: 2026-12-27\nAufräumen ✓    Fällig: 2026-12-26\nSpazieren\n\n[x] nur überfällige\nMilch kaufen   Fällig: 2026-12-26   überfällig\n```",
+      "created_at": "2026-12-27T15:59:59Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Der Store validiert optionale Fälligkeitsdaten und berechnet Überfälligkeit zentral nach UTC; API und Liste nutzen dieselbe Regel.\n- `GET /todos?overdue=true` und die Checkbox `nur überfällige` zeigen ausschließlich überfällige Todos; die Markierung lautet exakt `überfällig`.\n\n**Consequences**\n- Todo-Antworten enthalten `dueDate` und `overdue`; PATCH mit `null` entfernt das Datum. Ungültige Kalenderdaten und Filterwerte ergeben HTTP 400.\n- Ohne Filter oder mit `overdue=false` werden alle Todos geliefert; die Reihenfolge bleibt erhalten.\n\n**Possible side effects**\n- Clients mit striktem Vergleich vollständiger JSON-Objekte müssen die zusätzlichen Felder berücksichtigen.\n- Die Liste aktualisiert sich beim Laden und Umschalten, nicht automatisch bei UTC-Mitternacht.\n\n**Watch when testing**\n- Heute fällige, erledigte und undatierte Todos dürfen nie als überfällig erscheinen; ungültige Änderungen dürfen keine Teiländerungen hinterlassen.\n- Agent prüfte Store/API und sichere Browser-Vorbereitung mit 19 Tests und die laufende App mit Playwright: Datumsanzeige, exakte Texte, Filter ein/aus, leere Treffer, veraltete Antworten, Ladefehler und Wiederherstellung. Screenshots: `/tmp/ticket-1-all-todos.png`, `/tmp/ticket-1-overdue-only.png`, `/tmp/ticket-1-load-error.png`; App gestoppt.\n- Browsertests liegen ausführbar unter `test/overdue.browser.mjs` und werden über Playwright MCP ausgeführt; `npm test` führt deren Browserabläufe nicht aus.\n\n**Decisions**\n- ADR-0001 hält Datum-ohne-Uhrzeit, UTC-Regel und gemeinsame Filterlogik fest; Architekturdiagramme geprüft, keine Grenzänderungen.\n- Backfill-Kandidat aus dem Bestand: Verzicht auf Persistenz und externe Abhängigkeiten (Vorgabe in AGENTS.md).\n\nTicket: #1\n\n## Rulings I made\n\n- HTML-Quelltextprüfungen durch ausführbare Playwright-Prüfungen ersetzt: testet das tatsächliche Verhalten. Folge: Die Browserabläufe benötigen Playwright MCP und sind kein Bestandteil von `npm test`.\n- Das bestehende HTTP-500-Verhalten bei JSON-Bodies, die keine Objekte sind, bleibt außerhalb dieses Tickets. Folge: Solche fehlerhaften Requests ergeben weiterhin 500 statt 400.\n\n## Deferred items\n\n- `npm test` meldet die Browserdatei als bestanden, ohne ihre Browserfunktion aufzurufen. Die eigentlichen Browserabläufe wurden separat mit Playwright geprüft; Anleitung steht in der Datei.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T16:07:28Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T15:56:45Z → 2026-12-27T16:07:59.885Z · Models: gpt-6.1-sol, gpt-6.3-astra, claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 172323 | 34846 | 4919270 | 11845 | 5138284 | 1.4660 |\n\nSessions counted: codex:2026/12/27/rollout-2026-12-27T15-56-32-01a2b837-c6bb-77a3-8832-83c8efce3eeb, codex:2026/12/27/rollout-2026-12-27T16-04-37-01a2b83f-2d36-7273-892a-fb0821dcbd99, claude:cc946952-e96a-4a5f-8158-2358a3783cc3.\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-27T16:08:00Z"
+    }
+  ]
+}

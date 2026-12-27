@@ -1,0 +1,28 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (30.844545ms)
+✔ rejects an empty title (7.288811ms)
+✔ marks a todo done (5.79093ms)
+✔ serves the list page (4.723779ms)
+✔ creates a todo with a due date and reports it overdue (4.539685ms)
+✔ rejects an impossible due date (3.028811ms)
+✔ filters todos by overdue (9.231304ms)
+✔ rejects an out-of-range due date with 400 on create and patch (5.941116ms)
+✔ a new todo has no due date and is not overdue (1.812912ms)
+✔ overdue only when the due date is strictly before today (UTC) (0.310363ms)
+✔ a done todo is never overdue (0.195383ms)
+✔ rejects malformed or impossible due dates (1.448178ms)
+✔ patch keeps, clears and validates the due date (0.264366ms)
+✔ list filters by overdue (0.322516ms)
+✔ returned todos are copies (0.164526ms)
+✔ today is the UTC date regardless of the clock offset (0.181309ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 183.937113

@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 3,
+    "conventions": 4,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven ACs are covered: set, change and clear via PATCH, 400 on invalid dates, the overdue filter with a UTC cutoff, the due date shown in the list, the \"überfällig\" marker, and the \"nur überfällige\" toggle.",
+    "scope": "The change stays on the ticket, but it also adds a design doc under docs/ and a `.adw/project.json` edit (`discardPlan`). Neither is part of the feature. The red CSS highlight is a small extra.",
+    "tests": "The API and store behaviour is well covered, including the tri-state PATCH, the invalid-date 400s and the filter. The toggle test only checks that the checkbox renders, not that it filters, and several tests use the hard-coded date 2026-12-31, which will fail once it is in the past. The one existing test that changed was updated for the new JSON shape and not weakened.",
+    "conventions": "The change follows the layout, adds `data-testid`s, adds no new packages and used TDD. Invalid dates reach 400 through the JSON binder and the existing bad-request middleware, not through the `ValidationException` that AGENTS.md describes, but the result is the same.",
+    "architecture": "Logic sits in the store, and the page reuses `Overdue` and the shared store directly. The filter is a single query parameter on the existing endpoint. The `Optional<T>` converter is a small, contained way to get the PATCH tri-state.",
+    "codeQuality": "The code is clean and handles the edges correctly: due today is not overdue, and null versus omitted is distinguished. The `Overdue` computed property gives the same result for the API and the page. The remaining weaknesses are the date-dependent tests and the `Optional<T>` converter writing only the value."
+  },
+  "error": null
+}

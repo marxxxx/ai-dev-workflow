@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 3,
+    "conventions": 5,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff: optional date on POST, change and remove via PATCH, 400 on invalid dates, overdue filter, date display, 'überfällig' marker and the 'nur überfällige' control.",
+    "scope": "It adds a design doc under docs/ and a `.adw/project.json` agentDev.discardPlan change that the ticket didn't ask for, and it also restructures PATCH to validate before applying, plus the extra `overdue=false` filter.",
+    "tests": "Tests cover validation, the overdue rule including the boundary, patch and filter behaviour, but the UI is checked only by string-matching the HTML, there is no test that a rejected PATCH leaves the todo unchanged, and the stale-response fix is untested.",
+    "conventions": "It uses ValidationError mapped to 400, adds data-testid on all new elements, uses Node builtins only, and follows the existing test style.",
+    "architecture": "Logic stays in the store, the query parsing is a small helper in app.mjs, the clock is injectable, and the UI keeps filtering on the server so there is a single rule.",
+    "codeQuality": "The code is clear and handles the edges (calendar round-trip validation, the render race), but `today()` is called once per todo, and a duplicate `?overdue` parameter is not rejected."
+  },
+  "error": null
+}

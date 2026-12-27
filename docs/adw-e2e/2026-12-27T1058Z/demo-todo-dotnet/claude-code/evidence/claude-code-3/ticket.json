@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum (`dueDate`, nur Datum, `YYYY-MM-DD`), das per POST gesetzt und per PATCH geändert oder mit `\"dueDate\": null` entfernt werden kann (Feld fehlt = unverändert). Jede Todo-Antwort enthält ein berechnetes `overdue`: wahr, wenn das Datum vor dem heutigen UTC-Datum liegt und das Todo nicht erledigt ist. `GET /todos?overdue=true|false` filtert danach; ungültige Werte und Datumsformate ergeben 400. Die Liste zeigt „fällig TT.MM.JJJJ“, markiert überfällige rot und hat eine Checkbox „nur überfällige“ (nur für die offene Seite, nicht gespeichert). Nicht enthalten: Uhrzeiten, Datums-Eingabefeld in der Liste, Sortierung oder weitere Filter; keine Architekturentscheidung oder -änderung. Der Agent testet end to end im Browser.\n\n```diff\n { \"id\": 1, \"title\": \"Steuer\", \"done\": false,\n+  \"dueDate\": \"2026-12-20\",\n+  \"overdue\": true }\n```\n\n```text\nFeld fehlt              → Datum bleibt\n\"dueDate\": null         → Datum wird entfernt\n\"dueDate\": \"2027-01-05\" → Datum wird gesetzt\n\noverdue = dueDate gesetzt und dueDate < heute (UTC) und nicht erledigt\n\nGET /todos?overdue=true   → nur überfällige\nGET /todos?overdue=false  → nur nicht überfällige\n```\n\n```text\nTodos\n[x] nur überfällige\n• Steuer         fällig 20.12.2026  [überfällig]\n```",
+      "created_at": "2026-12-27T12:07:13Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `Todo` hat ein optionales `dueDate` (nur Datum) und ein berechnetes `overdue`. `TodoStore` berechnet `overdue` bei jeder Rückgabe mit dem eingebauten `TimeProvider` (UTC-Datum) und filtert auch danach.\n- PATCH unterscheidet über einen kleinen `Optional<T>`-Typ mit eigenem JSON-Converter zwischen „Feld fehlt“ (unverändert), `null` (entfernen) und einem Datum (setzen). Es gibt kein neues Paket.\n- `GET /todos?overdue=true|false` filtert. Die Liste zeigt „fällig TT.MM.JJJJ“ und ein rotes „überfällig“ und hat eine Checkbox „nur überfällige“.\n\n**Consequences**\n- Alle Todo-Antworten der API enthalten zwei neue Felder: `dueDate` und `overdue`.\n- Neue testids: `todo-due`, `todo-overdue`, `filter-overdue`.\n\n**Possible side effects**\n- Clients, die das JSON exakt vergleichen, sehen die zusätzlichen Felder.\n- „Überfällig“ richtet sich nach dem UTC-Datum. Kurz nach Mitternacht Ortszeit gilt noch die Grenze des Vortags.\n\n**Watch when testing**\n- Ein Todo, das heute fällig ist, ist nicht überfällig. Ein erledigtes Todo ist nie überfällig.\n- End-to-end vom Agenten getestet (Playwright): Anzeige und rote Markierung, Checkbox an und aus sowie das Entfernen des Datums per PATCH, mit Screenshots. 400 bei `?overdue=abc` und bei `31.12.2026` per curl geprüft.\n\n**Decisions**\n- Kein ADR (keine Architekturentscheidung).\n- Keine früheren, nicht dokumentierten Entscheidungen zum Nachtragen.\n\n**Deferred items** (aus dem abschließenden Review)\n- Die 400-Meldung bei einem falschen Datum ist allgemein gehalten und nennt weder `dueDate` noch das Format.\n- Kein eigener Test für ein falsches Datum per PATCH (im laufenden System kommt 400).\n- `?overdue=` mit leerem Wert gibt 400 statt „kein Filter“.\n\nTicket: #1\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T12:15:20Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T12:05:29Z → 2026-12-27T12:15:20Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 14 | 928 | 141,790 | 9,436 | 152,168 | 0.06 (incomplete) |\n\nSessions counted: claude:cc3d83b5-7bbc-478d-a0bc-7c26842e7c08\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.\nIncomplete: ccusage did not find the main adw session (claude-opus-5-5) or its review subagent in this window, so these numbers understate the run's cost.",
+      "created_at": "2026-12-27T12:15:34Z"
+    }
+  ]
+}

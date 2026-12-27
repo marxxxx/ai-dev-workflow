@@ -1,0 +1,7 @@
+1506a31 chore: discard plan document for ticket #1 (discardPlan: true)
+8b3c91c fix: validate whole patch before applying in store.update
+39dce4b feat: list page shows due date, overdue marker and filter
+d73cc75 feat: GET /todos?overdue=true filter
+3a00f95 feat: dueDate and overdue on todos (store)
+4db4613 docs: implementation plan for ticket #1 (due date for todos)
+6cc2e17 docs: design spec for ticket #1 (due date for todos)

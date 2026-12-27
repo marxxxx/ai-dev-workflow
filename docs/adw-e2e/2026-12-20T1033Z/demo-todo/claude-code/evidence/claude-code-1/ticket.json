@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (reines Datum `YYYY-MM-DD`, ohne Uhrzeit), setzbar per `POST`/`PATCH`, entfernbar mit `null`; ungültige Daten (z. B. `2026-02-30`) ergeben 400. Jede Todo-Antwort enthält zusätzlich das berechnete Feld `overdue`: nicht erledigt und Fälligkeit vor dem heutigen Tag **in UTC** (fällig heute = noch nicht überfällig). `GET /todos?overdue=true|false` filtert danach, andere Werte ergeben 400. Die Listenseite zeigt „fällig TT.MM.JJJJ“, markiert überfällige Todos rot mit „überfällig“ und hat einen Schalter „nur überfällige“ (standardmäßig aus), der nur überfällige Todos anzeigt. **Nicht** enthalten: Formular zum Anlegen/Bearbeiten, Uhrzeiten, Sortierung nach Datum. Keine Architekturentscheidung/-änderung; der Agent testet die Liste end to end im Browser.\n\n```diff\n { \"id\": 1, \"title\": \"Steuer\", \"done\": false,\n+  \"dueDate\": \"2026-12-01\",     // YYYY-MM-DD oder null\n+  \"overdue\": true }            // berechnet, nicht gespeichert\n```\n\n```text\noverdue(todo)\n  return not todo.done\n     and todo.dueDate != null\n     and todo.dueDate < heute (UTC)\n\nGET /todos?overdue=true   → nur überfällige\nGET /todos?overdue=false  → nur nicht überfällige\nGET /todos?overdue=xyz    → 400\n```\n\n```\n[ ] nur überfällige\n• Milch kaufen  fällig 24.12.2026\n• Steuer        fällig 01.12.2026  überfällig   (rot)\n• Aufräumen\n```",
+      "created_at": "2026-12-20T10:37:07Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Store speichert optionales `dueDate` (`YYYY-MM-DD` oder `null`, Kalenderdatum validiert) und berechnet `overdue` bei jeder Ausgabe gegen den heutigen Tag in UTC.\n- `GET /todos?overdue=true|false` filtert; andere Werte ergeben 400.\n- Listenseite zeigt „fällig TT.MM.JJJJ“, markiert überfällige Todos rot mit „überfällig“ und hat den Schalter „nur überfällige“.\n\n**Consequences**\n- Jede Todo-Antwort enthält zwei neue Felder: `dueDate` und `overdue`.\n- Ein abgelehnter `PATCH` ändert jetzt gar nichts mehr (vorher konnten Titel/Erledigt teilweise gespeichert werden).\n\n**Possible side effects**\n- API-Clients, die die exakte Form eines Todos prüfen, sehen die zusätzlichen Felder.\n- Zwischen 0 Uhr UTC und Mitternacht Ortszeit kann „überfällig“ um einen Tag von der lokalen Uhr abweichen (gewollt: UTC).\n\n**Watch when testing**\n- Erledigte Todos mit vergangenem Datum dürfen nicht als überfällig erscheinen; fällig heute ist nicht überfällig.\n- Sehr schnelles An/Aus des Schalters kann in seltenen Fällen eine veraltete Liste zeigen (als Minor zurückgestellt).\n- End to end vom Agenten getestet (Playwright): Datum, rote Markierung, Todo ohne Datum unverändert, Schalter an zeigt nur „Steuer“, aus wieder alle vier; Screenshots lokal beim Agenten.\n\n**Decisions**\n- Kein ADR: keine Architekturentscheidung oder -änderung.\n- Keine Backfill-Kandidaten.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-20T10:41:22Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-20T10:35:36Z → 2026-12-20T10:41:13Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 12 | 1,056 | 102,373 | 23,806 | 127,247 | $0.12 |\n\nSessions counted: claude:fba35d3b-06d3-492b-97c3-0e9c24a7bc79\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-20T10:41:22Z"
+    }
+  ]
+}

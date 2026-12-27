@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2026-12-01\"} returned 201 with dueDate \"2026-12-01\", a date with no time. POST without dueDate returned 201 with dueDate null.",
+    "AC2": "PATCH /todos/2 with {\"dueDate\":\"2026-11-30\"} changed the date and returned 200. PATCH with {\"dueDate\":null} removed it (dueDate null). PATCH with a new date set it again.",
+    "AC3": "POST with dueDate \"2026-02-30\", \"27.12.2026\" and \"2026-12-27T10:00:00\" each returned 400. PATCH with \"2026-13-01\" returned 400.",
+    "AC4": "Today in UTC is 2026-12-27. The todos were: past (2026-12-01, not done), future (2027-01-15), nodate, pastdone (2026-11-01, marked done) and today (2026-12-27). GET /todos?overdue=true returned only 'past'. Done todos, todos without a date, todos due today and future todos were all excluded. ?overdue=false returned the other four.",
+    "AC5": "The list page at / showed each due date: 2026-12-01, 2027-01-15, 2026-11-01 and 2026-12-27. The todo without a date showed none.",
+    "AC6": "On the list page only 'past 2026-12-01' carried the word 'überfällig'. future, nodate, pastdone (done) and today had no such marker.",
+    "AC7": "The page has a checkbox labelled 'nur überfällige'. After I ticked it, the list showed only the 'past' todo."
+  },
+  "error": null
+}

@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 4,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The diff covers all seven acceptance criteria, including the PATCH preserve/clear semantics and the exact 'überfällig' and 'nur überfällige' copy. The spec's example list is a mock-up, but the spec does say the date is shown as dd.MM.yyyy.",
+    "scope": "The diff adds an unrelated `.adw/project.json` change (`agentDev.discardPlan`) and a design doc under `docs/superpowers/specs`. Neither was asked for, and the first is tooling config unrelated to the ticket.",
+    "tests": "The store, API and rendering tests are thorough. They cover boundary dates, a UTC-midnight clock, a PATCH presence matrix, invalid inputs without mutation, and filter order. The diff has no test that toggles the checkbox to filter the page, and no existing tests were removed.",
+    "conventions": "The change follows the conventions: ValidationException in the store, an error shape that Program.cs already maps, data-testid on every new element, no new packages, and tests written first. AGENTS.md's list of testids is not updated.",
+    "architecture": "Logic stays in TodoStore, which both the API and the page share, and the page calls the store directly. Injecting TimeProvider is clean. TodoPatch's HasDueDate flag with a custom init setter is a slightly clever way to tell an omitted field from null.",
+    "codeQuality": "The code is readable and correct at the edges: strict yyyy-MM-dd parsing, a UTC day, and validation before the lock. The overdue flag is a mutable-looking init property recomputed through a Snapshot copy on every read, which is somewhat indirect but works."
+  },
+  "error": null
+}

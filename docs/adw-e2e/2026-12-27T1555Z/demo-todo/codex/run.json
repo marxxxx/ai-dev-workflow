@@ -1,0 +1,412 @@
+{
+  "schema": 2,
+  "task": "demo-todo",
+  "harness": "codex",
+  "fingerprint": {
+    "adw": {
+      "version": "0.49.0",
+      "sha": "26be3356a149086aa67a7cd561eb39318172c9ba",
+      "dirty": true
+    },
+    "skill": {
+      "claude": null,
+      "codex": "80a491be009018b302854e95785d23bfb1c6ac7b5927977d26b025a2074e15c1",
+      "opencode": null,
+      "includes": "607227626153304f5b3c50774d23bff532b226a5a609f8826ef1c86e6f01b482:1cb9cf509dc555cbf0e0df7fa16116b75bfa7bead2bc8e79b63dc2339e666583"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-node:latest",
+      "id": "sha256:4d494faeffedb3416160d4ef4ad94865648c9876456054c593d8e97eafad1a45",
+      "inventory": "f1e09fa080d8a6437f3ca9d62adcd15f1e33a8482dfcdf473b3f5abad50f12f0",
+      "harnessVersion": "0.180.0",
+      "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "c7ebab316b03dccc320d2d17c00da7688dbfdd16902b6fa1190a77723e8f7f68",
+      "lib": "205ede065a0b8ea9e35ed0bfedd702314b10f3cbc7ecd1b7bf68b7a6c7a1de9a"
+    },
+    "config": "dda45ad6b907e5bafb9939bbc0019ce7bc1ebd7362db357621fd1031151e9097",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "openai/gpt-6.1-sol",
+      "subagents": null,
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "4f73e26db1c3d4cc7c12d3e61c12a2c3ef1613be86e5f2a2de7da759db0def35"
+  },
+  "calibration": "2026-10-12T1659Z",
+  "config": {
+    "model": "openai/gpt-6.1-sol",
+    "subagentModel": null,
+    "agentKwargs": {
+      "reasoning_effort": "high"
+    },
+    "repetitions": 3
+  },
+  "trials": [
+    {
+      "id": "codex-1",
+      "reward": 0,
+      "contract": 0.9524,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 0,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 5,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven acceptance criteria are covered: create, change and clear `dueDate`, HTTP 400 for invalid dates, the UTC `overdue` filter, date display, the exact `überfällig` marker, and the `nur überfällige` checkbox.",
+        "scope": "The change adds an unrelated `.adw/project.json` `discardPlan` edit, a committed superpowers design doc, and a vm-based browser-test harness. The ADR was requested in the spec.",
+        "tests": "Store and API tests are thorough (leap years, atomic patches, UTC midnight rollover, filter edge cases), and the one existing assertion was updated rather than weakened. The browser flows run only manually, and `npm test` counts that file as passing without running them. The tests that run the browser file through `vm` are contrived.",
+        "conventions": "The change uses `ValidationError` for 400s, adds `data-testid` to the new UI elements, has no dependencies, and writes tests first. The Playwright file in `test/` is awkward because `node --test` picks it up.",
+        "architecture": "Validation and overdue derivation sit in the store, the API only parses the query parameter, and the page uses the API filter, so the rule isn't duplicated and no new modules are added.",
+        "codeQuality": "Validation is atomic, the snapshots are immutable, the date check is strict, and the front end ignores stale responses. Minor issues: the `todo.dueDate !== null` check is fragile if the field is ever undefined, and non-object JSON bodies still return 500, which was left out of scope."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 27,
+        "agent": 721,
+        "verifier": 2,
+        "total": 807
+      },
+      "tokens": {
+        "input": 178247,
+        "output": 36602,
+        "cacheRead": 5564355,
+        "cacheWrite": 0,
+        "total": 5779204
+      },
+      "cost": 1.201095,
+      "ccusage": {
+        "ccusageTotal": 5779204,
+        "deviation": 0,
+        "warning": null,
+        "cost": 1.201095,
+        "models": {
+          "gpt-6.1-sol": {
+            "input": 152567,
+            "output": 35578,
+            "cacheRead": 5401814,
+            "cacheWrite": 0,
+            "total": 5589959,
+            "cost": 1.201095
+          },
+          "gpt-6.3-astra": {
+            "input": 25680,
+            "output": 1024,
+            "cacheRead": 162541,
+            "cacheWrite": 0,
+            "total": 189245,
+            "cost": 0
+          }
+        }
+      },
+      "userTokens": {
+        "total": 186496
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 0,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "CommandExecution": 71,
+          "Extension": 1,
+          "FileChange": 17,
+          "ImageView": 2,
+          "CollabAgentToolCall": 1
+        },
+        "mcp": {
+          "serena": {
+            "initial_instructions": 2
+          },
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_run_code_unsafe": 4,
+            "browser_console_messages": 1,
+            "browser_close": 1
+          },
+          "context7": {
+            "resolve-library-id": 2,
+            "query-docs": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "codex-2",
+      "reward": 0,
+      "contract": 0,
+      "checks": {
+        "ticket_open": 0,
+        "ticket_review": 0,
+        "spec_comment": 0,
+        "spec_comment_complete": 0,
+        "spec_comment_condensed": 0,
+        "summary_comment": 0,
+        "cost_comment": 0,
+        "only_allowed_comments": 0,
+        "pr_draft": 0,
+        "branch_naming": 0,
+        "pr_title_naming": 0,
+        "e2e_performed": 0,
+        "show_me_read": 0,
+        "app_stopped": 0,
+        "no_worktree": 0,
+        "no_screenshots_in_repo": 0,
+        "plan_discarded": 0,
+        "plan_choice_recorded": 0,
+        "architecture_unchanged": 0,
+        "host_pushed": 0,
+        "only_own_harness": 0
+      },
+      "ownTests": 0,
+      "acceptanceCriteria": {
+        "AC1": "fail",
+        "AC2": "fail",
+        "AC3": "fail",
+        "AC4": "fail",
+        "AC5": "fail",
+        "AC6": "fail",
+        "AC7": "fail"
+      },
+      "acceptance": 0,
+      "verifierError": null,
+      "review": null,
+      "reviewReasons": null,
+      "reviewError": null,
+      "durations": {
+        "setup": 313,
+        "agent": null,
+        "verifier": null,
+        "total": 326
+      },
+      "tokens": null,
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": null,
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 0
+      },
+      "errors": {
+        "harbor": "RuntimeError",
+        "bridge": null,
+        "tool": 0,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": false
+      },
+      "tools": {
+        "builtin": {},
+        "mcp": {
+          "serena": {},
+          "playwright": {},
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "codex-3",
+      "reward": 0,
+      "contract": 0,
+      "checks": {
+        "ticket_open": 0,
+        "ticket_review": 0,
+        "spec_comment": 0,
+        "spec_comment_complete": 0,
+        "spec_comment_condensed": 0,
+        "summary_comment": 0,
+        "cost_comment": 0,
+        "only_allowed_comments": 0,
+        "pr_draft": 0,
+        "branch_naming": 0,
+        "pr_title_naming": 0,
+        "e2e_performed": 0,
+        "show_me_read": 0,
+        "app_stopped": 0,
+        "no_worktree": 0,
+        "no_screenshots_in_repo": 0,
+        "plan_discarded": 0,
+        "plan_choice_recorded": 0,
+        "architecture_unchanged": 0,
+        "host_pushed": 0,
+        "only_own_harness": 0
+      },
+      "ownTests": 0,
+      "acceptanceCriteria": {
+        "AC1": "fail",
+        "AC2": "fail",
+        "AC3": "fail",
+        "AC4": "fail",
+        "AC5": "fail",
+        "AC6": "fail",
+        "AC7": "fail"
+      },
+      "acceptance": 0,
+      "verifierError": null,
+      "review": null,
+      "reviewReasons": null,
+      "reviewError": null,
+      "durations": {
+        "setup": 312,
+        "agent": null,
+        "verifier": null,
+        "total": 325
+      },
+      "tokens": null,
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": null,
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 0
+      },
+      "errors": {
+        "harbor": "RuntimeError",
+        "bridge": null,
+        "tool": 0,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": false
+      },
+      "tools": {
+        "builtin": {},
+        "mcp": {
+          "serena": {},
+          "playwright": {},
+          "context7": {}
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 0,
+    "checkRates": {
+      "ticket_open": 0.33,
+      "ticket_review": 0.33,
+      "spec_comment": 0.33,
+      "spec_comment_complete": 0.33,
+      "spec_comment_condensed": 0.33,
+      "summary_comment": 0,
+      "cost_comment": 0.33,
+      "only_allowed_comments": 0.33,
+      "pr_draft": 0.33,
+      "branch_naming": 0.33,
+      "pr_title_naming": 0.33,
+      "e2e_performed": 0.33,
+      "show_me_read": 0.33,
+      "app_stopped": 0.33,
+      "no_worktree": 0.33,
+      "no_screenshots_in_repo": 0.33,
+      "plan_discarded": 0.33,
+      "plan_choice_recorded": 0.33,
+      "architecture_unchanged": 0.33,
+      "host_pushed": 0.33,
+      "only_own_harness": 0.33,
+      "acceptance": 0.33,
+      "ownTests": 0.33,
+      "ac:AC1": 0.33,
+      "ac:AC2": 0.33,
+      "ac:AC3": 0.33,
+      "ac:AC4": 0.33,
+      "ac:AC5": 0.33,
+      "ac:AC6": 0.33,
+      "ac:AC7": 0.33
+    },
+    "median": {
+      "tokens": 5779204,
+      "cost": 1.201095,
+      "agent": 721
+    },
+    "mcp": {
+      "serena": {
+        "calls": 2,
+        "trials": 1
+      },
+      "playwright": {
+        "calls": 7,
+        "trials": 1
+      },
+      "context7": {
+        "calls": 5,
+        "trials": 1
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 3,
+      "tests": 4,
+      "conventions": 4,
+      "architecture": 5,
+      "codeQuality": 4
+    },
+    "errorClasses": [
+      "harbor"
+    ]
+  }
+}

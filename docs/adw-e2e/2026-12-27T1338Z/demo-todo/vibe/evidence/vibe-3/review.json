@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: create, change and clear a due date, 400 on invalid dates, the overdue filter, due date shown in the list, the überfällig marker, and the 'nur überfällige' toggle.",
+    "scope": "There are no extra features, but the diff also adds a design-spec doc and an unrelated `.adw/project.json` agentDev setting, which are workflow artifacts outside the ticket.",
+    "tests": "API tests cover the valid, invalid, overdue, done, today, null-clearing and filter cases, and the one existing assertion was extended rather than weakened. The UI has only string-match checks on the served HTML and no test of the toggle or marker behaviour.",
+    "conventions": "The change uses `ValidationError` for 400s, adds `data-testid` attributes as AGENTS.md requires, and has no dependencies. Whether tests were written first can't be told from the diff.",
+    "architecture": "Validation lives in the store and the computed `overdue` in a single `view()` helper in the app layer. `view()` is applied consistently to every todo response, and the filtering is client-side, in line with the spec.",
+    "codeQuality": "The code is clear and the date check is correct, including the Date.UTC round trip. One edge case: a PATCH with `done` plus an invalid `dueDate` applies `done` before the 400 is thrown, so the update is partial."
+  },
+  "error": null
+}
