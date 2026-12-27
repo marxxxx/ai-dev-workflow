@@ -8,7 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { BANNER_PREFIX, CUSTOM_DIR, PACKAGE_NAME, PROJECT_FILE } from './constants.mjs';
+import { BANNER_PREFIX, CUSTOM_DIR, LEGACY_CUSTOM_DIR, PACKAGE_NAME, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
 import { DEFAULT_HARNESSES } from './harnesses.mjs';
 
@@ -143,21 +143,32 @@ export function pruneProjectConfig(config) {
   return { config: copy, removed };
 }
 
-/**
- * Delete .adw/custom/ with everything in it. Returns the deleted files, project-relative and sorted;
- * an empty dir, or a symlink (only the link goes, never its target), counts as the dir itself.
- * `rel` is where the dir is: a dry run has not moved the old layout's one yet.
- */
-export function removeCustomDir(projectRoot, { dryRun = false, rel = CUSTOM_DIR } = {}) {
-  const dir = path.join(projectRoot, rel);
-  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (!stat) return [];
-  const files = !stat.isDirectory() ? [] : fs.readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((e) => !e.isDirectory())
-    .map((e) => path.relative(projectRoot, path.join(e.parentPath, e.name)).split(path.sep).join('/'))
+/** The leftover .adw/custom/, and agent-custom/ as the old root layout called it; dangling links count. */
+const leftoverCustomDirs = (projectRoot) => [LEGACY_CUSTOM_DIR, CUSTOM_DIR]
+  .filter((rel) => fs.lstatSync(path.join(projectRoot, rel), { throwIfNoEntry: false }));
+
+/** Every file below `rel`, project-relative and sorted; a link is listed itself, never followed. */
+function filesBelow(projectRoot, rel) {
+  return fs.readdirSync(path.join(projectRoot, rel), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? filesBelow(projectRoot, `${rel}/${e.name}`) : [`${rel}/${e.name}`]))
     .sort();
-  if (!dryRun) fs.rmSync(dir, { recursive: true, force: true });
-  return files.length ? files : [rel];
+}
+
+/**
+ * Delete the leftover custom dirs with everything in them. Returns the deleted files, project-relative;
+ * an empty dir, or a link (only the link goes, never its target), counts as the dir itself.
+ */
+export function removeCustomDir(projectRoot, { dryRun = false } = {}) {
+  return leftoverCustomDirs(projectRoot).flatMap((rel) => {
+    const dir = path.join(projectRoot, rel);
+    const isDir = fs.lstatSync(dir).isDirectory();
+    const files = isDir ? filesBelow(projectRoot, rel) : [];
+    if (!dryRun) {
+      if (isDir) fs.rmSync(dir, { recursive: true, force: true });
+      else fs.unlinkSync(dir); // rmSync leaves a dangling link in place without an error
+    }
+    return files.length ? files : [rel];
+  });
 }
 
 /**
@@ -172,8 +183,8 @@ export function upgradeWarnings(projectRoot) {
       lines.push(`Note: ${rel} is from an older adw version; run \`upgrade\` to remove it.`);
     }
   }
-  if (removeCustomDir(projectRoot, { dryRun: true }).length) {
-    lines.push(`Note: ${CUSTOM_DIR}/ no longer applies; run \`upgrade\` to delete it. Rules for your agents belong in AGENTS.md.`);
+  for (const rel of leftoverCustomDirs(projectRoot)) {
+    lines.push(`Note: ${rel}/ no longer applies; run \`upgrade\` to delete it. Rules for your agents belong in AGENTS.md.`);
   }
   return lines;
 }

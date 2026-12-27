@@ -28,6 +28,7 @@ export const ADW_DIR = '.adw';
 export const PROJECT_FILE = '.adw/project.json';
 // Per-project changes to the skill texts, up to v0.49. Nothing reads it anymore; `upgrade` deletes it.
 export const CUSTOM_DIR = '.adw/custom';
+export const LEGACY_CUSTOM_DIR = 'agent-custom';
 export const ENV_FILE = '.adw/.env';
 export const README_FILE = '.adw/README.md';
 // Legacy Compose file names, read by the migration only.

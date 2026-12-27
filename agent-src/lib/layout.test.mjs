@@ -52,9 +52,10 @@ test('migrateLayout moves every old file unchanged, deletes the old launchers an
     assert.equal(read('.adw/compose.yml'), COMPOSE);
     assert.equal(read('.adw/compose.dind-certs.yml'), 'dindcerts\n');
     assert.equal(read('.adw/.env'), 'TOKEN=1\n');
-    assert.equal(read('.adw/custom/skills/agent-dev/append.md'), 'x');
+    assert.equal(read('agent-custom/skills/agent-dev/append.md'), 'x', 'upgrade deletes it, the layout step leaves it');
+    assert.ok(!exists('.adw/custom'));
     assert.equal(read('.adw/project.json'), gitea());
-    for (const old of ['ai-project.json', 'compose.ai-dev.yml', '.env.ai-dev', 'agent-custom', 'ai-dev.sh', 'ai-dev.ps1', 'AI-DEV.md']) {
+    for (const old of ['ai-project.json', 'compose.ai-dev.yml', '.env.ai-dev', 'ai-dev.sh', 'ai-dev.ps1', 'AI-DEV.md']) {
       assert.ok(!exists(old), old);
     }
     assert.ok(read('.adw/README.md').includes('Reopen in Container') && read('.adw/README.md').includes('--name srv'));
@@ -129,7 +130,7 @@ test('migrateLayout without container files moves only the config', () => {
   const { root, exists, cleanup } = fixture({ 'ai-project.json': gitea(), 'agent-custom/a.md': 'a' });
   try {
     const r = migrateLayout(root);
-    assert.deepEqual(r.changes.map((c) => c.to), ['.adw/project.json', '.adw/custom']);
+    assert.deepEqual(r.changes.map((c) => c.to), ['.adw/project.json']);
     assert.ok(!exists('adw.sh') && !exists('adw.ps1') && !exists('.adw/README.md') && !exists('.gitignore') && !exists('.gitattributes'));
     assert.deepEqual(r.edits, []);
   } finally { cleanup(); }

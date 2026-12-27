@@ -214,7 +214,7 @@ function upgrade(projectRoot, dryRun) {
     console.log(`See ${README_FILE} for the container setup.`);
   }
   if (dryRun && changes.length) {
-    deleteCustom(projectRoot, dryRun, changes.find((c) => c.to === CUSTOM_DIR)?.from);
+    deleteCustom(projectRoot, dryRun);
     console.log('Dry run: the remaining upgrade steps are listed once the files are in .adw/.');
     return 0;
   }
@@ -294,8 +294,8 @@ function upgrade(projectRoot, dryRun) {
 }
 
 /** Delete .adw/custom/ (or, with `dryRun`, only name its files) and print it. Returns the files. */
-function deleteCustom(projectRoot, dryRun, rel = CUSTOM_DIR) {
-  const files = removeCustomDir(projectRoot, { dryRun, rel });
+function deleteCustom(projectRoot, dryRun) {
+  const files = removeCustomDir(projectRoot, { dryRun });
   for (const file of files) console.log(`${dryRun ? 'Would delete' : 'Deleted'} ${file}`);
   if (files.length) console.log(`adw no longer applies ${CUSTOM_DIR}/: put rules for your agents in AGENTS.md. Git still has the text you committed.`);
   return files;

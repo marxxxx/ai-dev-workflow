@@ -76,12 +76,12 @@ pipeline: **config → tokens → units → renderers → outputs**.
   goes. azure-devops also merges an `ado` MCP server into `.mcp.json` / `.codex/config.toml` / `.vibe/config.toml`.
 - **`upgrade.mjs`** — the `upgrade` command's explicit list of generated files and `.adw/project.json`
   keys that earlier versions wrote and the current one no longer does. It deletes a file only if the
-  file carries the banner of that exact unit; the one exception is `.adw/custom/` (dropped in v0.50), which goes
-  whole, each file named. When you remove or rename a unit, include, or project
+  file carries the banner of that exact unit; the one exception is `.adw/custom/` (dropped in v0.50; `agent-custom/` in the
+  old layout), which goes whole, each file named. When you remove or rename a unit, include, or project
   key, add the old one there. `upgrade` is the documented command for every version bump.
 - **`layout.mjs`** — everything adw owns in a project lives in `.adw/` (paths in `constants.mjs`); the launchers
   `adw.sh` / `adw.ps1` stay at the root. It migrates the old root layout (`ai-project.json`, `compose.ai-dev*.yml`,
-  `AI-DEV.md`, `.env.ai-dev`, `agent-custom/`) for `upgrade`, which runs it first and then the compose migration
+  `AI-DEV.md`, `.env.ai-dev`) for `upgrade`, which runs it first and then the compose migration
   (`devcontainer-migrate.mjs`); the old `ai-dev.sh`/`.ps1` are in `LEGACY_DELETES` (the launchers are generated now).
   `generate`, `check`, `init` and `adw e2e` refuse a project that still has the old layout or `.adw/compose.yml`.
   When you rename or move a project file, add the old path to `LEGACY_MOVES` / `LEGACY_REWRITES` (or

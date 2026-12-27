@@ -282,6 +282,58 @@ test('removeCustomDir removes a symlink, not what it points to', {
   }
 });
 
+test('removeCustomDir removes a link whose target is gone', { skip: canSymlink ? false : 'no symlink privilege on this platform' }, () => {
+  const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
+  try {
+    fs.symlinkSync('missing', path.join(root, CUSTOM_DIR), 'dir');
+    assert.deepEqual(removeCustomDir(root), ['.adw/custom']);
+    assert.equal(fs.lstatSync(path.join(root, CUSTOM_DIR), { throwIfNoEntry: false }), undefined);
+    assert.deepEqual(removeCustomDir(root), []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('removeCustomDir names a link inside the dir, not the files behind it', { skip: canSymlink ? false : 'no symlink privilege on this platform' }, () => {
+  const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
+  try {
+    write(root, 'shared/keep.md', 'x');
+    write(root, `${CUSTOM_DIR}/own.md`, 'x');
+    fs.symlinkSync(path.join(root, 'shared'), path.join(root, CUSTOM_DIR, 'link'), 'dir');
+    assert.deepEqual(removeCustomDir(root), ['.adw/custom/link', '.adw/custom/own.md']);
+    assert.ok(exists(root, 'shared/keep.md'));
+  } finally {
+    cleanup();
+  }
+});
+
+test('removeCustomDir deletes the agent-custom of the old layout, also next to .adw/custom', () => {
+  const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
+  try {
+    write(root, 'agent-custom/a.md', 'old');
+    write(root, `${CUSTOM_DIR}/b.md`, 'new');
+    assert.deepEqual(removeCustomDir(root), ['agent-custom/a.md', '.adw/custom/b.md']);
+    assert.ok(!exists(root, 'agent-custom') && !exists(root, CUSTOM_DIR));
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgradeWarnings does not read the leftover dir, so an unreadable one cannot fail generate or check', {
+  skip: process.platform === 'win32' || process.getuid() === 0 ? 'needs POSIX permissions and a non-root user' : false,
+}, () => {
+  const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
+  const locked = path.join(root, CUSTOM_DIR, 'locked');
+  try {
+    write(root, `${CUSTOM_DIR}/locked/a.md`, 'x');
+    fs.chmodSync(locked, 0o000);
+    assert.equal(upgradeWarnings(root).length, 1);
+  } finally {
+    fs.chmodSync(locked, 0o755);
+    cleanup();
+  }
+});
+
 test('upgradeWarnings names old generated files and a leftover .adw/custom, and is quiet otherwise', () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {

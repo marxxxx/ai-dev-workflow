@@ -331,11 +331,12 @@ test('upgrade keeps .adw/custom when the config does not render', () => {
   }
 });
 
-test('one upgrade deletes the agent-custom of the old root layout', () => {
+test('one upgrade deletes the agent-custom of the old root layout, also next to a .adw/custom', () => {
   const { root, cleanup } = makeTmpRoot();
   try {
     fs.writeFileSync(path.join(root, 'ai-project.json'), JSON.stringify(MINIMAL_PROJECT, null, 2) + '\n');
     writeCustomRule(root, 'agent-custom');
+    writeCustomRule(root, '.adw/custom');
     const dry = runCli(['upgrade', '--root', root, '--dry-run']);
     assert.match(dry.stdout, /Would delete agent-custom\/skills\/agent-dev\/append\.md/);
     assert.ok(fs.existsSync(path.join(root, 'agent-custom')));

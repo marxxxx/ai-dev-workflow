@@ -24,8 +24,8 @@ A skill's rendered text is then its package `body.md` with the tokens filled in.
 - The deletion runs only after the config rendered, next to the other obsolete files, so a failing `upgrade` keeps the folder.
 - `generate` and `check` ignore the folder, print a note that it no longer applies and that `upgrade` deletes it, and keep
   their exit status rules.
-- The old root folder `agent-custom/` still moves to `.adw/custom/` first and is deleted there: one place deletes, after
-  the validation.
+- The old root folder `agent-custom/` is deleted by the same step, where it is. (Changed after the review; first planned as
+  a move to `.adw/custom/`. The move broke relative links and asked users with both folders to merge text that then went.)
 - `adw e2e` deletes the folder in its throwaway clone, as it applies the other upgrade steps there.
 - `docs/updating.md` gets a v0.50 note: what goes, and to move rules to `AGENTS.md` before running `upgrade`.
 
@@ -45,7 +45,7 @@ A skill's rendered text is then its package `body.md` with the tokens filled in.
 
 ## References that stay
 
-The ticket asks for none anywhere. The upgrade step needs the folder's name: `CUSTOM_DIR`, the `agent-custom` move,
+The ticket asks for none anywhere. The upgrade step needs the folder's name: `CUSTOM_DIR`, `LEGACY_CUSTOM_DIR`,
 `upgrade.mjs`, their tests, one line in `AGENTS.md`, and the note in `docs/updating.md`.
 
 ## Calls made while writing
