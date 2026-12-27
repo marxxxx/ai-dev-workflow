@@ -64,13 +64,6 @@ export function substituteManifestStrings(unit, globalTokens) {
 export function resolveBody(unit, platform, globalTokens) {
   const tokens = mergeTokens(globalTokens, unit.manifest.tokens);
   let body = substituteTokens(unit.body, tokens, platform, `${unit.kind}/${unit.name} body`);
-
-  // Append the project customization fragment last, so it wins by "later instruction" precedence.
-  if (unit.append) {
-    const frag = substituteTokens(
-      unit.append, tokens, platform, `${unit.kind}/${unit.name} append (.adw/custom)`);
-    body = body.replace(/\n+$/, '\n') + '\n' + frag;
-  }
   if (!body.endsWith('\n')) body += '\n';
   return body;
 }

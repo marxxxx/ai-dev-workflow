@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR } from './constants.mjs';
 import {
-  obsoleteOutputs, removeObsoleteOutputs, pruneProjectConfig, cleanProjectConfig, findCustomLeftovers, recordHarnesses, moveRenamedCustom, upgradeWarnings,
+  obsoleteOutputs, removeObsoleteOutputs, pruneProjectConfig, cleanProjectConfig, findLegacyE2eScripts, recordHarnesses, removeCustomDir, upgradeWarnings,
 } from './upgrade.mjs';
-import { makeTmpRoot, tmpProject, MINIMAL_PROJECT } from '../test-helpers.mjs';
+import { canSymlink, makeTmpRoot, tmpProject, MINIMAL_PROJECT } from '../test-helpers.mjs';
 
 // What ≤0.22 generated and 0.23 no longer does — spelled out so the test does not just mirror
 // the implementation's own list.
@@ -229,69 +229,60 @@ test('cleanProjectConfig is a no-op without .adw/project.json', () => {
   }
 });
 
-test('findCustomLeftovers names project-owned leftovers of the removed units', () => {
+test('findLegacyE2eScripts names the scaffolded e2e scripts', () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {
-    assert.deepEqual(findCustomLeftovers(root), []);
-    write(root, `${CUSTOM_DIR}/agents/developer/append.md`, 'x');
-    write(root, `${CUSTOM_DIR}/skills/dev-cycle/body.md`, 'x');
-    write(root, `${CUSTOM_DIR}/skills/agent-dev/append.md`, 'x');
+    assert.deepEqual(findLegacyE2eScripts(root), []);
     write(root, 'scripts/e2e-up', 'x');
-    const found = findCustomLeftovers(root).map((p) => p.split(path.sep).join('/')).sort();
-    assert.deepEqual(found, [`${CUSTOM_DIR}/agents/developer`, `${CUSTOM_DIR}/skills/dev-cycle`, 'scripts/e2e-up']);
+    assert.deepEqual(findLegacyE2eScripts(root).map((p) => p.split(path.sep).join('/')), ['scripts/e2e-up']);
   } finally {
     cleanup();
   }
 });
 
-const OLD_CUSTOM = `${CUSTOM_DIR}/skills/agent-dev`;
-const NEW_CUSTOM = `${CUSTOM_DIR}/skills/adw`;
-const posix = (r) => r.map(({ from, to }) => ({ from: from.split(path.sep).join('/'), to: to.split(path.sep).join('/') }));
-
-test('moveRenamedCustom moves .adw/custom/skills/agent-dev to adw, once', () => {
+test('removeCustomDir deletes the whole dir and names every file, also those of no shipped skill', () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {
-    write(root, `${OLD_CUSTOM}/append.md`, 'x');
-    const { moved, conflicts } = moveRenamedCustom(root);
-    assert.deepEqual(posix(moved), [{ from: OLD_CUSTOM, to: NEW_CUSTOM }]);
-    assert.deepEqual(conflicts, []);
-    assert.equal(fs.readFileSync(path.join(root, NEW_CUSTOM, 'append.md'), 'utf8'), 'x');
-    assert.ok(!exists(root, OLD_CUSTOM));
-    assert.deepEqual(moveRenamedCustom(root), { moved: [], conflicts: [] });
+    for (const rel of ['skills/adw/append.md', 'agents/developer/body.md', 'notes.md']) write(root, `${CUSTOM_DIR}/${rel}`, 'x');
+    const files = ['.adw/custom/agents/developer/body.md', '.adw/custom/notes.md', '.adw/custom/skills/adw/append.md'];
+    assert.deepEqual(removeCustomDir(root, { dryRun: true }), files);
+    assert.ok(files.every((rel) => exists(root, rel)), 'a dry run deletes nothing');
+    assert.deepEqual(removeCustomDir(root), files);
+    assert.ok(!exists(root, CUSTOM_DIR));
+    assert.ok(exists(root, PROJECT_FILE), 'the rest of .adw/ stays');
+    assert.deepEqual(removeCustomDir(root), []);
   } finally {
     cleanup();
   }
 });
 
-test('moveRenamedCustom keeps both dirs when the new one exists', () => {
+test('removeCustomDir reports an empty dir as the dir itself', () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {
-    write(root, `${OLD_CUSTOM}/append.md`, 'old');
-    write(root, `${NEW_CUSTOM}/append.md`, 'new');
-    const { moved, conflicts } = moveRenamedCustom(root);
-    assert.deepEqual(moved, []);
-    assert.deepEqual(posix(conflicts), [{ from: OLD_CUSTOM, to: NEW_CUSTOM }]);
-    assert.equal(fs.readFileSync(path.join(root, OLD_CUSTOM, 'append.md'), 'utf8'), 'old');
-    assert.equal(fs.readFileSync(path.join(root, NEW_CUSTOM, 'append.md'), 'utf8'), 'new');
+    fs.mkdirSync(path.join(root, CUSTOM_DIR, 'skills'), { recursive: true });
+    assert.deepEqual(removeCustomDir(root), ['.adw/custom']);
+    assert.ok(!exists(root, CUSTOM_DIR));
   } finally {
     cleanup();
   }
 });
 
-test('moveRenamedCustom with dryRun reports the move but moves nothing', () => {
+test('removeCustomDir removes a symlink, not what it points to', {
+  skip: canSymlink ? false : 'no symlink privilege on this platform',
+}, () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {
-    write(root, `${OLD_CUSTOM}/append.md`, 'x');
-    const { moved } = moveRenamedCustom(root, { dryRun: true });
-    assert.deepEqual(posix(moved), [{ from: OLD_CUSTOM, to: NEW_CUSTOM }]);
-    assert.ok(exists(root, `${OLD_CUSTOM}/append.md`));
-    assert.ok(!exists(root, NEW_CUSTOM));
+    write(root, 'shared/skills/adw/append.md', 'x');
+    fs.symlinkSync(path.join(root, 'shared'), path.join(root, CUSTOM_DIR), 'dir');
+    assert.deepEqual(removeCustomDir(root), ['.adw/custom']);
+    assert.equal(fs.lstatSync(path.join(root, CUSTOM_DIR), { throwIfNoEntry: false }), undefined);
+    assert.ok(exists(root, 'shared/skills/adw/append.md'));
   } finally {
     cleanup();
   }
 });
 
-test('upgradeWarnings names old generated files and renamed custom dirs, and is quiet otherwise', () => {
+test('upgradeWarnings names old generated files and a leftover .adw/custom, and is quiet otherwise', () => {
   const { root, cleanup } = tmpProject(MINIMAL_PROJECT);
   try {
     assert.deepEqual(upgradeWarnings(root), []);
@@ -299,11 +290,11 @@ test('upgradeWarnings names old generated files and renamed custom dirs, and is 
     write(root, '.opencode/skills/agent-dev/SKILL.md', 'hand-written, no banner');
     assert.deepEqual(upgradeWarnings(root), []);
     write(root, '.claude/skills/agent-dev/SKILL.md', '<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.47.0 -->\n');
-    write(root, `${OLD_CUSTOM}/append.md`, 'x');
+    write(root, `${CUSTOM_DIR}/skills/adw/append.md`, 'x');
     const lines = upgradeWarnings(root);
     assert.equal(lines.length, 2, lines.join('\n'));
     assert.match(lines[0], /\.claude\/skills\/agent-dev\/SKILL\.md .*older adw version.*`upgrade`/);
-    assert.match(lines[1], /\.adw\/custom\/skills\/agent-dev no longer applies; run `upgrade` to move it to \.adw\/custom\/skills\/adw\./);
+    assert.match(lines[1], /\.adw\/custom\/ no longer applies; run `upgrade` to delete it\. Rules for your agents belong in AGENTS\.md\./);
   } finally {
     cleanup();
   }

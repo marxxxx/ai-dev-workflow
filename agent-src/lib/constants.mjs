@@ -16,9 +16,9 @@ export const PACKAGE_NAME = PACKAGE.name;
 export const PACKAGE_SPEC = `${PACKAGE.name}@${PACKAGE.version}`;
 export const BANNER_PREFIX = 'DO NOT EDIT — generated from ';
 
-/** One-line banner text; `customSource` names a project's .adw/custom/ input when it has one. */
-export function bannerText(customSource) {
-  return `${BANNER_PREFIX}${PACKAGE_SPEC}${customSource ? ` + ${customSource}` : ''}`;
+/** One-line banner text. */
+export function bannerText() {
+  return `${BANNER_PREFIX}${PACKAGE_SPEC}`;
 }
 export const KNOWN_PLATFORMS = Object.values(HARNESS_TABLE).map((h) => h.platform);
 
@@ -26,8 +26,7 @@ export const KNOWN_PLATFORMS = Object.values(HARNESS_TABLE).map((h) => h.platfor
 // used as path.join(root, X). Everything adw keeps in a consuming project lives in ADW_DIR.
 export const ADW_DIR = '.adw';
 export const PROJECT_FILE = '.adw/project.json';
-// Mirrors the agent-src/{agents,skills}/<name>/ layout and lets a project override or extend the body
-// of any shipped unit. See lib/units.mjs.
+// Per-project changes to the skill texts, up to v0.49. Nothing reads it anymore; `upgrade` deletes it.
 export const CUSTOM_DIR = '.adw/custom';
 export const ENV_FILE = '.adw/.env';
 export const README_FILE = '.adw/README.md';

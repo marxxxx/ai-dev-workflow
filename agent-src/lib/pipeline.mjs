@@ -38,7 +38,7 @@ export function renderAll(projectRoot) {
     throw new Error('ticketing.gitea.login is required for the gitea backend (the `tea login add` profile name)');
   }
   const globalTokens = buildGlobalTokens(config);
-  const units = loadUnits(projectRoot);
+  const units = loadUnits();
   for (const unit of units) substituteManifestStrings(unit, globalTokens);
 
   const outputs = []; // { path, content, owners }

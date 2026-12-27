@@ -271,25 +271,90 @@ test('upgrade removes the legacy files and config keys, keeps other skills, and 
   }
 });
 
-test('upgrade renames agent-dev to adw: old skill deleted, customization moved and applied', () => {
+/** Write a pre-0.50 customization of the skill below `dir`; returns the file's path. */
+function writeCustomRule(root, dir) {
+  const file = path.join(root, dir, 'skills', 'agent-dev', 'append.md');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'House rule for {{project.name}}.\n');
+  return file;
+}
+
+test('upgrade deletes the old agent-dev skill and .adw/custom, and says where rules belong', () => {
   const { root, cleanup } = tmpProject();
   try {
     const old = path.join(root, '.claude', 'skills', 'agent-dev', 'SKILL.md');
     fs.mkdirSync(path.dirname(old), { recursive: true });
     fs.writeFileSync(old, '<!-- DO NOT EDIT — generated from @strobl_dev/adw@0.47.0 -->\n\nold\n');
-    const custom = path.join(root, '.adw', 'custom', 'skills', 'agent-dev', 'append.md');
-    fs.mkdirSync(path.dirname(custom), { recursive: true });
-    fs.writeFileSync(custom, 'House rule for {{project.name}}.\n');
+    const custom = writeCustomRule(root, '.adw/custom');
+    const dry = runCli(['upgrade', '--root', root, '--dry-run']);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /Would delete \.adw\/custom\/skills\/agent-dev\/append\.md/);
+    assert.ok(fs.existsSync(custom), 'a dry run deletes nothing');
+
     const { status, stdout, stderr } = runCli(['upgrade', '--root', root]);
     assert.equal(status, 0, stderr);
-    assert.match(stdout, /Moved \.adw\/custom\/skills\/agent-dev → \.adw\/custom\/skills\/adw/);
+    assert.match(stdout, /Deleted \.adw\/custom\/skills\/agent-dev\/append\.md/);
+    assert.match(stdout, /put rules for your agents in AGENTS\.md/);
     assert.match(stdout, /Deleted \.claude\/skills\/agent-dev\/SKILL\.md/);
+    assert.ok(!fs.existsSync(path.join(root, '.adw', 'custom')));
     assert.ok(!fs.existsSync(path.join(root, '.claude', 'skills', 'agent-dev')));
-    const skill = fs.readFileSync(path.join(root, '.claude', 'skills', 'adw', 'SKILL.md'), 'utf8');
-    assert.match(skill, /House rule for Test Project\./);
-    assert.match(skill, /\+ \.adw\/custom\/skills\/adw -->/);
-    assert.equal(runCli(['check', '--root', root]).status, 0, 'upgrade leaves the project up to date');
-    assert.doesNotMatch(runCli(['upgrade', '--root', root]).stdout, /Moved /, 'a second upgrade moves nothing');
+    assert.doesNotMatch(fs.readFileSync(path.join(root, '.claude', 'skills', 'adw', 'SKILL.md'), 'utf8'), /House rule/);
+
+    const check = runCli(['check', '--root', root]);
+    assert.equal(check.status, 0, 'upgrade leaves the project up to date');
+    const again = runCli(['upgrade', '--root', root]);
+    for (const r of [check, again]) assert.doesNotMatch(r.stdout + r.stderr, /\.adw\/custom/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade that deletes only .adw/custom does not say that nothing was obsolete', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, harnesses: ['claude-code'] });
+  try {
+    writeCustomRule(root, '.adw/custom');
+    assert.doesNotMatch(runCli(['upgrade', '--root', root]).stdout, /Nothing obsolete found/);
+    assert.match(runCli(['upgrade', '--root', root]).stdout, /Nothing obsolete found/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('upgrade keeps .adw/custom when the config does not render', () => {
+  const { root, cleanup } = tmpProject({ ...MINIMAL_PROJECT, ticketing: { backend: 'gitea', gitea: {} } });
+  try {
+    const custom = writeCustomRule(root, '.adw/custom');
+    assert.equal(runCli(['upgrade', '--root', root]).status, 1);
+    assert.ok(fs.existsSync(custom));
+  } finally {
+    cleanup();
+  }
+});
+
+test('one upgrade deletes the agent-custom of the old root layout', () => {
+  const { root, cleanup } = makeTmpRoot();
+  try {
+    fs.writeFileSync(path.join(root, 'ai-project.json'), JSON.stringify(MINIMAL_PROJECT, null, 2) + '\n');
+    writeCustomRule(root, 'agent-custom');
+    const { status, stderr } = runCli(['upgrade', '--root', root]);
+    assert.equal(status, 0, stderr);
+    assert.ok(!fs.existsSync(path.join(root, 'agent-custom')));
+    assert.ok(!fs.existsSync(path.join(root, '.adw', 'custom')));
+  } finally {
+    cleanup();
+  }
+});
+
+test('generate and check note a leftover .adw/custom, keeping their exit status', () => {
+  const { root, cleanup } = tmpProject();
+  try {
+    const custom = writeCustomRule(root, '.adw/custom');
+    for (const command of ['generate', 'check']) {
+      const { status, stderr } = runCli([command, '--root', root]);
+      assert.equal(status, 0, `${command}: ${stderr}`);
+      assert.match(stderr, /\.adw\/custom\/ no longer applies; run `upgrade`/, command);
+    }
+    assert.ok(fs.existsSync(custom), 'only upgrade deletes it');
   } finally {
     cleanup();
   }
@@ -307,24 +372,6 @@ test('generate and check point a project with the old agent-dev skill at upgrade
       assert.match(stderr, /\.claude\/skills\/agent-dev\/SKILL\.md .*run `upgrade`/, command);
     }
     assert.ok(fs.existsSync(old), 'generate deletes nothing it does not own now');
-  } finally {
-    cleanup();
-  }
-});
-
-test('upgrade keeps both custom dirs when agent-dev and adw are both customized', () => {
-  const { root, cleanup } = tmpProject();
-  try {
-    for (const name of ['agent-dev', 'adw']) {
-      const f = path.join(root, '.adw', 'custom', 'skills', name, 'append.md');
-      fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.writeFileSync(f, `${name}\n`);
-    }
-    const { status, stderr } = runCli(['upgrade', '--root', root]);
-    assert.equal(status, 0, stderr);
-    assert.match(stderr, /Kept \.adw\/custom\/skills\/agent-dev: \.adw\/custom\/skills\/adw exists too/);
-    assert.doesNotMatch(stderr, /belongs to the removed workflow/);
-    for (const name of ['agent-dev', 'adw']) assert.ok(fs.existsSync(path.join(root, '.adw', 'custom', 'skills', name, 'append.md')));
   } finally {
     cleanup();
   }
