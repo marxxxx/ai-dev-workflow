@@ -22,6 +22,15 @@ a note below says otherwise.
 
 ## Notes for single versions
 
+### v0.50: end-to-end screenshots are committed
+
+When the agent tests a change users can see, it commits one screenshot per checked flow to `docs/screenshots/<branch>/`.
+`upgrade` does it. To choose another folder or turn it off, set `agentDev.screenshots` in `.adw/project.json`
+([Settings](configuration.md#settings)).
+
+If the End-to-end testing section of your `AGENTS.md` tells the agent to keep screenshots outside the repository, remove
+that line: your `AGENTS.md` wins.
+
 ### v0.49: one workspace for the terminal and every IDE
 
 Rider and other JetBrains IDEs can open the dev container, and `./adw.sh`, VS Code and the IDE share one clone of the
