@@ -1,0 +1,28 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (ISO-Kalenderdatum `YYYY-MM-DD`). In der API ist es im `Todo`-Record, setzbar über POST /todos und PATCH /todos/{id}, und die API liefert zusätzlich ein berechnetes Feld `overdue`. In der Liste wird das Datum pro Todo angezeigt und überfällige Einträge werden markiert (eigene `data-testid`s `todo-due-date` / `todo-overdue`). Überfällig heißt `dueDate < heute (UTC) && !done` — erledigte Todos sind nie überfällig. Daten in der Vergangenheit sind erlaubt.\n\nNicht im Scope: Sortierung der Liste, Pflichtfeld, Uhrzeit, Validierung gegen die Vergangenheit. End-to-end wird der Agent selbst in der laufenden App testen (Playwright).\n\n```diff\n Todo record\n-  (int Id, string Title, bool Done)\n+  (int Id, string Title, bool Done, DateOnly? DueDate)\n+  Overdue => DueDate < DateOnly.FromDateTime(DateTime.UtcNow) && !Done\n\n JSON\n-  {\"id\":1,\"title\":\"A\",\"done\":false}\n+  {\"id\":1,\"title\":\"A\",\"done\":false,\"dueDate\":\"2026-12-30\",\"overdue\":true}\n```",
+      "created_at": "2026-12-27T15:28:17Z"
+    },
+    {
+      "body": "## Approved Spec (ergänzt)\n\nVier Ergänzungen zum approved Spec:\n\n1. **API-Filter:** `GET /todos?overdue=true` liefert nur überfällige Todos, `?overdue=false` nur nicht-überfällige; ohne Parameter alle.\n2. **UI-Toggle:** Bedienelement mit der Beschriftung „nur überfällige\" (`data-testid=\"only-overdue\"`) auf der Liste — zeigt nur überfällige Todos an.\n3. **Setzen/Ändern/Entfernen:** `dueDate` beim Anlegen (POST) setzbar; per PATCH änderbar oder mit explizitem `null` entfernbar; nicht gesendete Felder bleiben unverändert (`JsonElement?` in `NewTodo`/`TodoPatch` unterscheidet „nicht gesendet\" von „null\").\n4. **Validierung:** Ungültiges Datum (falsches Format, unmögliches Datum wie 30.02.) wird mit HTTP 400 `{\"error\": ...}` abgelehnt — strikt ISO `yyyy-MM-dd`. Daten in der Vergangenheit bleiben erlaubt.",
+      "created_at": "2026-12-27T15:31:35Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `Todo` erhält `DateOnly? DueDate`; `Overdue` ist eine berechnete Property (`dueDate < heute (UTC) && !done`) und landet automatisch im JSON und in der UI.\n- `NewTodo`/`TodoPatch` tragen non-nullable `JsonElement DueDate`: `Undefined` = nicht gesendet (PATCH: unverändert), JSON-`null` = entfernen, String strikt ISO `yyyy-MM-dd`, sonst `ValidationException` → HTTP 400.\n- `GET /todos?overdue=true|false` filtert serverseitig. UI: Checkbox „nur überfällige\" (`data-testid=\"only-overdue\"`), Datumsanzeige (`todo-due-date`), Überfällig-Marker (`todo-overdue` + CSS-Klasse `overdue`).\n\n**Consequences**\n- JSON-Schema von `Todo`/`NewTodo`/`TodoPatch` um `dueDate` bzw. `overdue` erweitert.\n- Ungültige Daten (falsches Format, 30.02., Nicht-String) → HTTP 400 `{\"error\": ...}`, nie 500.\n\n**Possible side effects**\n- Der bestehende API-Test mit exaktem JSON-String musste an das neue Schema angepasst werden.\n- `Overdue` schaltet um UTC-Mitternacht; erledigte Todos sind nie überfällig (User-Entscheid).\n\n**Watch when testing**\n- PATCH mit explizitem `null` entfernt das Datum; ohne Feld bleibt es unverändert.\n- E2E vom Agenten getestet (Playwright gegen die laufende App: API-Filter, 400er, Entfernen, Toggle „nur überfällige\"; Screenshots außerhalb des Repos); `dotnet test` 24/24 grün; Branch-Review durch Subagent: clean.\n\n**Decisions**\n- Keine ADR — bestätigt: kein Architektur-Wechsel.\n- Ruling: non-nullable `JsonElement` statt `JsonElement?`, weil JSON-`null` sonst nicht von „Feld fehlt\" unterscheidbar.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2 (Draft #2, `1_faelligkeitsdatum_fuer_todos` → `main`)",
+      "created_at": "2026-12-27T15:46:02Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T15:25:55Z → 2026-12-27T15:45:54Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 10 | 1144 | 98751 | 8386 | 108291 | 0.0549 |\n\nSessions counted: claude:67943321-fbfb-4e18-b3a2-bd4cae157c90.\nUSD is a local ccusage estimate. Note: this run itself is a Mistral Vibe session, which ccusage does not read — Vibe sessions are not counted, so the numbers do not cover this run. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-27T15:46:06Z"
+    }
+  ]
+}

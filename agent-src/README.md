@@ -49,7 +49,6 @@ agent-src/
 
 <project-root>/
   .adw/project.json            # PROJECT-owned config: project/repository/git identity + ticketing backend choice
-  .adw/custom/<agents|skills>/<name>/   # PROJECT-owned, optional: body.md (override) / append.md (extend)
   .devcontainer/devcontainer.json       # PROJECT-owned, written once by `init`; adw only ever moves its own version pins in it (`upgrade`, `./adw.sh rebuild`)
   adw.sh, adw.ps1, .adw/launch.mjs      # GENERATED launchers over the pinned devcontainer CLI (DO NOT EDIT banner, checked by `check`)
   .agents/skills/show-me/, .claude/skills/show-me/, skills-lock.json   # PROJECT-owned, written by `npx skills`; .claude/ copy for Claude Code, .agents/ copy for Codex/OpenCode/Vibe, only for selected harnesses
@@ -116,18 +115,8 @@ tech-stack/commands/conventions prose that the `adw` skill reads first. `init` d
 them; you create `AGENTS.md` with your coding agent's native `/init`. They are never regenerated or
 overwritten — unlike the platform files, which `generate` owns.
 
-A unit *may* also contain `overlays/<platform>.md`; the generator appends it to that platform's
-rendered body. This is the structural guarantee that platform-specific guidance does **not leak**
-between tools. None exist today: superpowers ships its own per-harness tool mappings, so the `adw` skill
-needs no platform-specific guidance. Anything not genuinely platform-specific belongs in `body.md`.
-
-**Project overrides (`.adw/custom/`).** A consuming project can tailor any shipped unit without
-forking the package by adding a committed `.adw/custom/{agents,skills}/<name>/` dir
-(read via `--root`). Per unit: `body.md` **replaces** the package body (escape hatch), and
-`append.md` is **appended** after the platform overlay (safe, upstream-tracking default). Both get
-the same `{{token}}` treatment; an unresolved token throws. Resolution order is **package body (or the
-project override) → platform overlay → project append**. These files are generation *inputs*, so
-`check` stays meaningful; a customized unit's `DO NOT EDIT` banner also names its `.adw/custom/` dir.
+Every harness gets the same body: superpowers ships its own per-harness tool mappings, so the skills need no
+platform-specific text. A project's own rules belong in its `AGENTS.md`.
 
 ## Manifest schema
 
@@ -141,8 +130,7 @@ project override) → platform overlay → project append**. These files are gen
 - `interface` (skills only) — Codex skill descriptor written to `agents/openai.yaml`
   (`display_name`, `short_description`, `default_prompt`).
 - `tokens` — per-unit `{{token}}` overrides (string or per-platform map). These override the global
-  tokens derived from the merged config for that unit only. Prefer overlays for structural/tooling/workflow
-  differences.
+  tokens derived from the merged config for that unit only.
 
 ## Output map
 

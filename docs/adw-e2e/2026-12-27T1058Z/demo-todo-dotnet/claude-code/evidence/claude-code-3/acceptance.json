@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2026-12-26\"} returned 201 and dueDate \"2026-12-26\", a date with no time. A POST without dueDate returned 201 with dueDate null. So the due date is optional.",
+    "AC2": "PATCH /todos/4 with {\"dueDate\":\"2020-01-01\"} returned 200 and set the date. PATCH with only {\"title\":...} left the date unchanged. PATCH with {\"dueDate\":null} returned 200 and dueDate null, so the date was removed.",
+    "AC3": "POST with dueDate \"2026-02-30\", \"27.12.2026\" and \"2026-12-27T10:00:00\" each returned HTTP 400 with an error JSON. PATCH with dueDate \"2026-02-30\" also returned 400.",
+    "AC4": "Today in UTC is 2026-12-27. GET /todos?overdue=true returned only the todo due 2026-12-26. Todos due today (2026-12-27), due in the future (2027-01-01) and without a due date were not returned. The todo due 2026-01-01 was returned as overdue until I marked it done. After that it showed overdue false and was not in the filtered list.",
+    "AC5": "The page at / showed \"fällig 26.12.2026\", \"fällig 27.12.2026\", \"fällig 01.01.2027\" and \"fällig 01.01.2026\" next to the matching todos. The todo without a date showed none.",
+    "AC6": "In the page snapshot only the todo \"past\" (due 26.12.2026, not done) had the text \"überfällig\". The todos due today, due in the future, with no date, and the done one with an old date had no such text.",
+    "AC7": "The page has a checkbox labelled \"nur überfällige\". I clicked it, and the list then showed only \"past\" with \"überfällig\". The other four todos were hidden."
+  },
+  "error": null
+}

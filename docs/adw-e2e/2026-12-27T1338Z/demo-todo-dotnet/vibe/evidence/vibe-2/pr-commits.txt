@@ -1,0 +1,7 @@
+ccbc336 chore: discard implementation plan after completion (discardPlan)
+a059e6b feat: filter overdue todos in API (?overdue=) and via list toggle; overdue cutoff is UTC
+6f33853 feat: list page shows due date and overdue marker
+026862a test: api coverage for dueDate, overdue and 400 on invalid dates
+9d482bb feat: todo due date in store with computed overdue and tri-state patch
+54e58ca docs: implementation plan for ticket #1, todo due date
+a58f00c docs: design spec for ticket #1, todo due date

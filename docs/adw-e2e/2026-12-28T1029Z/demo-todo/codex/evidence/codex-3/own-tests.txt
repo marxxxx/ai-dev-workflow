@@ -1,0 +1,34 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (35.001407ms)
+✔ rejects an empty title (7.968929ms)
+✔ marks a todo done (6.798964ms)
+✔ serves the list page (5.490587ms)
+✔ date lifecycle through the API (13.169165ms)
+✔ invalid API dates return 400 without changing data (25.601933ms)
+✔ filters overdue todos (2.933705ms)
+✔ false and absent overdue return all (3.341567ms)
+✔ rejects invalid overdue filters (4.969162ms)
+✔ returns empty overdue results (3.886009ms)
+✔ renders due dates and overdue text safely (5.348583ms)
+✔ toggles overdue API filter and replaces list (1.642097ms)
+✔ latest filter response wins (1.513583ms)
+✔ failed HTTP filter request clears stale results and recovers (1.922903ms)
+✔ failed network filter request clears stale results and recovers (1.416395ms)
+✔ outdated failed request cannot erase the latest filter results (1.483346ms)
+✔ optional due date lifecycle (2.225431ms)
+✔ validates real calendar dates (0.858614ms)
+✔ rejected patches are atomic (1.046076ms)
+✔ only unfinished todos before today are overdue (0.286215ms)
+✔ recomputes overdue at UTC midnight without writes (0.397584ms)
+✔ ignores client overdue (0.20228ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 218.686648

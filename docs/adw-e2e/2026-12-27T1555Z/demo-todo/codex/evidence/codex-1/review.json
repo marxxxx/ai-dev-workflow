@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered: create, change and clear `dueDate`, HTTP 400 for invalid dates, the UTC `overdue` filter, date display, the exact `überfällig` marker, and the `nur überfällige` checkbox.",
+    "scope": "The change adds an unrelated `.adw/project.json` `discardPlan` edit, a committed superpowers design doc, and a vm-based browser-test harness. The ADR was requested in the spec.",
+    "tests": "Store and API tests are thorough (leap years, atomic patches, UTC midnight rollover, filter edge cases), and the one existing assertion was updated rather than weakened. The browser flows run only manually, and `npm test` counts that file as passing without running them. The tests that run the browser file through `vm` are contrived.",
+    "conventions": "The change uses `ValidationError` for 400s, adds `data-testid` to the new UI elements, has no dependencies, and writes tests first. The Playwright file in `test/` is awkward because `node --test` picks it up.",
+    "architecture": "Validation and overdue derivation sit in the store, the API only parses the query parameter, and the page uses the API filter, so the rule isn't duplicated and no new modules are added.",
+    "codeQuality": "Validation is atomic, the snapshots are immutable, the date check is strict, and the front end ignores stale responses. Minor issues: the `todo.dueDate !== null` check is fragile if the field is ever undefined, and non-object JSON bodies still return 500, which was left out of scope."
+  },
+  "error": null
+}

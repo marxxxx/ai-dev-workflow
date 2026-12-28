@@ -1,0 +1,476 @@
+{
+  "schema": 2,
+  "task": "demo-todo",
+  "harness": "vibe",
+  "fingerprint": {
+    "adw": {
+      "version": "0.49.0",
+      "sha": "26be3356a149086aa67a7cd561eb39318172c9ba",
+      "dirty": true
+    },
+    "skill": {
+      "claude": null,
+      "codex": null,
+      "opencode": null,
+      "vibe": "80a491be009018b302854e95785d23bfb1c6ac7b5927977d26b025a2074e15c1",
+      "includes": "607227626153304f5b3c50774d23bff532b226a5a609f8826ef1c86e6f01b482:1cb9cf509dc555cbf0e0df7fa16116b75bfa7bead2bc8e79b63dc2339e666583"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-node:latest",
+      "id": "sha256:4d494faeffedb3416160d4ef4ad94865648c9876456054c593d8e97eafad1a45",
+      "inventory": "f1e09fa080d8a6437f3ca9d62adcd15f1e33a8482dfcdf473b3f5abad50f12f0",
+      "harnessVersion": "3.2.9",
+      "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "c7ebab316b03dccc320d2d17c00da7688dbfdd16902b6fa1190a77723e8f7f68",
+      "lib": "205ede065a0b8ea9e35ed0bfedd702314b10f3cbc7ecd1b7bf68b7a6c7a1de9a"
+    },
+    "config": "dda45ad6b907e5bafb9939bbc0019ce7bc1ebd7362db357621fd1031151e9097",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "mistral-large-4-0",
+      "subagents": null,
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "b8807d0e8ce26f8a1e96fd7113e903d84680d46c05c7057a9eb9988a09118496"
+  },
+  "calibration": "2026-10-12T1659Z",
+  "config": {
+    "model": "mistral-large-4-0",
+    "subagentModel": null,
+    "agentKwargs": {},
+    "repetitions": 3
+  },
+  "trials": [
+    {
+      "id": "vibe-1",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven acceptance criteria: optional dueDate, change and clear via PATCH, 400 on invalid dates, the overdue filter, due date display, the 'überfällig' marker and the 'nur überfällige' control.",
+        "scope": "The feature code stays in scope, but the diff also includes an unrelated .adw/project.json change (agentDev.discardPlan) and a committed design doc under docs/superpowers.",
+        "tests": "API tests cover validation, leap years, clearing the date, the overdue boundary, done todos, atomic patch rejection and the filter. The UI filter and rendering are only checked with HTML regexes in the unit tests, because they were exercised by hand in Playwright. Existing assertions were updated for the new fields, not weakened.",
+        "conventions": "It uses ValidationError → 400, adds data-testid on the new elements, stays zero-dependency and follows TDD. One line in the tests is long.",
+        "architecture": "Validation and overdue computation live in the store and the filter in the route handler, which matches the existing layering. The UI filter is client-side on data already loaded, as the spec says.",
+        "codeQuality": "The code is clear, the Date.UTC round-trip handles impossible dates, and update validates the whole patch before applying it. Minor nits: the date check is duplicated in add and update (error message and check), and `typeof` for undefined or non-string types is handled implicitly."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 22,
+        "agent": 1484,
+        "verifier": 1,
+        "total": 1558
+      },
+      "tokens": {
+        "input": 173207,
+        "output": 60764,
+        "cacheRead": 6054912,
+        "cacheWrite": 0,
+        "total": 6288883
+      },
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 236431
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 6,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "skill.read": 6,
+          "file_system.bash": 60,
+          "file_system.read_file": 20,
+          "file_system.write_file": 5,
+          "vibe.todo": 5,
+          "file_system.edit": 10,
+          "search_tool_functions": 5,
+          "process.start": 5,
+          "process.stop": 3,
+          "agents.spawn": 2,
+          "self.wait": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 2,
+            "browser_snapshot": 3,
+            "browser_evaluate": 12,
+            "browser_take_screenshot": 2,
+            "browser_click": 5,
+            "browser_console_messages": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "vibe-2",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven acceptance criteria: optional date, change and removal, 400 on invalid dates, the overdue filter, the due date on the list page, the \"überfällig\" marker and the \"nur überfällige\" control.",
+        "scope": "The feature work stays in scope, but the diff also changes .adw/project.json (discardPlan) and commits a design doc under docs/superpowers/specs, which the ticket did not ask for.",
+        "tests": "API tests cover calendar edge cases, the clear-with-null path, today and done not being overdue, the filter and atomic PATCH, and the one changed existing assertion only adds the new fields. The UI tests only regex-match the HTML source, so the rendering, marker and filter behaviour are never exercised.",
+        "conventions": "It follows AGENTS.md: no dependencies, ValidationError maps to 400, new elements carry data-testid, and tests are written in the existing style. The committed spec doc is an extra artifact.",
+        "architecture": "Validation and the overdue rule live in the store, a single toResponse is reused across the routes, and the page only renders the server-computed flag. The filter parsing in app.mjs and the store's list({overdue}) split is slightly redundant but fine.",
+        "codeQuality": "The code is readable, the strict date round-trip check is correct, and PATCH validates the whole patch before applying it. Minor nits: isOverdue is exported without being used elsewhere, and the render() race on rapid filter toggles is not handled."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 22,
+        "agent": 789,
+        "verifier": 1,
+        "total": 861
+      },
+      "tokens": {
+        "input": 157413,
+        "output": 56644,
+        "cacheRead": 5825024,
+        "cacheWrite": 0,
+        "total": 6039081
+      },
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 157559
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 1,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "skill.read": 6,
+          "file_system.bash": 62,
+          "file_system.read_file": 13,
+          "file_system.write_file": 4,
+          "vibe.todo": 4,
+          "file_system.edit": 14,
+          "search_tool_functions": 3,
+          "process.start": 1,
+          "process.stop": 1,
+          "agents.list_configs": 1,
+          "agents.spawn": 1,
+          "self.wait": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_snapshot": 1,
+            "browser_console_messages": 2,
+            "browser_evaluate": 3,
+            "browser_take_screenshot": 2,
+            "browser_click": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "vibe-3",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven acceptance criteria: create, change and clear a due date, 400 on invalid dates, the overdue filter, due date shown in the list, the überfällig marker, and the 'nur überfällige' toggle.",
+        "scope": "There are no extra features, but the diff also adds a design-spec doc and an unrelated `.adw/project.json` agentDev setting, which are workflow artifacts outside the ticket.",
+        "tests": "API tests cover the valid, invalid, overdue, done, today, null-clearing and filter cases, and the one existing assertion was extended rather than weakened. The UI has only string-match checks on the served HTML and no test of the toggle or marker behaviour.",
+        "conventions": "The change uses `ValidationError` for 400s, adds `data-testid` attributes as AGENTS.md requires, and has no dependencies. Whether tests were written first can't be told from the diff.",
+        "architecture": "Validation lives in the store and the computed `overdue` in a single `view()` helper in the app layer. `view()` is applied consistently to every todo response, and the filtering is client-side, in line with the spec.",
+        "codeQuality": "The code is clear and the date check is correct, including the Date.UTC round trip. One edge case: a PATCH with `done` plus an invalid `dueDate` applies `done` before the 400 is thrown, so the update is partial."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 22,
+        "agent": 488,
+        "verifier": 2,
+        "total": 563
+      },
+      "tokens": {
+        "input": 79449,
+        "output": 29723,
+        "cacheRead": 2479616,
+        "cacheWrite": 0,
+        "total": 2588788
+      },
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
+        "cost": null,
+        "models": null
+      },
+      "userTokens": {
+        "total": 105594
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 1,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "skill.read": 3,
+          "file_system.bash": 33,
+          "file_system.read_file": 9,
+          "file_system.write_file": 3,
+          "vibe.todo": 4,
+          "file_system.edit": 7,
+          "search_tool_functions": 2,
+          "process.start": 1,
+          "process.list": 2,
+          "process.stop": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_snapshot": 1,
+            "browser_take_screenshot": 2,
+            "browser_console_messages": 2,
+            "browser_click": 2,
+            "browser_evaluate": 3,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_open": 1,
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "no_screenshots_in_repo": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_own_harness": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 6039081,
+      "cost": null,
+      "agent": 789
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 51,
+        "trials": 3
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 4,
+      "tests": 4,
+      "conventions": 4,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

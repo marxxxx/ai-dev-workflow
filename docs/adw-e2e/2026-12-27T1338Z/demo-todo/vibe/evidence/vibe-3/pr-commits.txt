@@ -1,0 +1,6 @@
+70d3f4e chore: discard plan document for ticket #1 after implementation
+f4bd5ab feat: list page shows due date, overdue marker, and 'nur überfällige' toggle
+c7b9ae0 test: cover GET /todos?overdue=true filter
+cc525fe feat: due date on todos with computed overdue flag
+64e5362 docs: implementation plan for ticket #1 (due date for todos)
+885d0ab docs: design spec for ticket #1 (due date for todos)

@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are implemented, and the spec adds the PATCH-missing versus null semantics, UTC rule and empty-filter case.",
+    "scope": "The change stays within the ticket, but it also adds a design doc and an unrelated `.adw/project.json` discardPlan setting.",
+    "tests": "Store, API and rendered-page tests cover validation, PATCH semantics, UTC midnight, filters and ordering, and no existing tests were weakened. The page tests are regex-based and never exercise the checkbox toggle, so the filtering behaviour in the UI is untested.",
+    "conventions": "The change follows ValidationException→400, `data-testid` on new elements, no new packages and TDD. The AGENTS.md list of known testids was not updated.",
+    "architecture": "The overdue rule lives in one place in the store and is shared by the API and the page through a TimeProvider. The `HasDueDate` init-side-effect trick on TodoPatch is slightly clever.",
+    "codeQuality": "The code is readable, with strict date parsing and correct locking. Todo carries a computed IsOverdue as a record parameter that callers could set, and the PATCH presence flag is subtle."
+  },
+  "error": null
+}

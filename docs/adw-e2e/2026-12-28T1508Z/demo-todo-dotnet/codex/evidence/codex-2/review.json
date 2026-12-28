@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria (optional date, PATCH set/clear, 400 on invalid input, overdueOnly filter, date and \"überfällig\" in the list, \"nur überfällige\" checkbox) and spell out edge cases such as null versus omitted and the UTC day boundary.",
+    "scope": "The diff adds an unrequested `.adw/project.json` agentDev.discardPlan preference and a design doc under docs/, and the agent also made a PATCH-semantics change to a record; the feature code itself stays within scope.",
+    "tests": "The store and API tests are thorough (UTC boundary with a controllable clock, invalid dates, null versus omitted, filter cases, page markup), but the interactive checkbox toggle has no automated test and only the initial render is checked; one existing exact-JSON assertion was loosened to a typed comparison.",
+    "conventions": "It follows the AGENTS.md conventions: ValidationException from the store, data-testids on new elements, no new packages, tests written alongside the code. Minor blemishes are culture-dependent date formatting in a test and the added TimeProvider/TestTimeProvider plumbing.",
+    "architecture": "The overdue logic and filter live once in TodoStore and are shared by the API and the page, and TimeProvider is injected; the HasDueDate flag on TodoPatch is slightly clunky but keeps the existing record style.",
+    "codeQuality": "The code is readable and correct at the edges: strict yyyy-MM-dd parsing, validation before any mutation, and overdue status computed at read time. The init-setter flag on TodoPatch and the mutable IsOverdue init property are mildly awkward."
+  },
+  "error": null
+}

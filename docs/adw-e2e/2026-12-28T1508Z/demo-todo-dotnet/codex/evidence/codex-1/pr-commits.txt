@@ -1,0 +1,6 @@
+8ae7a5e chore: discard completed implementation plan
+e66b932 fix: keep displayed due dates independent of server calendar
+0bc4e2b feat: display due dates and filter overdue todos on the list page
+2f6bfed feat: expose due dates and overdue API filter
+b41662e feat: add optional due dates and shared overdue filtering
+26ad6e8 docs: record agreed due-date design and implementation plan

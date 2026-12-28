@@ -1,0 +1,8 @@
+8527f5c Plan verworfen, discardPlan gesetzt (#1)
+4fd7b98 Liste: Leerzeichen zwischen Titel, Fälligkeit und Markierung (#1)
+4c4e1c7 Liste: Fälligkeit, überfällig und Filter (#1)
+f2d34bc API: dueDate, overdue und Filter (#1)
+298c1b2 Store: Fälligkeitsdatum, overdue und Filter (#1)
+db7197c Plan: Fälligkeitsdatum (#1)
+73ffba7 Spec: Überfällig-Filter in API und Liste (#1)
+a90ec17 Spec: Fälligkeitsdatum für Todos (#1)

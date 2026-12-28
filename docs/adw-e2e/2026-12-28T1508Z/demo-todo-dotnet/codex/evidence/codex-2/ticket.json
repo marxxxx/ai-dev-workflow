@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Kalenderdatum `dueDate` im Format `YYYY-MM-DD`; gesetzt, geändert und entfernt wird es ausschließlich über die API, wobei PATCH ohne Feld das Datum beibehält und explizites `null` es entfernt. Alle Todo-Antworten enthalten `dueDate` und `isOverdue`: Überfällig ist nur ein offenes Todo mit einem Datum vor dem heutigen UTC-Tag; die Liste zeigt das Datum und bei überfälligen Todos den Hinweis „überfällig“. `GET /todos?overdueOnly=true` liefert nur überfällige Todos, ohne Parameter oder mit `false` alle; die Liste bietet dafür eine anfangs ausgeschaltete Checkbox „nur überfällige“, deren Umschalten den Filter sofort anwendet. Ungültige Datums- und Filterwerte ergeben HTTP 400 mit einem JSON-Fehler, und ungültige Änderungen lassen das Todo unverändert; weitere Filter, Datums-Eingabefelder, Sortierungen, Erinnerungen und dauerhafte Speicherung gehören nicht zum Umfang. Der Agent prüft API und Liste einschließlich beider Filter Ende zu Ende; nach ausdrücklicher Einordnung des Nutzers gibt es weder eine Architekturentscheidung noch eine Architekturstrukturänderung, daher keinen ADR und keine Änderung der Architekturdokumentation.\n\n```text\nHeute: 2026-12-28 (UTC)\n\n[ ] nur überfällige\n\nMilch kaufen    Fällig: 2026-12-27    überfällig\nBericht lesen  Fällig: 2026-12-28\nBrief senden ✓ Fällig: 2026-12-27\nIdee notieren\n\nNach Einschalten des Filters:\n\n[x] nur überfällige\n\nMilch kaufen    Fällig: 2026-12-27    überfällig\n```",
+      "created_at": "2026-12-28T15:36:51Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales ISO-Fälligkeitsdatum, Validierung, UTC-Überfälligkeit und gemeinsamer Filter im Store; Datum und Checkbox „nur überfällige“ in der Liste.\n\n**Consequences**\n- Todo-Antworten enthalten `dueDate` und `isOverdue`; `GET /todos?overdueOnly=true` liefert nur offene Todos mit vergangenem Datum.\n- PATCH ohne Datumsfeld erhält es, explizites `null` entfernt es; ungültige Änderungen bleiben ohne Wirkung und ergeben HTTP 400 mit JSON-Fehler.\n\n- Abgeschlossener Plan entfernt; `.adw/project.json` merkt `agentDev.discardPlan=true` als Nutzerpräferenz.\n\n**Possible side effects**\n- Die zusätzlichen JSON-Felder können Clients betreffen, die Antwortfelder strikt prüfen.\n\n**Watch when testing**\n- Heute fällige, erledigte und undatierte Todos erscheinen nicht im Überfälligkeitsfilter; UTC bestimmt die Tagesgrenze.\n- `dotnet test`: 57 bestanden. Unabhängiges Review ohne kritische oder wichtige Befunde.\n- Vom Agenten Ende zu Ende mit Playwright getestet: Datumsänderungen und Fehlerfälle in der API; Liste mit fünf Todos, Filter ein → ein Todo, aus → fünf, nach Erledigung leerer Filter; Screenshot-Belege außerhalb des Repositorys. App anschließend beendet.\n\n**Decisions**\n- Gemäß Nutzerentscheidung kein ADR und keine Änderung der Architekturdokumentation.\n- Kein früherer undokumentierter Architekturentscheid als Backfill-Kandidat identifiziert.\n\n## Deferred items\n- Minor: `tests/DemoTodo.Tests/TodoStoreTests.cs:47` formatiert den Datumsvergleich mit der aktuellen Kultur. Für Umgebungen mit nicht-gregorianischem Kalender sollte der Test künftig `CultureInfo.InvariantCulture` verwenden; keine Auswirkung auf das Produktverhalten.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-28T15:58:59Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-28T15:33:12Z → 2026-12-28T16:05:42Z · Models: claude-sonnet-5-5, gpt-6.1-sol, gpt-6.3-astra\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 162823 | 46389 | 6525815 | 10309 | 6745336 | 1.6630 |\n\nSessions counted: codex:2026/12/28/rollout-2026-12-28T15-32-59-01a2bd48-903d-7240-928b-ced3beaf54ee, codex:2026/12/28/rollout-2026-12-28T15-47-02-01a2bd55-6f53-7e62-8ca9-7863986aa746, claude:8aec570b-e19d-4a99-b87b-56a2022a0df6\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-28T16:05:42Z"
+    }
+  ]
+}

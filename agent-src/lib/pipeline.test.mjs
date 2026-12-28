@@ -436,86 +436,17 @@ test('loadConfig returns package-only config when .adw/project.json is absent', 
   }
 });
 
-// ---------------------------------------------------------------------------
-// Project-level customization via .adw/custom/{agents,skills}/<name>/.
-// ---------------------------------------------------------------------------
-
-/** Write a file under .adw/custom/<rel>, creating parent dirs. */
-function writeCustom(root, rel, content) {
-  const abs = path.join(root, CUSTOM_DIR, rel);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, content);
-}
-
-const ADW_SKILL = path.join('.claude', 'skills', 'adw', 'SKILL.md');
-
-test('.adw/custom append.md is appended after the package body with tokens resolved', () => {
+test('a leftover .adw/custom dir changes no output', () => {
   const { root, cleanup } = tmpProject();
   try {
-    writeCustom(root, 'skills/adw/append.md', '## House rules\nAlways lint for {{project.name}}.\n');
-    const dev = renderAll(root).find((o) => o.path === ADW_SKILL);
-    // Package prose still present…
-    assert.match(dev.content, /superpowers `brainstorming` skill/);
-    // …and the fragment is appended, with {{project.name}} resolved from MINIMAL_PROJECT.
-    assert.match(dev.content, /## House rules\nAlways lint for Test Project\./);
-    assert.doesNotMatch(dev.content, /\{\{.*?\}\}/);
-    // Banner now points at both sources.
-    assert.match(dev.content, /<!-- DO NOT EDIT — generated from @strobl_dev\/adw@\d+\.\d+\.\d+\S* \+ \.adw\/custom\/skills\/adw -->/);
+    const bare = renderAll(root);
+    const dir = path.join(root, CUSTOM_DIR, 'skills', 'adw');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'body.md'), 'Uses {{nope}}.\n');
+    fs.writeFileSync(path.join(dir, 'append.md'), 'House rule.\n');
+    assert.deepEqual(renderAll(root), bare);
   } finally {
     cleanup();
-  }
-});
-
-test('.adw/custom body.md fully overrides the package body', () => {
-  const { root, cleanup } = tmpProject();
-  try {
-    writeCustom(root, 'skills/adw/body.md', 'Custom adw for {{project.name}} only.\n');
-    const dev = renderAll(root).find((o) => o.path === ADW_SKILL);
-    assert.match(dev.content, /Custom adw for Test Project only\./);
-    assert.doesNotMatch(dev.content, /superpowers `brainstorming` skill/, 'package body must be gone');
-    assert.doesNotMatch(dev.content, /\{\{.*?\}\}/);
-  } finally {
-    cleanup();
-  }
-});
-
-test('.adw/custom override and append combine (override is the base, append follows)', () => {
-  const { root, cleanup } = tmpProject();
-  try {
-    writeCustom(root, 'skills/adw/body.md', 'BASE override.\n');
-    writeCustom(root, 'skills/adw/append.md', 'EXTRA appended.\n');
-    const dev = renderAll(root).find((o) => o.path === ADW_SKILL);
-    // A blank-line separator sits between base and fragment (same as the overlay append).
-    assert.match(dev.content, /BASE override\.\n\nEXTRA appended\./);
-    assert.doesNotMatch(dev.content, /superpowers `brainstorming` skill/);
-  } finally {
-    cleanup();
-  }
-});
-
-test('an unresolved token in an .adw/custom file throws through the pipeline guard', () => {
-  const { root, cleanup } = tmpProject();
-  try {
-    writeCustom(root, 'skills/adw/append.md', 'Uses {{nope}}.\n');
-    assert.throws(() => renderAll(root), /no matching token/);
-  } finally {
-    cleanup();
-  }
-});
-
-test('no .adw/custom dir is a no-op: output identical to package-only render', () => {
-  const a = tmpProject();
-  const b = tmpProject();
-  try {
-    const bare = renderAll(a.root).find((o) => o.path === ADW_SKILL).content;
-    writeCustom(b.root, 'skills/adw/append.md', 'x\n');
-    fs.rmSync(path.join(b.root, CUSTOM_DIR), { recursive: true, force: true });
-    const removed = renderAll(b.root).find((o) => o.path === ADW_SKILL).content;
-    assert.equal(removed, bare, 'removing .adw/custom returns to package defaults');
-    assert.doesNotMatch(bare, /\.adw\/custom/);
-  } finally {
-    a.cleanup();
-    b.cleanup();
   }
 });
 

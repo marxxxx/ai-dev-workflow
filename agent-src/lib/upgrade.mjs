@@ -1,15 +1,14 @@
 // Upgrade from earlier versions: delete the generated files of the units and includes 0.23 removed
-// and of the units renamed since (agent-dev → adw in 0.48), move a renamed unit's .adw/custom/ dir,
-// and strip .adw/project.json keys nothing reads anymore. `generate` only ever writes, so without
+// and of the units renamed since (agent-dev → adw in 0.48), delete the .adw/custom/ dir 0.50 stopped
+// reading, and strip .adw/project.json keys nothing reads anymore. `generate` only ever writes, so without
 // this the old subagents and skills keep loading next to adw.
 //
 // Only files carrying the generator's banner for that exact unit are deleted — a hand-written file
-// that happens to share a name is kept. Project-owned leftovers (.adw/custom/, scaffolded e2e
-// scripts) are only reported.
+// that happens to share a name is kept. The e2e scripts scaffolded into a project are only reported.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { BANNER_PREFIX, CUSTOM_DIR, PACKAGE_NAME, PROJECT_FILE } from './constants.mjs';
+import { BANNER_PREFIX, CUSTOM_DIR, LEGACY_CUSTOM_DIR, PACKAGE_NAME, PROJECT_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
 import { DEFAULT_HARNESSES } from './harnesses.mjs';
 
@@ -20,7 +19,7 @@ export const OBSOLETE_UNITS = {
   skills: ['dev-cycle', 'product-architect'],
 };
 export const OBSOLETE_INCLUDES = ['e2e-runtime', 'handoff'];
-// Old unit name → new: the old generated files go like a removed unit's, its .adw/custom/ dir moves.
+// Old unit name → new: the old generated files go like a removed unit's.
 export const RENAMED_UNITS = {
   skills: { 'agent-dev': 'adw' },
 };
@@ -144,32 +143,37 @@ export function pruneProjectConfig(config) {
   return { config: copy, removed };
 }
 
+/** The leftover .adw/custom/, and agent-custom/ as the old root layout called it; dangling links count. */
+const leftoverCustomDirs = (projectRoot) => [LEGACY_CUSTOM_DIR, CUSTOM_DIR]
+  .filter((rel) => fs.lstatSync(path.join(projectRoot, rel), { throwIfNoEntry: false }));
+
+/** Every file below `rel`, project-relative and sorted; a link is listed itself, never followed. */
+function filesBelow(projectRoot, rel) {
+  return fs.readdirSync(path.join(projectRoot, rel), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? filesBelow(projectRoot, `${rel}/${e.name}`) : [`${rel}/${e.name}`]))
+    .sort();
+}
+
 /**
- * Move each renamed unit's .adw/custom/ dir to the new name. When both exist, nothing moves and the
- * pair is listed in `conflicts`. Returns project-relative { moved, conflicts } pairs.
+ * Delete the leftover custom dirs with everything in them. Returns the deleted files, project-relative;
+ * an empty dir, or a link (only the link goes, never its target), counts as the dir itself.
  */
-export function moveRenamedCustom(projectRoot, { dryRun = false } = {}) {
-  const moved = [];
-  const conflicts = [];
-  for (const [type, names] of Object.entries(RENAMED_UNITS)) {
-    for (const [oldName, newName] of Object.entries(names)) {
-      const from = path.join(CUSTOM_DIR, type, oldName);
-      const to = path.join(CUSTOM_DIR, type, newName);
-      if (!fs.existsSync(path.join(projectRoot, from))) continue;
-      if (fs.existsSync(path.join(projectRoot, to))) {
-        conflicts.push({ from, to });
-        continue;
-      }
-      if (!dryRun) fs.renameSync(path.join(projectRoot, from), path.join(projectRoot, to));
-      moved.push({ from, to });
+export function removeCustomDir(projectRoot, { dryRun = false } = {}) {
+  return leftoverCustomDirs(projectRoot).flatMap((rel) => {
+    const dir = path.join(projectRoot, rel);
+    const isDir = fs.lstatSync(dir).isDirectory();
+    const files = isDir ? filesBelow(projectRoot, rel) : [];
+    if (!dryRun) {
+      if (isDir) fs.rmSync(dir, { recursive: true, force: true });
+      else fs.unlinkSync(dir); // rmSync leaves a dangling link in place without an error
     }
-  }
-  return { moved, conflicts };
+    return files.length ? files : [rel];
+  });
 }
 
 /**
  * What `generate` and `check` point at `upgrade` for: generated files of removed or renamed units
- * that still carry their banner, and a renamed unit's .adw/custom/ dir that no longer applies.
+ * that still carry their banner, and a leftover .adw/custom/ dir.
  */
 export function upgradeWarnings(projectRoot) {
   const lines = [];
@@ -179,12 +183,8 @@ export function upgradeWarnings(projectRoot) {
       lines.push(`Note: ${rel} is from an older adw version; run \`upgrade\` to remove it.`);
     }
   }
-  for (const [type, names] of Object.entries(RENAMED_UNITS)) {
-    for (const [oldName, newName] of Object.entries(names)) {
-      const from = path.join(CUSTOM_DIR, type, oldName);
-      if (!fs.existsSync(path.join(projectRoot, from))) continue;
-      lines.push(`Note: ${from} no longer applies; run \`upgrade\` to move it to ${path.join(CUSTOM_DIR, type, newName)}.`);
-    }
+  for (const rel of leftoverCustomDirs(projectRoot)) {
+    lines.push(`Note: ${rel}/ no longer applies; run \`upgrade\` to delete it. Rules for your agents belong in AGENTS.md.`);
   }
   return lines;
 }
@@ -208,12 +208,7 @@ export function recordHarnesses(projectRoot, { dryRun = false } = {}) {
   return { recorded: [...DEFAULT_HARNESSES] };
 }
 
-/** Project-owned leftovers of the removed workflow: .adw/custom/ dirs and scaffolded e2e scripts. */
-export function findCustomLeftovers(projectRoot) {
-  const candidates = [
-    ...OBSOLETE_UNITS.agents.map((n) => path.join(CUSTOM_DIR, 'agents', n)),
-    ...OBSOLETE_UNITS.skills.map((n) => path.join(CUSTOM_DIR, 'skills', n)),
-    ...LEGACY_E2E_SCRIPTS,
-  ];
-  return candidates.filter((rel) => fs.existsSync(path.join(projectRoot, rel)));
+/** The e2e scripts an old version scaffolded into the project. */
+export function findLegacyE2eScripts(projectRoot) {
+  return LEGACY_E2E_SCRIPTS.filter((rel) => fs.existsSync(path.join(projectRoot, rel)));
 }

@@ -1,0 +1,8 @@
+bd39406 chore: discard plan documents for ticket #1 (discardPlan=true)
+3f4d646 fix: make PATCH atomic — validate whole patch before applying (ticket #1 review)
+ca7bcec feat: list page shows due date, overdue marker and nur überfällige filter (ticket #1, task 3)
+7b56ae8 feat: computed overdue flag in API responses and ?overdue=true filter (ticket #1, task 2)
+bce7376 feat: dueDate on create/update with strict calendar validation (ticket #1, task 1)
+153f5e1 docs: implementation plan for ticket #1 due date
+e5d7231 docs: extend spec for ticket #1 with overdue filter and list control
+b3d372c docs: design spec for ticket #1 due date

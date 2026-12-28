@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven ACs are covered by the diff, and the approved spec's PATCH semantics, today-is-not-overdue rule and 400 for invalid filter values are implemented.",
+    "scope": "The change is focused. The only extras are a design doc under docs/ and a small .adw/project.json discardPlan tweak, and neither affects behaviour.",
+    "tests": "Store and API tests cover the rule, the midnight boundary, the filter, PATCH set/clear/keep, and the invalid-date and invalid-filter 400s. The checkbox's filtering behaviour isn't tested (only that it renders), and the 30 February case is represented only by 2026-13-45. The one changed existing assertion was updated for the new JSON shape rather than weakened.",
+    "conventions": "It follows the TDD, data-testid, no-new-packages and shared-store conventions. The date validation goes through the existing BadHttpRequestException-to-400 path rather than the ValidationException the store throws, and the resulting error messages are generic.",
+    "architecture": "The overdue rule and clock live once in TodoStore, using an injected TimeProvider that both the API and the page reuse. The Optional<T> converter adds a bit of machinery, but it is a reasonable way to tell a missing PATCH field from an explicit null.",
+    "codeQuality": "The code is clear and thread-safe, and null due dates are handled correctly in the overdue comparison. Minor blemishes are the explicit-space workaround in Razor and the parameterless TodoStore constructor, which exists mainly for tests."
+  },
+  "error": null
+}

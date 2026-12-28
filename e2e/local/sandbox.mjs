@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ISOLATE, COMMIT } from '../lib/bundle.mjs';
 import { renderAll, writeSelected } from '../../agent-src/lib/pipeline.mjs';
 import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
-import { moveRenamedCustom, removeObsoleteOutputs } from '../../agent-src/lib/upgrade.mjs';
+import { removeCustomDir, removeObsoleteOutputs } from '../../agent-src/lib/upgrade.mjs';
 import { e2eSectionOf } from './contract.mjs';
 import { PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 
@@ -86,9 +86,9 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   const title = JSON.stringify(ticketText.title);
   writeFileSync(path.join(issues, `${ticket}_${slugify(ticketText.title)}.md`), `---\ntitle: ${title}\nstatus: new\n---\n\n${ticketText.body}\n`);
 
-  // Same steps as `upgrade`: a renamed unit's customization moves to its new name, an older base commit's
-  // stale generated files go, the current ones are written.
-  moveRenamedCustom(work);
+  // Same steps as `upgrade`: an older base commit's stale generated files and .adw/custom/ go, the current
+  // files are written.
+  removeCustomDir(work);
   const outputs = renderAll(work);
   removeObsoleteOutputs(work);
   const { log, warn } = console;

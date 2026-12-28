@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Fälligkeitsdatum ohne Uhrzeit, ausschließlich über die bestehende API beim Anlegen setzbar und später änderbar oder mit `null` entfernbar; bei PATCH bedeutet ein fehlendes `dueDate` unverändert. Alle Todo-Antworten enthalten `dueDate` (`YYYY-MM-DD` oder `null`) und `isOverdue`: ausschließlich offene Todos mit Datum vor dem heutigen UTC-Tag sind überfällig. `GET /todos?overdue=true` und das anfangs ausgeschaltete Kontrollkästchen „nur überfällige“ filtern auf diese Todos; ohne Parameter beziehungsweise mit `false` kommen alle, die Reihenfolge bleibt erhalten. Die Liste zeigt das Datum neben dem Titel und die sichtbare Markierung „überfällig“; der Agent prüft Datumspflege, Status und beide Filter einschließlich leerer Trefferlisten end to end mit Playwright. Keine Eingabefelder zur Todo-Pflege, Sortierung, Erinnerungen, Styling-Arbeit, neuen Pakete oder dauerhafte Speicherung; gemäß Abstimmung keine Architekturentscheidung, kein ADR und keine Änderung an Containern, externen Systemen oder Modulabhängigkeiten.\n\n```text\n[ ] nur überfällige\n\nMilch kaufen    26.12.2026  überfällig\nRechnung        27.12.2026\nArchivieren ✓   26.12.2026\nLesen\n```\n\n```text\n[x] nur überfällige\n\nMilch kaufen    26.12.2026  überfällig\n```",
+      "created_at": "2026-12-27T16:46:52Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionale Fälligkeit im bestehenden Singleton-Store; eine gemeinsame UTC-Regel berechnet Überfälligkeit und Filter für API und Blazor-Liste bei der Abfrage.\n\n**Consequences**\n- Todo-Antworten enthalten `dueDate` und `isOverdue`; `GET /todos?overdue=true` liefert nur offene Todos mit vergangenem Termin, ohne Parameter oder mit `false` alle.\n- POST setzt das Datum; PATCH lässt es bei fehlendem Feld unverändert, ersetzt es durch ein Datum oder entfernt es mit `null`.\n- Die Liste zeigt Datum, „überfällig“ und das Kontrollkästchen „nur überfällige“; keine Bearbeitungsfelder oder Styling-Änderungen.\n\n**Possible side effects**\n- Streng prüfende API-Clients müssen die zwei zusätzlichen Antwortfelder akzeptieren.\n- Bereits geöffnete Seiten aktualisieren sich am UTC-Tageswechsel erst beim erneuten Rendern oder Laden.\n\n**Watch when testing**\n- 52 Tests bestehen: Datumsvalidierung, PATCH-Semantik, UTC-Mitternacht, Filter und gerenderte Liste; `git diff --check` ist sauber.\n- End to end vom Agent mit Playwright getestet: gemischte Termine/Status, beide Filter, Reihenfolge, Ändern/Entfernen, Erledigen/Wiederöffnen und leere Trefferliste; drei Screenshots außerhalb des Repositories, keine Browserfehler im abschließenden Lauf, App beendet.\n- Zurückgestellter kleiner Reviewpunkt: Test-Assertion für das Filter-`id` sollte Attributgrenzen prüfen; Label-Klick wurde end to end verifiziert.\n- Zurückgestellter kleiner Reviewpunkt: Zwei Test-Datumsvergleiche könnten mit expliziter InvariantCulture stabiler auf anderen Kalenderkulturen laufen; Produktionsformatierung ist invariant.\n\n**Decisions**\n- Gemäß Abstimmung kein ADR und keine Änderung von Containern, externen Systemen oder Modulabhängigkeiten.\n- Bestehende, nicht als ADR erfasste Entscheidung: gemeinsamer In-Memory-Singleton für API und Seite; Kandidat für spätere Dokumentation.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T16:56:44Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T16:43:40Z → 2026-12-27T16:57:04Z · Models: claude-sonnet-5-5, gpt-6.1-sol, gpt-6.3-astra\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 158078 | 39422 | 6130886 | 12736 | 6341122 | $1.588115 |\n\nSessions counted: codex:2026/12/27/rollout-2026-12-27T16-43-32-01a2b862-cb1f-7ef2-be8b-c9b61148f22d, codex:2026/12/27/rollout-2026-12-27T16-54-37-01a2b86c-f29a-7773-9c81-be008dd49b40, claude:cd8e7ece-4915-4dda-bbc2-8a0bc356f275\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-27T16:57:17Z"
+    }
+  ]
+}

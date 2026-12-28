@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 5,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff, including UTC semantics, null removal, 400 on invalid dates, the filter, the exact labels and the exact checkbox text.",
+    "scope": "The unrelated `.adw/project.json` `agentDev.discardPlan` change, a committed design doc and a committed Playwright script go beyond the feature, and the strict `overdue=false` → 400 rule was not requested.",
+    "tests": "The new store and API tests are thorough (UTC day boundaries, leap years, atomic patches, filter syntax, empty results, mocked time) plus an e2e script, and the only existing assertion changed was updated for the new fields.",
+    "conventions": "The change uses `ValidationError`, `data-testid` attributes, zero dependencies and test-first style, but the `.playwright` script in `test/` is a non-standard artifact.",
+    "architecture": "The overdue computation is centralised in the store with a defensive `view` copy and the API filters on it, but the filter is applied in `app.mjs` rather than in the store.",
+    "codeQuality": "The code is clear and handles edge cases (atomic update, stale-response guard, round-trip date validation), but the UI has no error handling for failed fetches, which the summary acknowledges."
+  },
+  "error": null
+}

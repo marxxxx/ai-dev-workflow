@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ADW_DIR, COMPOSE_FILES, CUSTOM_DIR, ENV_FILE, LAUNCHERS, PROJECT_FILE, README_FILE } from './constants.mjs';
+import { ADW_DIR, COMPOSE_FILES, ENV_FILE, LAUNCHERS, PROJECT_FILE, README_FILE } from './constants.mjs';
 import { readJson } from './config.mjs';
 import { ensureLine, renderDevcontainerFiles, replaceLine } from './container.mjs';
 import { DEFAULT_HARNESSES } from './harnesses.mjs';
@@ -18,7 +18,6 @@ export const LEGACY_MOVES = [
   ['compose.ai-dev.dind.yml', COMPOSE_FILES.dind],
   ['compose.ai-dev.dind-certs.yml', COMPOSE_FILES.dindCerts],
   ['.env.ai-dev', ENV_FILE],
-  ['agent-custom', CUSTOM_DIR],
 ];
 
 // Deleted: the generator writes the launchers (adw.sh, adw.ps1) itself now.

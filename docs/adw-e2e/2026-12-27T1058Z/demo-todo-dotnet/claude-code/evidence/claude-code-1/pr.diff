@@ -1,0 +1,523 @@
+diff --git a/.adw/project.json b/.adw/project.json
+index f63e7ad..681aced 100644
+--- a/.adw/project.json
++++ b/.adw/project.json
+@@ -19,5 +19,8 @@
+   ],
+   "skills": {
+     "show-me": true
++  },
++  "agentDev": {
++    "discardPlan": true
+   }
+ }
+diff --git a/docs/superpowers/specs/2026-12-27-faelligkeitsdatum-design.md b/docs/superpowers/specs/2026-12-27-faelligkeitsdatum-design.md
+new file mode 100644
+index 0000000..fb3ced1
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-27-faelligkeitsdatum-design.md
+@@ -0,0 +1,70 @@
++# Fälligkeitsdatum für Todos — Design
++
++Ticket: #1 (Gitea `adw/demo-todo`)
++
++## Intent
++
++Todos bekommen ein optionales Fälligkeitsdatum, damit man in der API und in der Liste sofort sieht,
++was liegen geblieben (überfällig) ist.
++
++## Regeln
++
++- `dueDate`: reines Datum ohne Uhrzeit, optional. JSON: `"dueDate": "2026-12-31"` oder `null`.
++- **Überfällig** = nicht erledigt **und** `dueDate` < heute, wobei „heute“ das UTC-Datum ist. Am
++  Fälligkeitstag selbst ist ein Todo noch nicht überfällig; erledigte Todos sind nie überfällig.
++- Ein Datum in der Vergangenheit darf gesetzt werden (ist dann sofort überfällig).
++- Ungültiges Datum (`"2026-13-45"`, `"morgen"`) → 400 `{"error": "..."}`.
++
++## API
++
++- Jedes Todo in allen Antworten: `{"id", "title", "done", "dueDate", "overdue"}`; `overdue` ist
++  berechnet.
++- `POST /todos`: optional `dueDate`.
++- `PATCH /todos/{id}`: `dueDate` fehlt → unverändert; `"dueDate": null` → entfernt; Datum → gesetzt.
++  Übrige Felder wie bisher.
++- `GET /todos?overdue=true` → nur überfällige; `?overdue=false` → nur nicht überfällige; ohne
++  Parameter → alle (wie heute); anderer Wert → 400.
++
++## Liste (`/`)
++
++- Hinter dem Titel das Datum (`2026-12-20`, `data-testid="todo-due-date"`) und bei überfälligen
++  Todos das Wort „überfällig“ (`data-testid="todo-overdue"`). Kein Styling.
++- Checkbox „nur überfällige“ (`data-testid="overdue-filter"`): angehakt → nur überfällige Todos.
++  Zustand nur auf der Seite (Circuit); nach Neuladen aus.
++- Reihenfolge unverändert (nach ID). Bearbeiten auf der Seite ist **nicht** Teil dieser Änderung.
++
++## Approaches
++
++- **A (gewählt): Regel und Uhr in `TodoStore`.** Der Store bekommt .NETs `TimeProvider`, berechnet
++  `overdue` beim Lesen und filtert (`List(bool? overdue)`). API und Liste nutzen dieselbe Methode;
++  die Regel existiert genau einmal. Tests setzen die Uhr fest (eigene `TimeProvider`-Unterklasse im
++  Testprojekt, kein neues Paket).
++- B: Store speichert nur das Datum, API und Liste rechnen selbst über einen Helfer. Verworfen: Uhr
++  und Filter an zwei Stellen, Liste und `?overdue=` könnten auseinanderlaufen.
++- Verworfen: `DateTime.UtcNow` direkt — Datumswechsel um Mitternacht nicht testbar.
++
++## Festgelegte Umsetzungsdetails
++
++- PATCH-Dreiwertigkeit über einen kleinen Typ `Optional<T>` mit JSON-Converter, der erkennt, ob
++  `dueDate` im Body steht.
++- Ungültige Daten/Query-Werte laufen über die bestehende 400-Abbildung (`BadHttpRequestException`).
++- `TimeProvider.System` als Singleton registriert.
++
++## Ziele / Nicht-Ziele
++
++- Ziel: Datum setzen/ändern/entfernen per API; Überfälliges in API (Feld + Filter) und Liste sehen.
++- Nicht-Ziele: Uhrzeiten/Zeitzonen pro Nutzer, Bearbeiten in der Liste, Sortierung nach Datum,
++  Styling, Erinnerungen.
++
++## Test & Abnahme
++
++- TDD mit xUnit: Store-Tests (Regel, Mitternachtsgrenze, Filter, PATCH-Fälle), API-Tests (Felder,
++  400er, Filter), Seiten-Tests (Datum, „überfällig“, Checkbox im HTML).
++- **Ende-zu-Ende durch den Agenten:** App starten, Todos mit vergangenem/heutigem/künftigem/keinem
++  Datum und einem erledigten überfälligen per API anlegen, in der Liste Datum und „überfällig“
++  prüfen, „nur überfällige“ anhaken und Filterung prüfen; Screenshots außerhalb des Repos.
++
++## Architektur
++
++- Keine Architekturentscheidung (ADR): Erweiterung der bestehenden API nach vorhandenen Konventionen.
++- Keine Architekturänderung: kein neuer Container, kein externes System, keine Modulgrenze.
+diff --git a/src/DemoTodo/Components/Pages/Home.razor b/src/DemoTodo/Components/Pages/Home.razor
+index 10e75f0..648f21d 100644
+--- a/src/DemoTodo/Components/Pages/Home.razor
++++ b/src/DemoTodo/Components/Pages/Home.razor
+@@ -6,11 +6,27 @@
+ 
+ <h1>Todos</h1>
+ 
++<label><input type="checkbox" data-testid="overdue-filter" @bind="_onlyOverdue" /> nur überfällige</label>
++
+ <ul data-testid="todo-list">
+-    @foreach (var todo in Store.List())
++    @foreach (var todo in Store.List(_onlyOverdue ? true : null))
+     {
+         <li data-testid="todo-item">
+             <span data-testid="todo-title">@todo.Title@(todo.Done ? " ✓" : "")</span>
++            @* Blazor drops whitespace between elements; the explicit spaces keep the words apart. *@
++            @if (todo.DueDate is { } dueDate)
++            {
++                @(" ")<span data-testid="todo-due-date">@dueDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)</span>
++            }
++            @if (todo.Overdue)
++            {
++                @(" ")<span data-testid="todo-overdue">überfällig</span>
++            }
+         </li>
+     }
+ </ul>
++
++@code {
++    // Page-only filter state: it lives as long as the circuit and is off after a reload.
++    private bool _onlyOverdue;
++}
+diff --git a/src/DemoTodo/Optional.cs b/src/DemoTodo/Optional.cs
+new file mode 100644
+index 0000000..39e00e1
+--- /dev/null
++++ b/src/DemoTodo/Optional.cs
+@@ -0,0 +1,41 @@
++using System.Text.Json;
++using System.Text.Json.Serialization;
++
++namespace DemoTodo;
++
++// A value that may be absent, as distinct from present-but-null: `default` means "not given".
++// Lets PATCH tell a missing field (keep) from an explicit null (clear).
++[JsonConverter(typeof(OptionalJsonConverterFactory))]
++public readonly record struct Optional<T>
++{
++    public Optional(T value)
++    {
++        Value = value;
++        HasValue = true;
++    }
++
++    public T Value { get; }
++
++    public bool HasValue { get; }
++}
++
++// The serializer only calls the converter for a property that is in the JSON, so an absent
++// property stays `default` (HasValue false) and a present one, null included, gets a value.
++public class OptionalJsonConverterFactory : JsonConverterFactory
++{
++    public override bool CanConvert(Type typeToConvert) =>
++        typeToConvert.IsGenericType && typeToConvert.GetGenericTypeDefinition() == typeof(Optional<>);
++
++    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
++        (JsonConverter)Activator.CreateInstance(
++            typeof(OptionalJsonConverter<>).MakeGenericType(typeToConvert.GetGenericArguments()[0]))!;
++
++    private class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
++    {
++        public override Optional<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
++            new(JsonSerializer.Deserialize<T>(ref reader, options)!);
++
++        public override void Write(Utf8JsonWriter writer, Optional<T> value, JsonSerializerOptions options) =>
++            JsonSerializer.Serialize(writer, value.Value, options);
++    }
++}
+diff --git a/src/DemoTodo/Program.cs b/src/DemoTodo/Program.cs
+index fd7934d..c6543f3 100644
+--- a/src/DemoTodo/Program.cs
++++ b/src/DemoTodo/Program.cs
+@@ -7,6 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
+ // Add services to the container.
+ builder.Services.AddRazorComponents()
+     .AddInteractiveServerComponents();
++builder.Services.AddSingleton(TimeProvider.System);
+ builder.Services.AddSingleton<TodoStore>();
+ // Malformed JSON bodies throw in every environment, so the handler below turns them into a 400.
+ builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+@@ -47,7 +48,8 @@ app.MapRazorComponents<App>()
+ app.MapGet("/health", () => new { ok = true });
+ 
+ var todos = app.MapGroup("/todos");
+-todos.MapGet("", (TodoStore store) => store.List());
++// ?overdue=true lists only overdue todos, ?overdue=false the rest; any other value is a 400.
++todos.MapGet("", (bool? overdue, TodoStore store) => store.List(overdue));
+ todos.MapPost("", (NewTodo input, TodoStore store) =>
+ {
+     var todo = store.Add(input);
+diff --git a/src/DemoTodo/TodoStore.cs b/src/DemoTodo/TodoStore.cs
+index c5509e1..07b88b0 100644
+--- a/src/DemoTodo/TodoStore.cs
++++ b/src/DemoTodo/TodoStore.cs
+@@ -2,27 +2,36 @@ using System.ComponentModel.DataAnnotations;
+ 
+ namespace DemoTodo;
+ 
+-public record Todo(int Id, string Title, bool Done);
++// Overdue is computed at read time: open, with a due date before today (UTC).
++public record Todo(int Id, string Title, bool Done, DateOnly? DueDate = null, bool Overdue = false);
+ 
+-public record NewTodo(string? Title);
++public record NewTodo(string? Title, DateOnly? DueDate = null);
+ 
+-public record TodoPatch(string? Title, bool? Done);
++// DueDate: absent keeps the date, an explicit null clears it.
++public record TodoPatch(string? Title, bool? Done, Optional<DateOnly?> DueDate = default);
+ 
+ // In-memory todo store, registered as a singleton: the API and the list page share it.
+-public class TodoStore
++public class TodoStore(TimeProvider timeProvider)
+ {
++    private record Entry(int Id, string Title, bool Done, DateOnly? DueDate);
++
+     private readonly Lock _lock = new();
+-    private readonly SortedDictionary<int, Todo> _todos = [];
++    private readonly SortedDictionary<int, Entry> _todos = [];
+     private int _nextId = 1;
+ 
+-    public IReadOnlyList<Todo> List()
++    public TodoStore() : this(TimeProvider.System) { }
++
++    // overdue: null lists all todos, true only overdue ones, false the rest.
++    public IReadOnlyList<Todo> List(bool? overdue = null)
+     {
+-        lock (_lock) return [.. _todos.Values];
++        var today = Today();
++        lock (_lock)
++            return [.. _todos.Values.Select(e => ToTodo(e, today)).Where(t => overdue is null || t.Overdue == overdue)];
+     }
+ 
+     public Todo? Get(int id)
+     {
+-        lock (_lock) return _todos.GetValueOrDefault(id);
++        lock (_lock) return _todos.TryGetValue(id, out var entry) ? ToTodo(entry, Today()) : null;
+     }
+ 
+     public Todo Add(NewTodo input)
+@@ -31,9 +40,9 @@ public class TodoStore
+         if (string.IsNullOrEmpty(title)) throw new ValidationException("title is required");
+         lock (_lock)
+         {
+-            var todo = new Todo(_nextId++, title, false);
+-            _todos[todo.Id] = todo;
+-            return todo;
++            var entry = new Entry(_nextId++, title, false, input.DueDate);
++            _todos[entry.Id] = entry;
++            return ToTodo(entry, Today());
+         }
+     }
+ 
+@@ -43,10 +52,15 @@ public class TodoStore
+         if (patch.Title is not null && title == "") throw new ValidationException("title must be a non-empty string");
+         lock (_lock)
+         {
+-            if (!_todos.TryGetValue(id, out var todo)) return null;
+-            todo = todo with { Title = title ?? todo.Title, Done = patch.Done ?? todo.Done };
+-            _todos[id] = todo;
+-            return todo;
++            if (!_todos.TryGetValue(id, out var entry)) return null;
++            entry = entry with
++            {
++                Title = title ?? entry.Title,
++                Done = patch.Done ?? entry.Done,
++                DueDate = patch.DueDate.HasValue ? patch.DueDate.Value : entry.DueDate,
++            };
++            _todos[id] = entry;
++            return ToTodo(entry, Today());
+         }
+     }
+ 
+@@ -54,4 +68,9 @@ public class TodoStore
+     {
+         lock (_lock) return _todos.Remove(id);
+     }
++
++    private DateOnly Today() => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
++
++    private static Todo ToTodo(Entry e, DateOnly today) =>
++        new(e.Id, e.Title, e.Done, e.DueDate, !e.Done && e.DueDate < today);
+ }
+diff --git a/tests/DemoTodo.Tests/FixedTimeProvider.cs b/tests/DemoTodo.Tests/FixedTimeProvider.cs
+new file mode 100644
+index 0000000..6e70b84
+--- /dev/null
++++ b/tests/DemoTodo.Tests/FixedTimeProvider.cs
+@@ -0,0 +1,9 @@
++namespace DemoTodo.Tests;
++
++// A clock the tests set by hand, so "today (UTC)" is deterministic.
++public class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
++{
++    public DateTimeOffset UtcNow { get; set; } = utcNow;
++
++    public override DateTimeOffset GetUtcNow() => UtcNow;
++}
+diff --git a/tests/DemoTodo.Tests/TodoApiTests.cs b/tests/DemoTodo.Tests/TodoApiTests.cs
+index f20e459..a27973e 100644
+--- a/tests/DemoTodo.Tests/TodoApiTests.cs
++++ b/tests/DemoTodo.Tests/TodoApiTests.cs
+@@ -1,26 +1,143 @@
+ using System.Net;
+ using System.Net.Http.Json;
+ using Microsoft.AspNetCore.Mvc.Testing;
++using Microsoft.AspNetCore.TestHost;
++using Microsoft.Extensions.DependencyInjection;
+ 
+ namespace DemoTodo.Tests;
+ 
+-// Every test starts its own app, so each one gets an empty store.
++// Every test starts its own app, so each one gets an empty store. The clock is fixed at
++// 2026-12-27 12:00 UTC, so "today" is 2026-12-27.
+ public class TodoApiTests : IDisposable
+ {
+-    private readonly WebApplicationFactory<Program> _factory = new();
++    private readonly WebApplicationFactory<Program> _factory = new WebApplicationFactory<Program>()
++        .WithWebHostBuilder(b => b.ConfigureTestServices(s =>
++            s.AddSingleton<TimeProvider>(new FixedTimeProvider(DateTimeOffset.Parse("2026-12-27T12:00:00Z")))));
+     private readonly HttpClient _client;
+ 
+     public TodoApiTests() => _client = _factory.CreateClient();
+ 
++    private Task<HttpResponseMessage> PostJson(string url, string json) =>
++        _client.PostAsync(url, new StringContent(json, null, "application/json"));
++
++    private Task<HttpResponseMessage> PatchJson(string url, string json) =>
++        _client.PatchAsync(url, new StringContent(json, null, "application/json"));
++
++    private async Task<int> Create(string json) =>
++        (await (await PostJson("/todos", json)).Content.ReadFromJsonAsync<Todo>())!.Id;
++
++    [Fact]
++    public async Task CreatesATodoWithADueDate()
++    {
++        var res = await PostJson("/todos", """{"title":"A","dueDate":"2026-12-20"}""");
++        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
++        Assert.Contains("\"dueDate\":\"2026-12-20\",\"overdue\":true", await res.Content.ReadAsStringAsync());
++    }
++
++    [Fact]
++    public async Task PatchClearsTheDueDateWithNull()
++    {
++        await Create("""{"title":"A","dueDate":"2026-12-20"}""");
++        var res = await PatchJson("/todos/1", """{"dueDate":null}""");
++        Assert.Contains("\"dueDate\":null", await res.Content.ReadAsStringAsync());
++    }
++
++    [Fact]
++    public async Task PatchWithoutDueDateKeepsIt()
++    {
++        await Create("""{"title":"A","dueDate":"2026-12-20"}""");
++        var res = await PatchJson("/todos/1", """{"done":false}""");
++        Assert.Contains("\"dueDate\":\"2026-12-20\"", await res.Content.ReadAsStringAsync());
++    }
++
++    [Fact]
++    public async Task PatchChangesTheDueDate()
++    {
++        await Create("""{"title":"A","dueDate":"2026-12-20"}""");
++        var res = await PatchJson("/todos/1", """{"dueDate":"2027-01-05"}""");
++        Assert.Contains("\"dueDate\":\"2027-01-05\",\"overdue\":false", await res.Content.ReadAsStringAsync());
++    }
++
++    [Fact]
++    public async Task FiltersByOverdue()
++    {
++        var openPast = await Create("""{"title":"A","dueDate":"2026-12-20"}""");
++        var future = await Create("""{"title":"B","dueDate":"2026-12-28"}""");
++        var none = await Create("""{"title":"C"}""");
++        var donePast = await Create("""{"title":"D","dueDate":"2026-12-20"}""");
++        await PatchJson($"/todos/{donePast}", """{"done":true}""");
++
++        var overdue = await _client.GetFromJsonAsync<Todo[]>("/todos?overdue=true");
++        Assert.Equal([openPast], overdue!.Select(t => t.Id));
++        var rest = await _client.GetFromJsonAsync<Todo[]>("/todos?overdue=false");
++        Assert.Equal([future, none, donePast], rest!.Select(t => t.Id));
++    }
++
++    [Theory]
++    [InlineData("2026-13-45")]
++    [InlineData("morgen")]
++    [InlineData("2026-12-31T10:00:00")]
++    public async Task RejectsAnInvalidDueDate(string dueDate)
++    {
++        var post = await PostJson("/todos", $$"""{"title":"A","dueDate":"{{dueDate}}"}""");
++        Assert.Equal(HttpStatusCode.BadRequest, post.StatusCode);
++        Assert.Contains("\"error\"", await post.Content.ReadAsStringAsync());
++
++        await Create("""{"title":"A"}""");
++        var patch = await PatchJson("/todos/1", $$"""{"dueDate":"{{dueDate}}"}""");
++        Assert.Equal(HttpStatusCode.BadRequest, patch.StatusCode);
++        Assert.Contains("\"error\"", await patch.Content.ReadAsStringAsync());
++    }
++
++    [Fact]
++    public async Task RejectsAnInvalidOverdueFilter()
++    {
++        var res = await _client.GetAsync("/todos?overdue=ja");
++        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
++    }
++
+     public void Dispose() => _factory.Dispose();
+ 
++    private async Task<string> PageHtml() => WebUtility.HtmlDecode(await _client.GetStringAsync("/"));
++
++    [Fact]
++    public async Task ThePageShowsDueDateAndOverdue()
++    {
++        await Create("""{"title":"A","dueDate":"2026-12-20"}""");
++        await Create("""{"title":"B","dueDate":"2026-12-28"}""");
++        var html = await PageHtml();
++        Assert.Contains("data-testid=\"todo-due-date\"", html);
++        Assert.Contains("2026-12-20", html);
++        Assert.Contains("2026-12-28", html);
++        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "data-testid=\"todo-overdue\""));
++        Assert.Contains("überfällig", html);
++    }
++
++    // Blazor drops whitespace between elements, so title, date and "überfällig" must be
++    // separated explicitly to read as words.
++    [Fact]
++    public async Task ThePageSeparatesTitleDueDateAndOverdue()
++    {
++        await Create("""{"title":"A","dueDate":"2026-12-20"}""");
++        var text = System.Text.RegularExpressions.Regex.Replace(await PageHtml(), "<[^>]+>", "");
++        Assert.Contains("A 2026-12-20 überfällig", text);
++    }
++
++    [Fact]
++    public async Task ThePageHasTheOverdueFilter()
++    {
++        var html = await PageHtml();
++        Assert.Contains("data-testid=\"overdue-filter\"", html);
++        Assert.Contains("nur überfällige", html);
++    }
++
+     [Fact]
+     public async Task CreatesAndListsTodos()
+     {
+         var created = await _client.PostAsJsonAsync("/todos", new { title = "Milch kaufen" });
+         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+         var list = await _client.GetStringAsync("/todos");
+-        Assert.Equal("""[{"id":1,"title":"Milch kaufen","done":false}]""", list);
++        Assert.Equal("""[{"id":1,"title":"Milch kaufen","done":false,"dueDate":null,"overdue":false}]""", list);
+     }
+ 
+     [Fact]
+diff --git a/tests/DemoTodo.Tests/TodoStoreTests.cs b/tests/DemoTodo.Tests/TodoStoreTests.cs
+index 25b31fb..93c7ab0 100644
+--- a/tests/DemoTodo.Tests/TodoStoreTests.cs
++++ b/tests/DemoTodo.Tests/TodoStoreTests.cs
+@@ -28,4 +28,69 @@ public class TodoStoreTests
+         Assert.Equal(todo with { Done = true }, store.Update(todo.Id, new TodoPatch(null, true)));
+         Assert.Null(store.Update(42, new TodoPatch("B", null)));
+     }
++
++    private static readonly DateOnly Dec01 = new(2026, 12, 1);
++    private static readonly DateOnly Dec27 = new(2026, 12, 27);
++    private static readonly DateOnly Dec31 = new(2026, 12, 31);
++
++    private static FixedTimeProvider Clock(string utc) => new(DateTimeOffset.Parse(utc));
++
++    [Fact]
++    public void AddStoresTheDueDate()
++    {
++        var todo = new TodoStore().Add(new NewTodo("A", Dec31));
++        Assert.Equal(Dec31, todo.DueDate);
++    }
++
++    [Fact]
++    public void OverdueFlipsAtUtcMidnight()
++    {
++        var clock = Clock("2026-12-27T23:59:59Z");
++        var store = new TodoStore(clock);
++        var todo = store.Add(new NewTodo("A", Dec27));
++        Assert.False(store.Get(todo.Id)!.Overdue);
++        clock.UtcNow = DateTimeOffset.Parse("2026-12-28T00:00:00Z");
++        Assert.True(store.Get(todo.Id)!.Overdue);
++    }
++
++    [Fact]
++    public void ADoneTodoIsNeverOverdue()
++    {
++        var store = new TodoStore(Clock("2026-12-28T12:00:00Z"));
++        var todo = store.Add(new NewTodo("A", Dec01));
++        Assert.True(todo.Overdue);
++        Assert.False(store.Update(todo.Id, new TodoPatch(null, true))!.Overdue);
++    }
++
++    [Fact]
++    public void ATodoWithoutDueDateIsNeverOverdue()
++    {
++        var store = new TodoStore(Clock("2026-12-28T12:00:00Z"));
++        Assert.False(store.Add(new NewTodo("A")).Overdue);
++    }
++
++    [Fact]
++    public void ListFiltersByOverdue()
++    {
++        var store = new TodoStore(Clock("2026-12-28T12:00:00Z"));
++        var a = store.Add(new NewTodo("A", Dec01));
++        var b = store.Add(new NewTodo("B", Dec31));
++        var c = store.Add(new NewTodo("C"));
++        var d = store.Add(new NewTodo("D", Dec01));
++        d = store.Update(d.Id, new TodoPatch(null, true))!;
++        Assert.Equal([a], store.List(true));
++        Assert.Equal([b, c, d], store.List(false));
++        Assert.Equal([a, b, c, d], store.List());
++    }
++
++    [Fact]
++    public void PatchSetsChangesAndClearsTheDueDate()
++    {
++        var store = new TodoStore();
++        var id = store.Add(new NewTodo("A")).Id;
++        Assert.Equal(Dec27, store.Update(id, new TodoPatch(null, null, new Optional<DateOnly?>(Dec27)))!.DueDate);
++        Assert.Equal(Dec31, store.Update(id, new TodoPatch(null, null, new Optional<DateOnly?>(Dec31)))!.DueDate);
++        Assert.Equal(Dec31, store.Update(id, new TodoPatch("B", null))!.DueDate);
++        Assert.Null(store.Update(id, new TodoPatch(null, null, new Optional<DateOnly?>(null)))!.DueDate);
++    }
+ }

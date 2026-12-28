@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff, including UTC semantics, 400 on invalid dates, and the 'nur überfällige' control.",
+    "scope": "The diff adds an unrequested error banner and error handling in the list page, a committed design doc under docs/superpowers, and a .adw/project.json change. It also adds `?overdue=false` and changes PATCH atomicity.",
+    "tests": "The API tests are thorough: boundary days, done todos, clearing the date, invalid dates, filters and PATCH. No existing tests were weakened. The UI is only checked with string matches on the HTML, so the list page's JS behaviour has no automated test.",
+    "conventions": "The code uses ValidationError mapped to 400, adds data-testid on new elements, has no dependencies and uses the repo's test style. TDD cannot be verified from the diff, and the committed design doc is outside the repo's usual layout.",
+    "architecture": "The overdue logic lives in one place in the store, with an injectable clock and a view function. Query parsing stays in app.mjs and the UI only consumes the computed field.",
+    "codeQuality": "The code is clean and handles edge cases such as UTC dates, leap days and atomic PATCH. The date validation has a redundant Date.parse check, and the stale-request guard in render adds a bit of complexity."
+  },
+  "error": null
+}
