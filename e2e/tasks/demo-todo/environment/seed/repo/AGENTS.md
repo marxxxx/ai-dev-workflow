@@ -23,5 +23,5 @@ npm start    # serves the list page at http://localhost:3000/ (PORT overrides)
 - Base URL: `http://localhost:3000` — the todo list page is `/`; the JSON API is under `/todos`.
 - Locators: every UI element tests rely on carries a `data-testid` attribute (existing:
   `todo-list`, `todo-item`, `todo-title`); give new elements one too.
-- Drive the UI with the Playwright MCP tools; save screenshots outside the repository.
+- Drive the UI with the Playwright MCP tools.
 - Stop: kill the background `npm start` process.

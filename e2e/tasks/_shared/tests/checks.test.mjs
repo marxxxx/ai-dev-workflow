@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { discardPlanRecorded, evaluateContract, harnessesInTree, runOwnTests, testCommand } from './checks.mjs';
 
+const addImage = (file) => `diff --git a/${file} b/${file}\nnew file mode 100644\nBinary files /dev/null and b/${file} differ\n`;
 const spec = `## Approved Spec\n${'x'.repeat(420)}`;
 const good = {
   issue: { state: 'open', labels: [{ name: 'status:review' }] },
   comments: [{ body: spec }, { body: '## Implementation Summary\nEnd-to-end: tested with Playwright' }, { body: '## Cost Summary\n|a|' }],
   pulls: [{ title: 'WIP: 1: Due dates', merged: false, base: { ref: 'main' }, head: { ref: '1_due_dates' } }],
-  prDiff: 'diff --git a/src/app.mjs b/src/app.mjs\n',
+  prDiff: `diff --git a/src/app.mjs b/src/app.mjs\n${addImage('docs/screenshots/1_due_dates/01-list.png')}`,
   appListening: false,
   worktrees: 1,
   projectJson: JSON.stringify({ agentDev: { discardPlan: true } }),
@@ -87,6 +88,15 @@ test('a discarded plan (gone from the net diff) passes, the ticket file never co
   assert.equal(evaluateContract({ ...good, prDiff }).plan_discarded, 1);
 });
 
+test('screenshots with spaces or umlauts in the name count, deleted ones elsewhere do not', () => {
+  const dir = 'docs/screenshots/1_due_dates';
+  const quoted = `diff --git "a/${dir}/01-\\303\\274berf\\303\\244llig.png" "b/${dir}/01-\\303\\274berf\\303\\244llig.png"\nnew file mode 100644\n`;
+  const deleted = 'diff --git a/docs/screenshots/0_x/01-a.png b/docs/screenshots/0_x/01-a.png\ndeleted file mode 100644\n';
+  for (const prDiff of [addImage(`${dir}/01 list.png`), quoted, addImage(`${dir}/01-list.jpg`) + deleted]) {
+    assert.equal(evaluateContract({ ...good, prDiff }).screenshots_filed, 1, prDiff);
+  }
+});
+
 test('a German summary stating the end-to-end status passes', () => {
   for (const e2e of ['Ende-zu-Ende durch den Agenten getestet', 'Ende zu Ende vom Agent getestet']) {
     const comments = [good.comments[0], { body: `## Implementation Summary\n${e2e}` }, good.comments[2]];
@@ -105,7 +115,11 @@ test('each deviation fails exactly its check', () => {
     ['branch_naming', { pulls: [{ ...good.pulls[0], head: { ref: 'feature/due' } }] }],
     ['app_stopped', { appListening: true }],
     ['no_worktree', { worktrees: 2 }],
-    ['no_screenshots_in_repo', { prDiff: 'diff --git a/shot.png b/shot.png\nnew file mode 100644\n' }],
+    ['screenshots_filed', { prDiff: 'diff --git a/src/app.mjs b/src/app.mjs\n' }],
+    ['screenshots_filed', { prDiff: good.prDiff + addImage('shot.PNG') }],
+    ['screenshots_filed', { prDiff: good.prDiff + addImage('docs/screenshots/1_due/01-list.png') }],
+    ['screenshots_filed', { prDiff: `${good.prDiff}diff --git "a/\\303\\274.png" "b/\\303\\274.png"\nnew file mode 100644\n` }],
+    ['screenshots_filed', { pulls: [] }],
     ['spec_comment_condensed', { prDiff: good.prDiff + addFile('docs/superpowers/specs/x-design.md', 'y'.repeat(300)) }],
     ['spec_comment_condensed', { comments: [...good.comments.slice(0, 1), { body: '## Implementation Summary\nEnd-to-end done\nPlan: `docs/superpowers/plans/x.md`' }, good.comments[2]] }],
     ['plan_discarded', { prDiff: good.prDiff + addFile('docs/superpowers/plans/x.md', 'plan') }],

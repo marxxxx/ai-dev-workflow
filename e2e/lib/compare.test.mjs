@@ -24,6 +24,12 @@ test('a dropped check rate is worse, and the fingerprint diff names the change',
   assert.deepEqual(r.fingerprintDiff, [{ key: 'adw.sha', from: 'a', to: 'b' }]);
 });
 
+test('a check the candidate no longer has gives no signal; one that failed still does', () => {
+  const base = run([trial({ checks: { spec_comment: 1, retired: 1 } })]);
+  assert.deepEqual(compareRuns(base, run([trial()]), TH).signals, []);
+  assert.equal(compareRuns(base, run([trial({ checks: { spec_comment: 1, retired: 0 } })]), TH).verdict, 'worse');
+});
+
 test('token rise with overlapping ranges is inconclusive, disjoint ranges are worse', () => {
   const base = run([trial({ tokens: { total: 100 } }), trial({ tokens: { total: 400 } })]);
   const overlap = run([trial({ tokens: { total: 300 } }), trial({ tokens: { total: 500 } })]);

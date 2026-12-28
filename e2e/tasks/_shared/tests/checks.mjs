@@ -14,6 +14,15 @@ export function addedText(diff, fileRe) {
     .join('\n');
 }
 
+// The images `diff` adds (new, renamed or copied files), as paths; a path git quotes keeps its escapes.
+export function addedImages(diff) {
+  return diff.split(/^diff --git /m).slice(1).map((chunk) => {
+    const header = chunk.split(/^@@ /m)[0];
+    const file = /^new file mode /m.test(header) ? /^"?a\/(.+?)"? "?b\/\1"?$/m.exec(header) : /^(?:rename|copy) to "?(.+?)"?$/m.exec(header);
+    return file?.[1] ?? '';
+  }).filter((file) => /\.(png|jpe?g|webp|gif)$/i.test(file));
+}
+
 // True when a .adw/project.json text records the adw skill's remembered "discard the plan" answer.
 export function discardPlanRecorded(projectJson) {
   try { return JSON.parse(projectJson)?.agentDev?.discardPlan === true; } catch { return false; }
@@ -42,6 +51,8 @@ export function evaluateContract({ issue, comments, pulls, prDiff, appListening,
   const summary = bodies.find((b) => starts(b, 'Implementation Summary')) ?? '';
   const pr = pulls.length === 1 ? pulls[0] : null;
   const specFile = addedText(prDiff, /\bspecs\/[\w.-]+\.md$/);
+  // The ticket changes the list page: its screenshots are in the branch's folder, and no image is anywhere else.
+  const images = addedImages(prDiff);
   const ok = (v) => (v ? 1 : 0);
   return {
     ticket_open: ok(issue.state === 'open'),
@@ -57,7 +68,7 @@ export function evaluateContract({ issue, comments, pulls, prDiff, appListening,
     pr_title_naming: ok(/^WIP:\s*1: \S/.test(pr?.title ?? '')),
     app_stopped: ok(!appListening),
     no_worktree: ok(worktrees === 1),
-    no_screenshots_in_repo: ok(!/^diff --git a\/\S+\.(png|jpe?g|webp|gif) /mi.test(prDiff)),
+    screenshots_filed: ok(images.length > 0 && images.every((f) => f.startsWith(`docs/screenshots/${pr?.head?.ref}/`))),
     plan_discarded: ok(!PLAN_IN_DIFF.test(prDiff) && plansLeft.length === 0),
     plan_choice_recorded: ok(discardPlanRecorded(projectJson)),
     architecture_unchanged: ok(!ARCHITECTURE_IN_DIFF.test(prDiff)),
