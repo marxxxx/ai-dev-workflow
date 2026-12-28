@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff, including the PATCH semantics for a missing field versus null, the UTC rule, and the 400 responses.",
+    "scope": "The change stays on the feature, but it also edits `.adw/project.json` and commits a design doc under `docs/superpowers`, neither of which the ticket asked for.",
+    "tests": "The tests are thorough on the store, the API, the Optional converter and the rendered page, and they use a frozen clock. Nothing tests that ticking the checkbox filters the list in the interactive circuit. The one existing exact-JSON assertion was updated to match the new fields, not weakened.",
+    "conventions": "It adds no packages, gives new UI elements `data-testid`s, and keeps validation in the store and the existing 400 mapping. The inline `style` colour and the fully qualified Regex calls in the tests are slightly off-idiom.",
+    "architecture": "The filter and overdue logic live in the store and are shared by the API and the page, and the clock is injected through `TimeProvider`. Carrying a computed `Overdue` on the stored record, with `WithOverdue` applied on every read, is somewhat awkward.",
+    "codeQuality": "The code is compact and handles the edges: the date boundary, done todos, null versus absent, and invalid input. The Optional type and its reflection-based converter factory are a bit heavy but justified, and the `TimeProvider?` default on the `TodoStore` constructor is a small smell."
+  },
+  "error": null
+}

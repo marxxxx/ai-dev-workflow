@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff, including PATCH/null removal, 400s for invalid dates, the UTC overdue rule, the API filter, and the list-page display, marker and checkbox.",
+    "scope": "The change stays on the ticket, but it also adds a `.adw/project.json` `discardPlan` setting and a design doc under docs/, which are workflow artifacts rather than requested changes.",
+    "tests": "The API tests are thorough (invalid dates, leap day, overdue boundaries, filter, bad filter values) and use an injected clock. The UI is only checked for the presence of the checkbox and its label, not the due-date display or the marker. The one existing test was updated only to expect the two new fields.",
+    "conventions": "It uses no dependencies, throws ValidationError for 400s, gives new UI elements data-testid attributes, and follows the existing test style.",
+    "architecture": "The overdue logic lives in one place in the store, with an injectable clock. The app only parses the query parameter, and the page reuses the API filter.",
+    "codeQuality": "Validation runs before any mutation, and the Date.UTC round-trip handles years 0–99. The page's render() can race and show a stale list when the checkbox is toggled quickly (the agent noted this), and it has no fetch error handling."
+  },
+  "error": null
+}

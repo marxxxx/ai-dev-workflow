@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: optional dueDate, change and clear via PATCH, 400 on invalid dates, the overdue filter, due date display, the 'überfällig' marker and the 'nur überfällige' control.",
+    "scope": "The feature code stays in scope, but the diff also includes an unrelated .adw/project.json change (agentDev.discardPlan) and a committed design doc under docs/superpowers.",
+    "tests": "API tests cover validation, leap years, clearing the date, the overdue boundary, done todos, atomic patch rejection and the filter. The UI filter and rendering are only checked with HTML regexes in the unit tests, because they were exercised by hand in Playwright. Existing assertions were updated for the new fields, not weakened.",
+    "conventions": "It uses ValidationError → 400, adds data-testid on the new elements, stays zero-dependency and follows TDD. One line in the tests is long.",
+    "architecture": "Validation and overdue computation live in the store and the filter in the route handler, which matches the existing layering. The UI filter is client-side on data already loaded, as the spec says.",
+    "codeQuality": "The code is clear, the Date.UTC round-trip handles impossible dates, and update validates the whole patch before applying it. Minor nits: the date check is duplicated in add and update (error message and check), and `typeof` for undefined or non-string types is handled implicitly."
+  },
+  "error": null
+}

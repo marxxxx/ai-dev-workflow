@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 4,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven ACs, but the 30 February case isn't tested explicitly, and the 400 message is generic, which the summary admits as deferred.",
+    "scope": "The diff includes an unrelated `.adw/project.json` change (`discardPlan`) and a committed design doc under `docs/`; the feature itself stays within the spec.",
+    "tests": "Store tests with a fixed clock (UTC boundary, done, filter, set/keep/clear) and API tests are good, and the existing assertion was only updated for the new fields; the checkbox filter has no automated test, and there is no PATCH 400 test or impossible-date test.",
+    "conventions": "It adds no packages, uses data-testid on the new elements and follows TDD, but AGENTS.md isn't updated with the new testids and the error message is generic.",
+    "architecture": "The overdue rule lives in one place in the store, the page uses the store directly, and the clock comes from DI via TimeProvider; the custom Optional<T> converter is somewhat heavy but self-contained.",
+    "codeQuality": "The code is readable and handles edge cases correctly (today is not overdue, done is never overdue, null versus absent), though `HandleNull` with `Deserialize<T>()!` and the `time ?? TimeProvider.System` default are slightly clumsy."
+  },
+  "error": null
+}

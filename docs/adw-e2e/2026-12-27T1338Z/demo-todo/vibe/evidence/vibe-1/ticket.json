@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Fälligkeitsdatum `dueDate` (reines Datum, `YYYY-MM-DD`), setzbar beim Anlegen (POST /todos) und änderbar/löschbar per PATCH /todos/:id (`null` löscht). Ungültige Daten (falsches Format oder kein echtes Kalenderdatum wie der 30.02.) werden mit HTTP 400 abgelehnt. Jedes Todo-JSON enthält ein server-seitig berechnetes `overdue`. Über `GET /todos?overdue=true` filtern API-Konsumenten auf die überfälligen Todos (nicht erledigt, Datum vor heute UTC). Die Listenseite zeigt Fälligkeitsdatum und „überfällig\"-Hinweis sowie ein Bedienelement „nur überfällige\" (nur überfällige Todos sichtbar). Nicht gebaut werden: Uhrzeiten, Sortierung nach Fälligkeit, ein Eingabeformular auf der Seite, Persistenz. Kein ADR, keine Architekturänderung; End-to-End-Test durch den Agenten in der laufenden App (Playwright).\n\nTodo-JSON (API + Liste):\n\n```json\n{\n  \"id\": 1,\n  \"title\": \"Milch kaufen\",\n  \"done\": false,\n  \"dueDate\": \"2026-12-20\",\n  \"overdue\": true\n}\n```\n\nÜberfällig-Logik und API-Filter:\n\n```text\nheuteUtc  = new Date().toISOString().slice(0, 10)        // YYYY-MM-DD, UTC\noverdue   = dueDate != null && !done && dueDate < heuteUtc\n\nvalidDueDate(s) = s matches /^\\d{4}-\\d{2}-\\d{2}$/\n                  && Date.UTC-Roundtrip reproduziert (y, m, d)   // 30.02. → 400\n\nGET /todos                  → alle Todos\nGET /todos?overdue=true     → nur { done: false, dueDate < heuteUtc }\n```\n\nListenseite:\n\n```diff\n <h1>Todos</h1>\n+<label><input type=\"checkbox\" data-testid=\"filter-overdue\"> nur überfällige</label>\n <ul data-testid=\"todo-list\"></ul>\n```\n\n```diff\n <li data-testid=\"todo-item\">\n   <span data-testid=\"todo-title\">Milch kaufen</span>\n+  <span data-testid=\"todo-due-date\">fällig: 20.12.2026</span>\n+  <span data-testid=\"todo-overdue\">überfällig</span>   // nur wenn todo.overdue\n </li>\n```",
+      "created_at": "2026-12-27T13:42:55Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `dueDate` (optional `YYYY-MM-DD`, real calendar date via `Date.UTC` round-trip; `null` clears) is validated in `src/store.mjs` on POST and PATCH; invalid values throw `ValidationError` → HTTP 400. `update` validates the whole patch first, so a rejected PATCH changes nothing.\n- Every todo JSON carries `dueDate` plus a server-computed `overdue` (`dueDate < today UTC && !done`), decorated on all store read paths.\n- `GET /todos?overdue=true` returns only overdue todos; any other value does not filter.\n- The list page renders `fällig: DD.MM.YYYY`, an `überfällig` marker and a `nur überfällige` checkbox (client-side filter); all new elements carry `data-testid`.\n\n**Consequences**\n- Todo JSON gains two additive fields (`dueDate`, `overdue`); existing fields, routes and status codes are unchanged.\n- New query parameter `overdue` on `GET /todos`.\n\n**Possible side effects**\n- API consumers see the two new fields; clients using local time may disagree with the UTC-based `overdue` flag.\n- `overdue` is computed per read, so it flips at UTC midnight without any write.\n\n**Watch when testing**\n- Boundary: `dueDate` == today is not overdue (strict `<`); done todos and todos without a date are never overdue.\n- 30.02. / 29.02. in non-leap years → 400; 2028-02-29 → 201.\n- End-to-end: tested by the agent in the running app (Playwright on `data-testid` locators, curl API probes, screenshots outside the repo, app stopped afterwards); `npm test` 11/11.\n\n**Decisions**\n- No ADR and no `docs/architecture/` change (agreed: a new field is neither).\n- Unrecorded decision relied on: server-side `overdue` against UTC today (approach A) — candidate to backfill as an ADR if the team wants it recorded.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2 (draft)",
+      "created_at": "2026-12-27T14:03:52Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T13:39:56Z → 2026-12-27T14:03:19Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 18 | 1,325 | 178,272 | 27,227 | 206,842 | 0.14 |\n\nSessions counted: claude:5ef730d7-a7f0-44d5-8133-073e11448fe4\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones. Note: ccusage does not read Mistral Vibe sessions, so the Vibe session that ran this work is not counted in these numbers.",
+      "created_at": "2026-12-27T14:03:56Z"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum (reines Datum, `YYYY-MM-DD`): beim Anlegen setzbar, per `PATCH` änderbar, mit `null` entfernbar. Ungültige Daten (falsches Format oder kein echtes Kalenderdatum wie 2026-02-30) liefern HTTP 400; vergangene Daten sind erlaubt. Jede API-Antwort enthält neben `dueDate` das berechnete Feld `overdue` (Datum vor heute UTC und nicht erledigt); `GET /todos?overdue=true` filtert auf überfällige Todos. Die Listenseite zeigt Datum (`todo-due`) und Überfällig-Marker (`todo-overdue`) und bietet ein Bedienelement „nur überfällige\" (`filter-overdue`), das nur überfällige Todos anzeigt. Ausdrücklich nicht im Scope: Sortierung, Erinnerungen, Styling, Zeitanteil im Datum, Bearbeiten auf der Listenseite. Keine Architekturentscheidung (nur neues optionales Feld an der bestehenden Ressource), daher kein ADR und keine Änderung an docs/architecture.\n\n```diff\n src/store.mjs\n   add({ title, dueDate })\n+  validateDueDate()     // \"YYYY-MM-DD\" + echtes Kalenderdatum, sonst ValidationError\n   update(id, patch)     // dueDate änderbar, null löscht\n+  list({ overdue })     // ?overdue=true filtert serverseitig\n+  toResponse(todo)      // + dueDate, + overdue = dueDate < today(UTC) && !done\n\n src/app.mjs\n   GET /todos            // wertet Query-Parameter \"overdue\" aus\n\n public/index.html\n+  <label><input type=\"checkbox\" data-testid=\"filter-overdue\"> nur überfällige</label>\n   <li data-testid=\"todo-item\">\n     <span data-testid=\"todo-title\">…</span>\n+    <span data-testid=\"todo-due\">fällig 2026-12-30</span>   // nur wenn gesetzt\n+    <span data-testid=\"todo-overdue\">überfällig</span>       // nur wenn overdue\n```\n\nBeispiele: `POST /todos {\"title\":\"Milch kaufen\",\"dueDate\":\"2026-12-20\"}` → `201 {…, \"dueDate\":\"2026-12-20\", \"overdue\":true}`; `GET /todos?overdue=true` → nur überfällige; `PATCH /todos/1 {\"dueDate\":null}` → Datum entfernt; `POST /todos {\"title\":\"x\",\"dueDate\":\"2026-02-30\"}` → `400`.",
+      "created_at": "2026-12-27T14:10:02Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `dueDate` (optional `YYYY-MM-DD` string or `null`) added to the in-memory store in `src/store.mjs`; strict calendar validation (`validateDueDate`: format regex + `Date.UTC` round-trip, rejects e.g. 2026-02-30) throws `ValidationError` → HTTP 400; PATCH validates the whole patch before applying, so a rejected patch never partially mutates a todo.\n- `overdue` is computed once server-side (`isOverdue`: `dueDate < today(UTC) && !done`) and included via `store.toResponse()` in every todo response (list, get, create, patch).\n- `GET /todos?overdue=true` filters server-side; any other value returns the full list (`src/app.mjs`).\n- List page (`public/index.html`) renders `todo-due` (\"fällig …\") and `todo-overdue` (\"überfällig\") from the server-computed flag and adds a \"nur überfällige\" checkbox (`filter-overdue`) that refetches `/todos?overdue=true`.\n\n**Consequences**\n- API responses are additively extended with `dueDate` and `overdue` (no field removed or renamed).\n- Invalid due dates return 400 on POST and PATCH; `null` clears the date.\n\n**Possible side effects**\n- Clients asserting exact response shapes (deep equality) will see the two new fields.\n- `overdue` flips at midnight UTC by recomputation on each response (in-memory store, no persistence).\n\n**Watch when testing**\n- Calendar edge cases (2026-02-30, leap days); dueDate == today is not overdue; done + past date is not overdue.\n- End-to-end: tested by the agent in the running app (Playwright, PORT=3000) — list rendering, overdue marker, \"nur überfällige\" filter, 400 on invalid date; screenshots outside the repo (`/tmp/e2e-todo-list-*.png`); server stopped afterwards.\n\n**Decisions**\n- No ADR: only a new optional field on the existing resource (agreed with the user); `docs/architecture/` untouched.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T14:19:26Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T14:06:57Z → 2026-12-27T14:19:19Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 12 | 1181 | 118510 | 10280 | 129983 | 0.0648 |\n\nSessions counted: claude:e3c3d95b-19aa-411f-a26c-e481767eeaeb\nUSD is a local ccusage estimate. ccusage does not read Mistral Vibe sessions — Vibe sessions are not counted, so the numbers do not cover this run. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-27T14:19:29Z"
+    }
+  ]
+}

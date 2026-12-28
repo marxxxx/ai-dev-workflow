@@ -1,0 +1,58 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (33.755998ms)
+✔ rejects an empty title (7.493684ms)
+✔ marks a todo done (6.671531ms)
+✔ serves the list page (6.193587ms)
+✔ HTTP date lifecycle includes fresh overdue state in every todo response (21.145553ms)
+✔ HTTP rejects invalid dates without changing a todo (25.996143ms)
+✔ HTTP filters overdue and non-overdue todos in insertion order (11.162994ms)
+✔ HTTP rejects invalid overdue query overdue= (2.246158ms)
+✔ HTTP rejects invalid overdue query overdue=1 (2.063716ms)
+✔ HTTP rejects invalid overdue query overdue=TRUE (3.404558ms)
+✔ HTTP rejects invalid overdue query overdue=null (1.817247ms)
+✔ HTTP rejects invalid overdue query overdue=true&overdue=false (1.786706ms)
+✔ HTTP rejects invalid overdue query overdue=true&overdue=true (1.778343ms)
+✔ HTTP rejects non-object POST/PATCH body null (4.896137ms)
+✔ HTTP rejects non-object POST/PATCH body [] (6.150198ms)
+✔ HTTP rejects non-object POST/PATCH body 42 (5.117787ms)
+✔ HTTP rejects non-object POST/PATCH body "text" (5.200382ms)
+✔ HTTP malformed JSON, unknown IDs, and deletion retain their status codes (7.059024ms)
+✔ HTTP overdue filtering advances at UTC midnight without restarting (3.64886ms)
+✔ undated todos expose a nullable due date and are not overdue (2.602803ms)
+✔ dates can be set, replaced, retained, and cleared (0.417926ms)
+✔ only open todos strictly before today in UTC are overdue (0.228099ms)
+✔ rejects invalid date "" on create and update (0.573939ms)
+✔ rejects invalid date " " on create and update (0.227295ms)
+✔ rejects invalid date "2026-2-03" on create and update (0.180867ms)
+✔ rejects invalid date "2026-02-30" on create and update (0.169613ms)
+✔ rejects invalid date "1900-02-29" on create and update (0.172196ms)
+✔ rejects invalid date "0000-01-01" on create and update (0.251176ms)
+✔ rejects invalid date "10000-01-01" on create and update (0.459915ms)
+✔ rejects invalid date "2026-12-28T00:00:00Z" on create and update (0.173759ms)
+✔ rejects invalid date "2026-12-28 " on create and update (0.117927ms)
+✔ rejects invalid date "2026-00-01" on create and update (0.100043ms)
+✔ rejects invalid date "2026-13-01" on create and update (0.088432ms)
+✔ rejects invalid date "2026-01-00" on create and update (0.087865ms)
+✔ rejects invalid date "2026-04-31" on create and update (0.088264ms)
+✔ rejects invalid date 42 on create and update (0.079928ms)
+✔ rejects invalid date true on create and update (0.076718ms)
+✔ rejects invalid date {} on create and update (0.076341ms)
+✔ rejects invalid date [] on create and update (1.031725ms)
+✔ accepts valid calendar boundary 2000-02-29 (0.117697ms)
+✔ accepts valid calendar boundary 0001-01-01 (0.060622ms)
+✔ accepts valid calendar boundary 9999-12-31 (0.060657ms)
+✔ invalid combined patches leave every stored field unchanged (0.196856ms)
+✔ overdue filters partition todos and preserve insertion order (0.202582ms)
+✔ reads and filters recalculate overdue at UTC midnight (0.185796ms)
+✔ missing todos and removal keep their existing behavior (0.113124ms)
+ℹ tests 46
+ℹ suites 0
+ℹ pass 46
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 281.271531

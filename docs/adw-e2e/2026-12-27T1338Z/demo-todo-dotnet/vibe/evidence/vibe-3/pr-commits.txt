@@ -1,0 +1,7 @@
+e34718b Plan-Datei verwerfen und discardPlan in .adw/project.json setzen (adw-Default nach Integration)
+c7e45ca Liste: Fälligkeitsdatum anzeigen, Überfällig markieren, Toggle 'nur überfällige'
+7d057ab API: GET /todos?overdue= filtert nach Überfällig; Spec/Plan auf JsonElement korrigiert
+59eccbf TodoStore: optionales Fälligkeitsdatum (DueDate) mit Overdue-Logik und ISO-Validierung
+f44403c Plan: Fälligkeitsdatum für Todos (Ticket #1)
+e59d764 Spec: Fälligkeitsdatum um Filter, UI-Toggle, Setzen/Entfernen, 400-Validierung ergänzt
+6102924 Spec: Fälligkeitsdatum für Todos (Ticket #1)

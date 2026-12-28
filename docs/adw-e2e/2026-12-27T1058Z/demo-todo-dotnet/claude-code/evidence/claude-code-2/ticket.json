@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (reiner Kalendertag, `\"YYYY-MM-DD\"`), das per `POST /todos` gesetzt und per `PATCH /todos/{id}` geändert (`\"dueDate\": \"…\"`) oder entfernt (`\"dueDate\": null`) wird; fehlt das Feld im PATCH, bleibt das Datum unverändert. Jede API-Antwort enthält zusätzlich `overdue`: wahr, wenn das Datum vor dem heutigen **UTC-Tag** liegt und das Todo nicht erledigt ist (heute fällig ist nicht überfällig). `GET /todos?overdue=true|false` filtert danach; ungültige Datums- oder Filterwerte ergeben HTTP 400 `{\"error\": \"...\"}`. Die Liste unter `/` zeigt das Datum und eine Markierung „überfällig“ und hat eine Checkbox „nur überfällige“, die sofort nur überfällige Todos zeigt (Zustand wird nicht gespeichert). Nicht enthalten: Uhrzeit, ein Formular zum Bearbeiten in der Liste, Sortierung, Datumsbereichs-Filter, Erinnerungen.\n\n```text\nPATCH /todos/{id}  dueDate fehlt               → Datum bleibt\n                   \"dueDate\": \"2027-01-15\"     → Datum gesetzt/geändert\n                   \"dueDate\": null             → Datum entfernt\n                   \"dueDate\": \"2026-13-45\"     → 400 {\"error\": ...}\n\nGET /todos?overdue=true   → nur überfällige\nGET /todos?overdue=false  → nur nicht überfällige\n\noverdue = dueDate gesetzt UND dueDate < heute (UTC) UND nicht erledigt\n```\n\n```diff\n <h1>Todos</h1>\n+<label><input type=\"checkbox\" data-testid=\"filter-overdue\"> nur überfällige</label>\n <ul data-testid=\"todo-list\">\n   <li data-testid=\"todo-item\">\n     <span data-testid=\"todo-title\">Steuer machen</span>\n+    <span data-testid=\"todo-due\">2026-12-20</span>\n+    <span data-testid=\"todo-overdue\">überfällig</span>\n```\n\nKeine Architekturentscheidung (ADR) und keine Architekturänderung. Der Agent testet Ende zu Ende im Browser.",
+      "created_at": "2026-12-27T11:50:04Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- `Todo` hat ein optionales `DueDate` (`DateOnly?`); `overdue` wird im `TodoStore` bei jedem Lesen berechnet (Datum < heutiger UTC-Tag und nicht erledigt), „heute“ kommt aus einem injizierten `TimeProvider`.\n- PATCH unterscheidet „Feld fehlt“ von `null` über einen kleinen `Optional<T>`-Typ mit System.Text.Json-Konverter (kein neues Paket).\n- `GET /todos?overdue=true|false` und die Checkbox „nur überfällige“ nutzen dieselbe Filterlogik im Store.\n\n**Consequences**\n- Jede Todo-Antwort enthält jetzt `dueDate` (oder `null`) und `overdue`.\n- Ungültige Datums- oder Filterwerte geben HTTP 400 `{\"error\": \"...\"}`.\n- Die Liste zeigt Datum, Markierung „überfällig“ und die Checkbox (`todo-due`, `todo-overdue`, `filter-overdue`).\n\n**Possible side effects**\n- Clients, die exaktes JSON vergleichen, sehen zwei neue Felder.\n- Die 400-Meldungen sind generisch (nennen C#-Parameter, nicht `dueDate`/Format).\n\n**Watch when testing**\n- `GET /todos?overdue=` (leerer Wert) gibt 400, nicht „alle“.\n- Eine offene Seite aktualisiert sich nicht bei API-Änderungen oder Tageswechsel; Neuladen zeigt den aktuellen Stand.\n- Ende zu Ende vom Agenten getestet (Playwright): Markierung nur beim offenen vergangenen Todo, Checkbox filtert und stellt wieder her, `?overdue=true` stimmt überein, PATCH `dueDate: null` entfernt Datum und Markierung; Screenshots liegen lokal beim Agenten.\n\n**Decisions**\n- Keine ADR (Erweiterung nach bestehenden Konventionen), keine Architekturänderung.\n- Backfill-Kandidat: „heute“ = UTC-Kalendertag für alle datumsbezogenen Regeln.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T11:59:45Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T11:47:59Z → 2026-12-27T11:59:28Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 14 | 1,210 | 143,659 | 9,738 | 154,621 | 0.07 |\n\nSessions counted: claude:1cc5a5c2-d908-46c4-8fac-48f61532e52e\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.\nIncomplete: ccusage found only this one session; the main adw session (claude-opus-5-5) and the review subagent (opus) do not appear in its data, so the actual cost of this run is higher than shown.",
+      "created_at": "2026-12-27T11:59:45Z"
+    }
+  ]
+}

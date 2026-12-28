@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the diff, and the spec adds precise rules for UTC, the filter, validation and the empty and error states.",
+    "scope": "Non-object JSON bodies now return 400, the overdue=false filter is new, and there are unrelated edits to .adw/project.json and a committed spec doc, none of which the acceptance criteria ask for.",
+    "tests": "Store and HTTP tests are thorough (validation, atomic patches, UTC midnight, filters) and no existing test was weakened, but the page's rendering and filter behaviour is only checked with static HTML regexes.",
+    "conventions": "The change keeps to AGENTS.md: zero dependencies, ValidationError mapped to 400, data-testid on every new element, and tests written alongside the code.",
+    "architecture": "Overdue logic sits in the store with an injectable clock and the app only parses the query and delegates, though the shared `present()` helper and a hand-rolled query check add some ceremony.",
+    "codeQuality": "The code is clear and handles edge cases well (strict date check, atomic update, stale-response guard in the page), but the page clears the list on every filter change and the date validation is slightly redundant."
+  },
+  "error": null
+}

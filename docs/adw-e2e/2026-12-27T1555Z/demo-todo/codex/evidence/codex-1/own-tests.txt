@@ -1,0 +1,32 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (63.104244ms)
+✔ rejects an empty title (12.648711ms)
+✔ marks a todo done (11.485456ms)
+✔ serves the list page (8.606694ms)
+✔ returns due dates and derived status throughout the todo lifecycle (35.957597ms)
+✔ invalid due dates return 400 and invalid updates leave every field unchanged (32.972136ms)
+✔ filters only unfinished past dates and preserves insertion order (26.712293ms)
+✔ rejects invalid and repeated overdue query parameters (14.347837ms)
+✔ filtered reads change when the current UTC day changes (6.929047ms)
+✔ browser check refuses existing data without changing it (8.873625ms)
+✔ browser check cleans up only its own fixtures when it fails (20.471021ms)
+✔ test/overdue.browser.mjs (82.283498ms)
+✔ defaults to no due date and ignores client-supplied overdue (3.822724ms)
+✔ derives overdue only for unfinished dates before the current UTC day (0.900485ms)
+✔ sets, preserves and clears due dates on update (0.418209ms)
+✔ validates actual calendar days including century leap years and year bounds (3.912013ms)
+✔ invalid multi-field patches cannot partially mutate a todo (0.952577ms)
+✔ recalculates overdue after UTC midnight for reads, filters and mutations (0.693785ms)
+✔ uses the UTC date even when the clock has a different offset (0.343807ms)
+✔ returned snapshots cannot corrupt stored fields or overdue state (0.329443ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 437.475908

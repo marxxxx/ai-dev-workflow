@@ -1,0 +1,8 @@
+ce72351 chore: discard completed plan and remember preference
+a938cec docs: record completed plan and review validation
+5a0f9b7 test: protect existing todos during browser checks
+a805c84 feat: show due dates and filter overdue todos
+be2c5df feat: add due dates and overdue API filter
+79011a7 docs: approve due date scope and add implementation plan
+a7f120e docs: include overdue API and list filters in design
+9f2a20a docs: draft due date design for ticket 1

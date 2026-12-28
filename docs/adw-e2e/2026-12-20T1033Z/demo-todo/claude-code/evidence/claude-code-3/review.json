@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven ACs are covered by the spec and the diff: dueDate on POST/PATCH with null to clear, 400 on invalid dates, the overdue filter, and the due date, \"überfällig\" and \"nur überfällige\" on the list page.",
+    "scope": "The diff includes unrelated changes: a .adw/project.json agentDev.discardPlan edit, a committed design doc, and a PATCH atomicity refactor (disclosed in the summary but not requested).",
+    "tests": "Store and API tests cover the boundaries well: due today, done todos, UTC offsets, impossible and out-of-range dates, the filter, and PATCH clearing. The list page is only checked for static HTML strings, and the rendering behaviour was verified by hand with Playwright, not in an automated test.",
+    "conventions": "It uses ValidationError mapped to 400, zero dependencies, data-testid on new elements, TDD-style node:test tests, and the repo's comment style; the only deviation is the extra docs file.",
+    "architecture": "The overdue rule and the date validation live in the store with an injectable clock, the app layer only parses the query parameter, and createApp stays backward-compatible.",
+    "codeQuality": "The code is clean and correct at the edges, with date round-trip validation and copies returned from the store. Minor issues are the stale-render race on rapid checkbox toggling (acknowledged, not fixed) and no handling of fetch errors in the page."
+  },
+  "error": null
+}

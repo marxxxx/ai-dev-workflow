@@ -2,19 +2,16 @@
 // dispatch table and the deterministic smokeCheck over the field sets we emit.
 
 import path from 'node:path';
-import { CUSTOM_DIR, bannerText } from './constants.mjs';
+import { bannerText } from './constants.mjs';
 import { dq, yamlScalar } from './serialize.mjs';
 
-function banner(unit, commentStyle) {
-  const type = unit.kind === 'agent' ? 'agents' : 'skills';
-  // A customized unit is generated from the package *and* the project's custom files, so point
-  // editors at those — hand-edits to the generated file are still caught by `check`.
-  const text = bannerText(unit.customized ? `${CUSTOM_DIR}/${type}/${unit.name}` : '');
+function banner(commentStyle) {
+  const text = bannerText();
   if (commentStyle === 'toml' || commentStyle === 'yaml') return `# ${text}`;
   return `<!-- ${text} -->`;
 }
 
-function frontmatterDoc(unit, fields, body) {
+function frontmatterDoc(fields, body) {
   const lines = ['---'];
   for (const [key, value] of fields) {
     if (Array.isArray(value)) {
@@ -25,7 +22,7 @@ function frontmatterDoc(unit, fields, body) {
     }
   }
   lines.push('---');
-  return lines.join('\n') + '\n' + banner(unit, 'html') + '\n' + body;
+  return lines.join('\n') + '\n' + banner('html') + '\n' + body;
 }
 
 function renderClaudeAgent(unit, body) {
@@ -36,7 +33,7 @@ function renderClaudeAgent(unit, body) {
     ['model', cfg.model],
     ['tools', cfg.tools],
   ];
-  return [{ path: path.join('.claude', 'agents', `${unit.name}.md`), content: frontmatterDoc(unit, fields, body) }];
+  return [{ path: path.join('.claude', 'agents', `${unit.name}.md`), content: frontmatterDoc(fields, body) }];
 }
 
 function renderClaudeSkill(unit, body) {
@@ -44,12 +41,12 @@ function renderClaudeSkill(unit, body) {
     ['name', unit.manifest.name],
     ['description', unit.manifest.description],
   ];
-  return [{ path: path.join('.claude', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(unit, fields, body) }];
+  return [{ path: path.join('.claude', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) }];
 }
 
 function renderCodexAgent(unit, body) {
   const cfg = unit.manifest.platforms.codex;
-  const lines = [banner(unit, 'toml')];
+  const lines = [banner('toml')];
   lines.push(`name = ${dq(unit.manifest.name)}`);
   lines.push(`description = ${dq(unit.manifest.description)}`);
   if (cfg.nickname_candidates) {
@@ -72,7 +69,7 @@ function renderOpenCodeAgent(unit, body) {
     ['mode', cfg.mode],
     ['model', cfg.model],
   ];
-  return [{ path: path.join('.opencode', 'agents', `${unit.name}.md`), content: frontmatterDoc(unit, fields, body) }];
+  return [{ path: path.join('.opencode', 'agents', `${unit.name}.md`), content: frontmatterDoc(fields, body) }];
 }
 
 function renderOpenCodeSkill(unit, body) {
@@ -80,7 +77,7 @@ function renderOpenCodeSkill(unit, body) {
     ['name', unit.manifest.name],
     ['description', unit.manifest.description],
   ];
-  return [{ path: path.join('.opencode', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(unit, fields, body) }];
+  return [{ path: path.join('.opencode', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) }];
 }
 
 /** The `.agents/skills/<name>/SKILL.md` that Codex and Vibe both read: one builder, so the two cannot drift. */
@@ -89,7 +86,7 @@ function agentsSkillFile(unit, body) {
     ['name', unit.manifest.name],
     ['description', unit.manifest.description],
   ];
-  return { path: path.join('.agents', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(unit, fields, body) };
+  return { path: path.join('.agents', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) };
 }
 
 function renderVibeSkill(unit, body) {
@@ -103,7 +100,7 @@ function renderCodexSkill(unit, body) {
     throw new Error(`Skill ${unit.name}: codex platform requires an "interface" descriptor in manifest.json`);
   }
   const yamlLines = [
-    banner(unit, 'yaml'),
+    banner('yaml'),
     'interface:',
     `  display_name: ${dq(iface.display_name)}`,
     `  short_description: ${dq(iface.short_description)}`,

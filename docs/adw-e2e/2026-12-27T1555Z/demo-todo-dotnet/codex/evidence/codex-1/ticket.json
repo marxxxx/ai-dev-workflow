@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Fälligkeitsdatum als Kalendertag ohne Uhrzeit (`dueDate`, ISO `yyyy-MM-dd` oder null); `isOverdue` ist genau dann wahr, wenn das Todo offen und sein Datum vor dem heutigen UTC-Tag liegt. POST setzt das Datum optional; PATCH lässt es bei ausgelassenem Feld unverändert, setzt es mit einem Datum und entfernt es mit null; ungültige Werte liefern HTTP 400 im vorhandenen Fehlerformat. `GET /todos?overdue=true` liefert nur überfällige Todos, ohne Parameter oder mit false alle; die Liste bekommt eine zunächst ausgeschaltete Checkbox „nur überfällige“, zeigt Datumswerte als `dd.MM.yyyy` und kennzeichnet passende Todos exakt mit „überfällig“. Die Umsetzung umfasst TDD sowie End-to-End-Prüfung beider Filter und Datumszustände durch den Agenten; zusätzliche Editoren, weitere Filter, Sortierung und Persistenz sind nicht enthalten. Es handelt sich gemäß Nutzerentscheidung um keine Architekturentscheidung und keine Änderung von Containern, externen Systemen oder Modulabhängigkeiten; es gibt keine ADR und keine Änderung der Architekturdokumentation.\n\n```text\n[ ] nur überfällige\n\nMilch kaufen     Fällig: 26.12.2026  überfällig\nBericht senden   Fällig: 27.12.2026\nRechnung zahlen ✓ Fällig: 26.12.2026\nIdeen sammeln\n\nNach Einschalten des Filters (heute: 27.12.2026 UTC):\n\n[x] nur überfällige\n\nMilch kaufen     Fällig: 26.12.2026  überfällig\n```",
+      "created_at": "2026-12-27T16:27:53Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionale Kalendertage mit strenger ISO-Validierung; der gemeinsame Store berechnet den Überfällig-Status anhand des UTC-Tages.\n- API und interaktive Liste verwenden denselben Überfällig-Filter.\n\n**Consequences**\n- Todo-Antworten enthalten `dueDate` und `isOverdue`; `GET /todos?overdue=true` liefert nur überfällige Todos.\n- PATCH behält ein ausgelassenes Datum bei und entfernt es bei `null`. Die Liste zeigt `dd.MM.yyyy`, „überfällig“ und die Checkbox „nur überfällige“.\n\n- Der abgearbeitete Plan ist entfernt; `agentDev.discardPlan=true` speichert die gewünschte Vorgabe.\n\n**Possible side effects**\n- Clients mit strengem Antwortschema müssen die zusätzlichen JSON-Felder berücksichtigen.\n\n**Watch when testing**\n- Heute fällige, erledigte und undatierte Todos bleiben außerhalb des Überfällig-Filters. Änderungen über die API erscheinen auf bereits offenen Seiten nach Neuladen.\n- Agent hat End-to-End mit Playwright geprüft: beide Filter, Maus/Tastatur, Datumsänderung und -entfernung, Erledigen/Wiederöffnen, leere Trefferliste und Zurücksetzen. Keine Browserfehler oder -warnungen; Screenshots außerhalb des Repositories: `/tmp/ticket-1-all-todos.png`, `/tmp/ticket-1-overdue-filter.png`, `/tmp/ticket-1-empty-filter.png`.\n- `dotnet test`: 49 Tests bestanden; `git diff --check` und unabhängiger Review ohne Befund.\n\n**Decisions**\n- Keine ADR und keine Änderung der Architekturdokumentation, wie vereinbart.\n- Kandidat zur späteren Dokumentation einer bestehenden Entscheidung: API und Blazor-Seite teilen sich den In-Memory-Singleton direkt.\n\nTicket: #1\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T16:37:31Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T16:23:39Z → 2026-12-27T16:38:03Z · Models: claude-sonnet-5-5, gpt-6.1-sol, gpt-6.3-astra\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 171,050 | 41,216 | 7,246,979 | 9,359 | 7,468,604 | 1.762531 |\n\nSessions counted: codex:2026/12/27/rollout-2026-12-27T16-23-29-01a2b850-703e-7f23-9f73-79e51a33c2fc, codex:2026/12/27/rollout-2026-12-27T16-35-09-01a2b85b-1f35-7340-81a7-4ea7c29ec2aa, claude:846891f1-5783-44de-9ca3-ac03e37efebc\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-27T16:38:03Z"
+    }
+  ]
+}

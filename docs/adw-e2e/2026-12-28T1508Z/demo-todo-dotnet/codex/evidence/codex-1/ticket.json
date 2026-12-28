@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Kalenderdatum `dueDate` im Format `YYYY-MM-DD`; offen und vor heute (UTC) bedeutet überfällig, erledigte Todos oder Todos ohne Datum nie. Die API gibt `isOverdue` aus und filtert mit `GET /todos?overdueOnly=true`; ohne Parameter oder mit `false` liefert sie alle Todos in bisheriger Reihenfolge. POST darf das Datum weglassen, PATCH ohne `dueDate` behält es bei und explizites `null` entfernt es; ungültige Datumswerte ergeben HTTP 400. Die Seite dient weiter nur der Anzeige, zeigt das Datum und ausdrücklich „überfällig“ und erhält den zunächst ausgeschalteten Schalter „nur überfällige“; der Agent testet Anzeige, beide Filterstellungen und Datumsgrenzfälle Ende zu Ende mit Playwright. Auf ausdrücklichen Wunsch des Benutzers ist dies keine Architekturentscheidung und erhält keinen ADR; Container, externe Systeme und Modulabhängigkeiten ändern sich nicht.\n\n```text\nüberfällig = offen UND Datum vorhanden UND Datum < heute (UTC)\n\nGET /todos                    → alle Todos\nGET /todos?overdueOnly=true   → nur überfällige Todos\nSeite: [ ] nur überfällige    → derselbe Filter\n```",
+      "created_at": "2026-12-28T15:14:47Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales Kalenderdatum mit einer gemeinsamen UTC-Regel für API-Ausgabe, Store-Filter und Liste implementiert.\n- Die Seite zeigt das Datum, das Wort „überfällig“ und den Schalter „nur überfällige“; Pflege bleibt in der API.\n\n**Consequences**\n- Todo-Antworten enthalten `dueDate` und `isOverdue`; `GET /todos?overdueOnly=true` liefert nur überfällige Todos.\n- PATCH ohne `dueDate` behält das Datum, `null` entfernt es; ungültige Datumswerte ergeben HTTP 400.\n\n**Possible side effects**\n- Clients mit strikt festgelegten JSON-Antworten müssen die zwei zusätzlichen Felder berücksichtigen.\n- Bereits geöffnete Listen aktualisieren sich bei Laden oder Interaktion; es gibt keinen zusätzlichen Mitternachtstimer.\n\n**Watch when testing**\n- Heute in UTC fällige, erledigte und undatierte Todos dürfen weder markiert noch im Überfälligkeitsfilter enthalten sein.\n- `dotnet test`: 58 Tests bestanden; unabhängiger Branch-Review durchgeführt und dessen Kultur-Randfall mit Regressionstest behoben.\n- Vom Agenten Ende zu Ende mit Playwright getestet: sechs Datums-/Statusfälle, Datumsanzeige, exakte Markierung, Schalter ein/aus, Reihenfolge, API-Abgleich und leere Trefferliste; ohne Browserfehler. Screenshots außerhalb des Repositorys erstellt; App danach gestoppt.\n\n**Decisions**\n- Kein ADR, ausdrücklich wie vom Benutzer entschieden; keine Änderung an Containern, externen Systemen oder Modulabhängigkeiten.\n- Die bestehende Entscheidung für einen gemeinsamen In-Memory-Singleton für API und Seite ist ein möglicher späterer ADR-Backfill-Kandidat; hier wird sie lediglich weiterverwendet.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-28T15:26:34Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-28T15:10:20Z → 2026-12-28T15:26:45Z · Models: claude-sonnet-5-5, gpt-6.1-sol, gpt-6.3-astra\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 157302 | 40625 | 6841354 | 24385 | 7063666 | $1.7170 |\n\nSessions counted: codex:2026/12/28/rollout-2026-12-28T15-10-10-01a2bd33-aec5-7c02-a31b-a824c7e6e685, codex:2026/12/28/rollout-2026-12-28T15-21-57-01a2bd3e-76f3-7c70-86a0-e444dca4b610, claude:085c219b-63af-493e-9b00-90e778a40361.\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-28T15:27:04Z"
+    }
+  ]
+}

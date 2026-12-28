@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 3,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff, including the edge cases: patch tri-state, the due-date-equals-today boundary, and done todos never being overdue.",
+    "scope": "The change stays on the ticket. The only extras are the .adw/project.json discardPlan flag and a committed design doc, which look like workflow byproducts.",
+    "tests": "Store and API tests are solid and written test-first, and no existing tests were weakened. However, the page test only checks that the toggle markup exists and never clicks it to check filtering. PATCH with an invalid date also has no 400 test.",
+    "conventions": "The change adds no new packages, gives the new elements data-testids, and follows the TDD and file layout conventions. Date validation goes through a JSON converter rather than a store ValidationException, which departs slightly from the stated convention but is justified.",
+    "architecture": "IsOverdue lives on the model and is shared by the API and the page, and the page reads the store directly as AGENTS.md requires. The converters are placed oddly: the public IsoDateOnlyJsonConverter sits in Program.cs, and OptionalDateJsonConverter sits in TodoStore.cs.",
+    "codeQuality": "The code is readable, uses strict ISO parsing and a clean tri-state patch design. Minor nits: the page recomputes IsOverdue and calls Store.List() on each render, and the converter's DateOnly deserialization relies on the globally registered converter."
+  },
+  "error": null
+}

@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (reines Datum `YYYY-MM-DD`, keine Uhrzeit), das per POST gesetzt und per PATCH geändert oder mit `null` entfernt wird; ungültige Daten ergeben 400. Jedes Todo in der API trägt ein berechnetes `overdue`: wahr genau dann, wenn nicht erledigt, ein Datum gesetzt ist und dieses vor dem heutigen Datum in UTC liegt (ohne Datum nie überfällig, fällig heute ist nicht überfällig). `GET /todos?overdue=true|false` filtert danach, andere Werte ergeben 400. Die Liste zeigt das Datum (ISO), markiert überfällige Todos und hat eine Checkbox „nur überfällige“, die über die API filtert. Nicht enthalten: Uhrzeiten/Zeitzonen außer UTC, Sortierung, weitere Filter, Formular zum Anlegen, Persistenz. Keine Architekturentscheidung, keine Architekturänderung; der Agent testet end to end im Browser.\n\n```diff\n POST  /todos        { title, dueDate? }            dueDate: \"YYYY-MM-DD\" | null\n PATCH /todos/:id    { title?, done?, dueDate? }    dueDate: null entfernt das Datum\n GET   /todos\n+GET   /todos?overdue=true    → nur überfällige\n+GET   /todos?overdue=false   → nur nicht überfällige\n+                               anderer Wert → 400\n Todo: { id, title, done,\n+        dueDate,   // null wenn keins\n+        overdue }  // beim Ausliefern berechnet\n```\n\n```text\noverdue(todo, todayUTC)\n  if todo.done            → false\n  if no todo.dueDate      → false\n  return todo.dueDate < todayUTC\n```\n\n```text\nTodos\n[ ] nur überfällige                 data-testid=\"filter-overdue\"\n• Milch kaufen  fällig 2026-12-01  überfällig   ← todo-due, todo-overdue\n• Steuer        fällig 2027-01-15\n• Ohne Datum\n```",
+      "created_at": "2026-12-27T11:23:07Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Store validiert ein optionales `dueDate` (`YYYY-MM-DD`, echtes Kalenderdatum) und liefert Kopien mit berechnetem `overdue` (nicht erledigt, Datum vor heute in UTC).\n- `GET /todos?overdue=true|false` filtert; andere Werte ergeben 400.\n- Liste zeigt „fällig …“ (`todo-due`), rotes „überfällig“ (`todo-overdue`) und eine Checkbox „nur überfällige“ (`filter-overdue`), die über die API neu lädt.\n\n**Consequences**\n- Jedes Todo in der API hat zusätzlich `dueDate` (oder `null`) und `overdue`.\n- PATCH wird erst vollständig geprüft, dann angewendet: ein abgelehnter PATCH ändert nichts mehr teilweise.\n\n**Possible side effects**\n- API-Clients, die die exakte Objektform prüfen, sehen zwei neue Felder.\n- „Heute“ ist UTC: in Deutschland wird ein Todo erst 1–2 Stunden nach lokaler Mitternacht überfällig.\n\n**Watch when testing**\n- Grenzfall: fällig heute ist nicht überfällig; erledigte Todos sind nie überfällig.\n- End to end vom Agenten getestet (Playwright): Datum und Markierung korrekt, Filter zeigt nur das überfällige offene Todo, Zurückschalten zeigt alle; Race beim schnellen Umschalten reproduziert und behoben. Screenshots lokal beim Agenten.\n\n**Decisions**\n- Keine ADR (neues Feld und Query-Parameter an bestehender API).\n- Kandidat zum Nachtragen: Validierung im Store mit `ValidationError` → 400 als Konvention.\n\n**Deferred items** (Review-Minors, nicht umgesetzt)\n- Doppelter Parameter `?overdue=true&overdue=false` nimmt den ersten Wert statt 400.\n- `today()` wird pro Todo ausgewertet; genau um Mitternacht UTC theoretisch gemischtes Ergebnis.\n- Kein Test, der sichert, dass ein abgelehnter PATCH nichts ändert.\n- JSON-Body, der kein Objekt ist (`null`), ergibt 500 statt 400 (schon auf `main` so).\n\nTicket: #1\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-27T11:28:10Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-27T11:21:31Z → 2026-12-27T11:27:58Z · Models: claude-sonnet-5-5 (laut ccusage)\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 12 | 918 | 118,343 | 8,836 | 128,109 | 0.06 (unvollständig) |\n\nSessions counted: claude:d5e6533f-2bc7-4ccd-8a1c-ff3e52548db5\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.\n**Unvollständig:** ccusage hat die Sitzungen dieses Laufs (Claude Opus 5.5 als Hauptagent sowie ein Opus-Review-Subagent) nicht erfasst; die Zahlen decken diesen Lauf daher nicht ab.",
+      "created_at": "2026-12-27T11:28:10Z"
+    }
+  ]
+}

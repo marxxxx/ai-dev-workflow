@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2026-12-26\"} returned 201 and the todo carried dueDate \"2026-12-26\", a date with no time. A POST without dueDate returned 201 with dueDate null, so the field is optional.",
+    "AC2": "PATCH /todos/4 with {\"dueDate\":\"2026-01-01\"} returned 200 and the new date. PATCH with {\"dueDate\":null} returned 200 and dueDate null, so the date was removed. PATCH /todos/2 with {\"dueDate\":\"2025-01-01\"} also returned 200 and changed the date.",
+    "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with dueDate \"27.12.2026\" returned 400. PATCH with dueDate \"2026-13-01\" returned 400. All three responses carried the error message 'dueDate must be a valid YYYY-MM-DD date or null'.",
+    "AC4": "Today in UTC is 2026-12-27. GET /todos?overdue=true returned only todo 1 (due 2026-12-26, not done) and todo 2 (due 2025-01-01, not done). It excluded the todo due today, the todo with no due date, and the done todo due 2020-01-01. That done todo had been overdue:true before PATCH {\"done\":true} and overdue:false afterwards. The todo due 2026-12-28 was not overdue until I moved its date to 2025-01-01.",
+    "AC5": "The page at / showed 'Fällig: 2026-12-26', 'Fällig: 2025-01-01', 'Fällig: 2026-12-27' and 'Fällig: 2020-01-01' next to the matching todos. The todo with no due date showed none.",
+    "AC6": "In the page snapshot, 'überfällig' appeared only on 'past' (due 2026-12-26) and on the todo due 2025-01-01. The todo due today, the todo with no due date, and the done todo 'donepast ✓' had no marker.",
+    "AC7": "The page has a checkbox labelled 'nur überfällige'. After I clicked it, the list showed only the two overdue todos, 'past' and the one due 2025-01-01. The other three todos disappeared."
+  },
+  "error": null
+}

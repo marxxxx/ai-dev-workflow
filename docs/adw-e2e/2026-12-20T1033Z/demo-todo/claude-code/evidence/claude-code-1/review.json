@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and the diff together cover every acceptance criterion: create, change and clear a due date, a 400 for invalid dates, the UTC overdue rule with its API filter, and the due date, \"überfällig\" marker and \"nur überfällige\" toggle in the list.",
+    "scope": "The change is focused; the only extras are the atomic-PATCH fix, a small adjacent change that the dueDate validation makes natural, plus a .adw/project.json tweak and a committed design doc.",
+    "tests": "Store and API tests cover overdue edge cases, date validation, clearing the date, the filter and atomic PATCH, and the existing shape test was extended rather than weakened. The UI is only checked by HTML string matching and there is no PATCH-over-HTTP test.",
+    "conventions": "The change uses ValidationError mapped to 400, adds data-testid attributes as AGENTS.md asks, adds no dependencies, and follows the existing test style.",
+    "architecture": "The overdue rule lives in one place in the store, with an injectable clock; the app layer only parses the query parameter, and the page stays a thin client.",
+    "codeQuality": "The code is clean and the calendar-date validation is correct; the one flaw is the fast-toggle race in render(), which can show a stale list and which the agent acknowledged and deferred."
+  },
+  "error": null
+}

@@ -35,7 +35,7 @@ node agent-src/generate.mjs refresh  --root <project>  # move the Dev Container 
 `agent-src/` is the single source of truth. Everything the generator writes into a consuming project
 (`.claude/`, `.codex/`, `.opencode/`, `.agents/`, the launchers `adw.sh`, `adw.ps1` and `.adw/launch.mjs`, plus
 the merged `.mcp.json` / `.codex/config.toml` / `.vibe/config.toml` for azure-devops) is generated; files carry a `DO NOT EDIT` banner. Change behavior in `agent-src/`:
-a unit's `body.md`, `manifest.json`, `overlays/<platform>.md`, or an `includes/*.md`.
+a unit's `body.md`, `manifest.json`, or an `includes/*.md`.
 
 ## Rule 2: keep the `package.json` `files` allowlist in sync
 
@@ -65,9 +65,8 @@ pipeline: **config → tokens → units → renderers → outputs**.
   result into dotted `{{tokens}}`.
 - **`tokens.mjs`** — `{{token}}` substitution. **Unresolved tokens throw** (fail-closed), re-checked
   over every output in the pipeline.
-- **`units.mjs`** — loads units from `agent-src/{agents,skills}/<name>/`, layering a consuming
-  project's optional `.adw/custom/` (`body.md` overrides, `append.md` appends). Body order: package
-  body (or override) → platform overlay → project append.
+- **`units.mjs`** — loads units (`body.md` + `manifest.json`) from `agent-src/{agents,skills}/<name>/`. Every
+  harness and every project gets the same body; a project's own rules belong in its `AGENTS.md`.
 - **`renderers.mjs`** — `RENDERERS[kind][platform]`; emits Markdown+frontmatter (Claude/OpenCode),
   `.toml` (Codex agents) or `.agents/skills/…` + `openai.yaml` (Codex skills). `smokeCheck` validates
   required fields.
@@ -77,11 +76,12 @@ pipeline: **config → tokens → units → renderers → outputs**.
   goes. azure-devops also merges an `ado` MCP server into `.mcp.json` / `.codex/config.toml` / `.vibe/config.toml`.
 - **`upgrade.mjs`** — the `upgrade` command's explicit list of generated files and `.adw/project.json`
   keys that earlier versions wrote and the current one no longer does. It deletes a file only if the
-  file carries the banner of that exact unit. When you remove or rename a unit, include, or project
+  file carries the banner of that exact unit; the one exception is `.adw/custom/` (dropped in v0.50; `agent-custom/` in the
+  old layout), which goes whole, each file named. When you remove or rename a unit, include, or project
   key, add the old one there. `upgrade` is the documented command for every version bump.
 - **`layout.mjs`** — everything adw owns in a project lives in `.adw/` (paths in `constants.mjs`); the launchers
   `adw.sh` / `adw.ps1` stay at the root. It migrates the old root layout (`ai-project.json`, `compose.ai-dev*.yml`,
-  `AI-DEV.md`, `.env.ai-dev`, `agent-custom/`) for `upgrade`, which runs it first and then the compose migration
+  `AI-DEV.md`, `.env.ai-dev`) for `upgrade`, which runs it first and then the compose migration
   (`devcontainer-migrate.mjs`); the old `ai-dev.sh`/`.ps1` are in `LEGACY_DELETES` (the launchers are generated now).
   `generate`, `check`, `init` and `adw e2e` refuse a project that still has the old layout or `.adw/compose.yml`.
   When you rename or move a project file, add the old path to `LEGACY_MOVES` / `LEGACY_REWRITES` (or
@@ -228,8 +228,7 @@ allowed only in `e2e/agents/` (Harbor custom agents). See `docs/adw-e2e/README.m
   during development, no implementation details; those belong in commit messages.
 - **Zero runtime dependencies** — don't add packages.
 - **LF line endings** everywhere.
-- Shared guidance goes in `body.md`; `overlays/<platform>.md` only for genuinely platform-specific
-  mechanics (none today).
+- Guidance goes in `body.md`, written so that it holds for every harness.
 - A consuming project's `AGENTS.md` / `CLAUDE.md` are hand-owned and never generated; the `adw` skill's
   optional e2e check reads its End-to-end testing section instead of shipping start/stop scripts.
 

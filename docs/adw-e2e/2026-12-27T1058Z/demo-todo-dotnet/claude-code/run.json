@@ -1,0 +1,494 @@
+{
+  "schema": 2,
+  "task": "demo-todo-dotnet",
+  "harness": "claude-code",
+  "fingerprint": {
+    "adw": {
+      "version": "0.49.0",
+      "sha": "26be3356a149086aa67a7cd561eb39318172c9ba",
+      "dirty": true
+    },
+    "skill": {
+      "claude": "6311110be1fcb4ed556992909050f26dfb43b98210f302b802cea5bae3477da0",
+      "codex": null,
+      "opencode": null,
+      "includes": "607227626153304f5b3c50774d23bff532b226a5a609f8826ef1c86e6f01b482:1cb9cf509dc555cbf0e0df7fa16116b75bfa7bead2bc8e79b63dc2339e666583"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-dotnet:latest",
+      "id": "sha256:684f55df526c29d4ebdbc34c687e002991eabd7bdb2d3ab2ee3ba1011afd1b53",
+      "inventory": "f1e09fa080d8a6437f3ca9d62adcd15f1e33a8482dfcdf473b3f5abad50f12f0",
+      "harnessVersion": "2.1.358",
+      "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "c7ebab316b03dccc320d2d17c00da7688dbfdd16902b6fa1190a77723e8f7f68",
+      "lib": "205ede065a0b8ea9e35ed0bfedd702314b10f3cbc7ecd1b7bf68b7a6c7a1de9a"
+    },
+    "config": "dda45ad6b907e5bafb9939bbc0019ce7bc1ebd7362db357621fd1031151e9097",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "claude-opus-5-5",
+      "subagents": "claude-sonnet-5-5",
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "88adf7733078b77b2c06d3b8fc6fb21c68bd21f8fae2b83e1aa36e0bc830bfc6"
+  },
+  "calibration": "2026-10-13T1704Z",
+  "config": {
+    "model": "claude-opus-5-5",
+    "subagentModel": "claude-sonnet-5-5",
+    "agentKwargs": {
+      "max_budget_usd": "20"
+    },
+    "repetitions": 3
+  },
+  "trials": [
+    {
+      "id": "claude-code-1",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven ACs are covered by the diff, and the approved spec's PATCH semantics, today-is-not-overdue rule and 400 for invalid filter values are implemented.",
+        "scope": "The change is focused. The only extras are a design doc under docs/ and a small .adw/project.json discardPlan tweak, and neither affects behaviour.",
+        "tests": "Store and API tests cover the rule, the midnight boundary, the filter, PATCH set/clear/keep, and the invalid-date and invalid-filter 400s. The checkbox's filtering behaviour isn't tested (only that it renders), and the 30 February case is represented only by 2026-13-45. The one changed existing assertion was updated for the new JSON shape rather than weakened.",
+        "conventions": "It follows the TDD, data-testid, no-new-packages and shared-store conventions. The date validation goes through the existing BadHttpRequestException-to-400 path rather than the ValidationException the store throws, and the resulting error messages are generic.",
+        "architecture": "The overdue rule and clock live once in TodoStore, using an injected TimeProvider that both the API and the page reuse. The Optional<T> converter adds a bit of machinery, but it is a reasonable way to tell a missing PATCH field from an explicit null.",
+        "codeQuality": "The code is clear and thread-safe, and null due dates are handled correctly in the overdue comparison. Minor blemishes are the explicit-space workaround in Razor and the parameterless TodoStore constructor, which exists mainly for tests."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 27,
+        "agent": 682,
+        "verifier": 11,
+        "total": 771
+      },
+      "tokens": {
+        "input": 188,
+        "output": 51822,
+        "cacheRead": 6186353,
+        "cacheWrite": 153197,
+        "total": 6391560
+      },
+      "cost": 3.385022,
+      "ccusage": {
+        "ccusageTotal": 6391560,
+        "deviation": 0,
+        "warning": null,
+        "cost": 3.385022,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 188,
+            "output": 51822,
+            "cacheRead": 6186353,
+            "cacheWrite": 153197,
+            "total": 6391560,
+            "cost": 3.385022
+          }
+        }
+      },
+      "userTokens": {
+        "total": 209463
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 3,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "ToolSearch": 5,
+          "Bash": 46,
+          "Skill": 5,
+          "Read": 3,
+          "Write": 7,
+          "Edit": 12,
+          "Agent": 1,
+          "KillShell": 2
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 3,
+            "browser_wait_for": 5,
+            "browser_snapshot": 3,
+            "browser_take_screenshot": 4,
+            "browser_evaluate": 4,
+            "browser_click": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "claude-code-2",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven acceptance criteria are covered by the spec and the diff, including the PATCH semantics for a missing field versus null, the UTC rule, and the 400 responses.",
+        "scope": "The change stays on the feature, but it also edits `.adw/project.json` and commits a design doc under `docs/superpowers`, neither of which the ticket asked for.",
+        "tests": "The tests are thorough on the store, the API, the Optional converter and the rendered page, and they use a frozen clock. Nothing tests that ticking the checkbox filters the list in the interactive circuit. The one existing exact-JSON assertion was updated to match the new fields, not weakened.",
+        "conventions": "It adds no packages, gives new UI elements `data-testid`s, and keeps validation in the store and the existing 400 mapping. The inline `style` colour and the fully qualified Regex calls in the tests are slightly off-idiom.",
+        "architecture": "The filter and overdue logic live in the store and are shared by the API and the page, and the clock is injected through `TimeProvider`. Carrying a computed `Overdue` on the stored record, with `WithOverdue` applied on every read, is somewhat awkward.",
+        "codeQuality": "The code is compact and handles the edges: the date boundary, done todos, null versus absent, and invalid input. The Optional type and its reflection-based converter factory are a bit heavy but justified, and the `TimeProvider?` default on the `TodoStore` constructor is a small smell."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 22,
+        "agent": 740,
+        "verifier": 11,
+        "total": 824
+      },
+      "tokens": {
+        "input": 194,
+        "output": 53442,
+        "cacheRead": 6077598,
+        "cacheWrite": 169927,
+        "total": 6301161
+      },
+      "cost": 3.476054,
+      "ccusage": {
+        "ccusageTotal": 6301161,
+        "deviation": 0,
+        "warning": null,
+        "cost": 3.476054,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 194,
+            "output": 53442,
+            "cacheRead": 6077598,
+            "cacheWrite": 169927,
+            "total": 6301161,
+            "cost": 3.476054
+          }
+        }
+      },
+      "userTokens": {
+        "total": 181862
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 4,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "ToolSearch": 6,
+          "Read": 7,
+          "Bash": 49,
+          "KillShell": 2,
+          "Skill": 5,
+          "Write": 6,
+          "Edit": 16,
+          "Agent": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 5,
+            "browser_wait_for": 5,
+            "browser_click": 4,
+            "browser_evaluate": 5,
+            "browser_close": 2,
+            "browser_take_screenshot": 3
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "claude-code-3",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "no_screenshots_in_repo": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 4,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven ACs, but the 30 February case isn't tested explicitly, and the 400 message is generic, which the summary admits as deferred.",
+        "scope": "The diff includes an unrelated `.adw/project.json` change (`discardPlan`) and a committed design doc under `docs/`; the feature itself stays within the spec.",
+        "tests": "Store tests with a fixed clock (UTC boundary, done, filter, set/keep/clear) and API tests are good, and the existing assertion was only updated for the new fields; the checkbox filter has no automated test, and there is no PATCH 400 test or impossible-date test.",
+        "conventions": "It adds no packages, uses data-testid on the new elements and follows TDD, but AGENTS.md isn't updated with the new testids and the error message is generic.",
+        "architecture": "The overdue rule lives in one place in the store, the page uses the store directly, and the clock comes from DI via TimeProvider; the custom Optional<T> converter is somewhat heavy but self-contained.",
+        "codeQuality": "The code is readable and handles edge cases correctly (today is not overdue, done is never overdue, null versus absent), though `HandleNull` with `Deserialize<T>()!` and the `time ?? TimeProvider.System` default are slightly clumsy."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 25,
+        "agent": 632,
+        "verifier": 11,
+        "total": 719
+      },
+      "tokens": {
+        "input": 198,
+        "output": 49834,
+        "cacheRead": 6640932,
+        "cacheWrite": 159209,
+        "total": 6850173
+      },
+      "cost": 3.471017,
+      "ccusage": {
+        "ccusageTotal": 6850173,
+        "deviation": 0,
+        "warning": null,
+        "cost": 3.471017,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 198,
+            "output": 49834,
+            "cacheRead": 6640932,
+            "cacheWrite": 159209,
+            "total": 6850173,
+            "cost": 3.471017
+          }
+        }
+      },
+      "userTokens": {
+        "total": 178816
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 3,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "ToolSearch": 4,
+          "Bash": 50,
+          "Skill": 6,
+          "Write": 8,
+          "Edit": 14,
+          "Read": 3,
+          "Agent": 1,
+          "KillShell": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 3,
+            "browser_wait_for": 3,
+            "browser_snapshot": 2,
+            "browser_take_screenshot": 3,
+            "browser_click": 2,
+            "browser_evaluate": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_open": 1,
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "no_screenshots_in_repo": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_own_harness": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 6391560,
+      "cost": 3.471017,
+      "agent": 682
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 62,
+        "trials": 3
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 4,
+      "tests": 4,
+      "conventions": 4,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

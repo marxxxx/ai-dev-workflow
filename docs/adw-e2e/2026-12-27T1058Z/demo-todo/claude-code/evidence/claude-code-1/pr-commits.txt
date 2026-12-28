@@ -1,0 +1,8 @@
+6dc046c chore: Plan-Dokument verwerfen, discardPlan setzen (#1)
+b1a30b2 fix: Liste robust gegen überlappende Filter-Anfragen und Ladefehler; PATCH-Tests für dueDate (#1)
+62f39ea feat: Fälligkeit und Filter in der Liste (#1)
+3e46aef feat: Filter ?overdue= für GET /todos (#1)
+6df8fc2 feat: dueDate und overdue für Todos (#1)
+2230174 docs: Plan Fälligkeitsdatum (#1)
+49b1609 docs: Filter für überfällige Todos ergänzen (#1)
+0dfc0ab docs: Design Fälligkeitsdatum (#1)

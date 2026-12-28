@@ -1,0 +1,7 @@
+f408830 chore: discard plan documents after completion (agentDev.discardPlan)
+1452279 page: due date, overdue marker, nur überfällige toggle
+e97f9d8 api: strict dueDate parsing and ?overdue=true filter
+d1290c4 store: optional due date, IsOverdue, tri-state patch
+3f0d1a2 plan: implement ticket #1 due date (4 tasks, TDD)
+3273cec docs: extend ticket #1 spec with overdue filter and page toggle
+da72c03 docs: design spec for ticket #1 (due date for todos)

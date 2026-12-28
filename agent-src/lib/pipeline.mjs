@@ -38,7 +38,7 @@ export function renderAll(projectRoot) {
     throw new Error('ticketing.gitea.login is required for the gitea backend (the `tea login add` profile name)');
   }
   const globalTokens = buildGlobalTokens(config);
-  const units = loadUnits(projectRoot);
+  const units = loadUnits();
   for (const unit of units) substituteManifestStrings(unit, globalTokens);
 
   const outputs = []; // { path, content, owners }
@@ -85,12 +85,6 @@ export function renderAll(projectRoot) {
     for (const platform of Object.keys(platforms)) {
       if (!KNOWN_PLATFORMS.includes(platform)) {
         throw new Error(`Unit ${unit.kind}/${unit.name}: unknown platform "${platform}"`);
-      }
-    }
-    // Validate declared overlays exist (every overlay file under overlays/ keys a known platform).
-    for (const overlayPlatform of Object.keys(unit.overlays)) {
-      if (!KNOWN_PLATFORMS.includes(overlayPlatform)) {
-        throw new Error(`Unit ${unit.kind}/${unit.name}: overlay for unknown platform "${overlayPlatform}"`);
       }
     }
 
