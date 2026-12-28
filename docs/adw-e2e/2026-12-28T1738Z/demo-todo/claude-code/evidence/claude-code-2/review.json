@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are in the spec and the diff: optional date, PATCH change and removal, 400 on invalid dates, overdue filter, date shown, \"überfällig\" marker, and the \"nur überfällige\" control.",
+    "scope": "It adds a design doc under docs/superpowers/specs and a .adw/project.json change that the ticket didn't ask for. The summary mentions the config change but not the doc. The PATCH validate-then-apply restructure is needed for atomicity, so it is justified.",
+    "tests": "The new tests cover set, change and remove, invalid-date cases (including PATCH atomicity), the UTC boundary, done todos, and both filter values plus the 400. The list page is only checked with HTML string matches, though the agent did check it end to end in Playwright. The existing deepEqual was updated for the new fields, not weakened.",
+    "conventions": "It uses ValidationError → 400, keeps zero dependencies, adds data-testid to every new element, and follows the test style. The added `withServer(fn, store)` parameter fits the existing helper.",
+    "architecture": "The overdue rule lives in the store as a single computed view with an injectable clock. App.mjs does only the query-param parsing and filtering, and no new modules are added.",
+    "codeQuality": "The code is clear and correct at the edges: the date round-trip rejects impossible dates, a fixed-clock test covers the UTC boundary, and formatDate works on strings so time zones can't shift the day. Minor points are that the filter runs after the view in app.mjs and that the checkbox re-render can race on rapid clicks, which the summary admits."
+  },
+  "error": null
+}

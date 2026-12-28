@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria appear in the approved spec and the diff, including the UTC boundary, the 400 cases and the read-only overdue field.",
+    "scope": "The change adds an unrelated `.adw/project.json` agentDev/discardPlan setting and a design doc, and it also refactors PATCH to validate before applying. The refactor is disclosed and justified.",
+    "tests": "Store-level tests are thorough, covering the boundary, UTC, done, invalid dates, clearing and filtering. HTTP tests cover the filter and 400s, but there is no HTTP-level test for PATCH dueDate or for a rejected PATCH leaving the todo unchanged. The date-format test is a clever but brittle regex extraction, and nothing weakened the existing tests.",
+    "conventions": "It uses ValidationError mapped to 400, zero dependencies, data-testid on new elements, and node:test in the existing style.",
+    "architecture": "The overdue rule lives in one place in the store, computed on read, with an injectable clock and thin parsing in the app layer.",
+    "codeQuality": "The code is clean and the validation is correct, but the redundant `Date.parse` check is a small wart. Year 0000 is accepted, and the page ignores error responses and can render out of order on rapid toggling. The agent flagged all three as deferred minors."
+  },
+  "error": null
+}

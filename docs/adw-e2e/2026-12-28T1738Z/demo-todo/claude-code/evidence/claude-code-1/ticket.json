@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum (`dueDate`, nur Datum `YYYY-MM-DD`, `null` entfernt es; ungültige Werte → 400). Jede API-Antwort enthält zusätzlich ein vom Server beim Lesen berechnetes `overdue`: überfällig ist ein Todo, das nicht erledigt ist und dessen Datum vor dem heutigen Tag in UTC liegt (am Fälligkeitstag selbst noch nicht). `GET /todos?overdue=true|false` filtert danach. Die Listenseite zeigt „fällig TT.MM.JJJJ“, markiert überfällige Einträge rot mit „überfällig“ und bietet eine Checkbox „nur überfällige“. Nicht enthalten: Uhrzeiten/Zeitzonen außer UTC, Anlegen/Bearbeiten über die Seite, gespeicherter Filterzustand; `overdue` ist nicht schreibbar. Keine Architekturentscheidung, keine Architekturänderung. Ende-zu-Ende-Test im Browser durch den Agent.\n\n```diff\n GET    /todos                 → alle\n+GET    /todos?overdue=true    → nur überfällige\n+GET    /todos?overdue=false   → nur nicht überfällige   (anderer Wert → 400)\n POST   /todos        { title, dueDate? }\n PATCH  /todos/:id    { title?, done?, dueDate? }\n\n Antwort: { id, title, done,\n+           dueDate: \"2026-12-31\" | null,\n+           overdue: true|false }\n```\n\n```text\nTodos\n[ ] nur überfällige\n• Milch kaufen  fällig 20.12.2026  überfällig (rot)\n• Steuer        fällig 31.12.2026\n• Aufräumen\n```",
+      "created_at": "2026-12-28T17:41:32Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Store keeps an optional date-only `dueDate` and computes `overdue` on read (not done and due before today in UTC); the clock is injectable for tests.\n- `GET /todos?overdue=true|false` filters on it; the list page shows \"fällig TT.MM.JJJJ\", marks overdue items red with \"überfällig\", and offers a \"nur überfällige\" checkbox.\n\n**Consequences**\n- Every todo response gains `dueDate` (`null` if unset) and read-only `overdue`; invalid dates or filter values → 400.\n- `PATCH` now validates all fields before changing any, so a rejected patch no longer half-applies.\n\n**Possible side effects**\n- Clients comparing todo objects exactly will see the two new fields.\n\n**Watch when testing**\n- A todo due today is not overdue; a done todo with a past date is never overdue.\n- End-to-end tested by the agent (Playwright): rendering of due dates, overdue marker, toggling the filter on and off; screenshots in `docs/screenshots/1_faelligkeitsdatum_fuer_todos/`.\n\n**Decisions**\n- No ADR added or superseded.\n- Candidate to backfill: overdue status is computed server-side on read, never stored.\n\nDeferred minors: out-of-order responses on rapid toggling, page ignores error responses, year `0000` accepted, some cases tested only at store level. Pre-existing: non-object JSON bodies return 500.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-28T17:46:00Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-28T17:40:07Z → 2026-12-28T17:45:50Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 12 | 914 | 117,494 | 7,939 | 126,359 | 0.05 |\n\nSessions counted: claude:259818e2-aa84-49b6-858f-25381e924dc4\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones. Note: ccusage found only this one session; its model and size suggest the main agent session (claude-opus-5-5) and the review subagent are not in its logs, so the real cost of this run is likely higher.",
+      "created_at": "2026-12-28T17:46:00Z"
+    }
+  ]
+}

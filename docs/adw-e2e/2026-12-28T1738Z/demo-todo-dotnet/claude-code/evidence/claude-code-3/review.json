@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria, including a strict date format, the null versus missing distinction for PATCH, the UTC overdue rule, and the filter.",
+    "scope": "The change stays on the ticket. It adds a design doc, screenshots and an `.adw/project.json` `discardPlan` flag, which are workflow artifacts and not product code. It also adds an unrequested 400 for an invalid `overdue` value, but the spec lists that.",
+    "tests": "The new store, API and page tests cover boundaries (today, done, no date), PATCH semantics, 400 cases and rendering. The only existing test that changed is the exact-JSON one, and it was updated for the new fields. The checkbox toggle in the Blazor circuit has no automated test.",
+    "conventions": "The change follows the conventions: `ValidationException` from `TodoStore`, `data-testid` on new elements, no new packages, and tests alongside the code. `AGENTS.md` was not updated with the new test ids, though that list is only a hint for end-to-end testing.",
+    "architecture": "Overdue logic lives in one place in `TodoStore`, and both the API and the page use it. The injected `TimeProvider` makes it testable. The `Optional<T>` converter adds some machinery but is justified by the PATCH null-versus-missing requirement.",
+    "codeQuality": "The code is clean and handles the edges: strict parsing, a snapshot taken under the lock, and a nullable comparison that evaluates to false. Minor nits: `Optional.Read` uses `!` on a possibly null value, and `Add` and `Update` call `Today()` outside the lock."
+  },
+  "error": null
+}
