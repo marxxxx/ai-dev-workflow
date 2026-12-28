@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the diff, and the spec adds the missing-versus-null PATCH semantics and the filter's default behaviour.",
+    "scope": "The unrequested .adw/project.json `discardPlan` change and the committed design doc under docs/superpowers are outside the feature, and a 400 for an invalid overdueOnly value was added without being asked.",
+    "tests": "Store, API and prerendered-page tests cover boundaries, validation with no mutation, and culture handling, and no existing test was weakened. The one existing assertion that changed was updated for the new fields. The checkbox filter toggle has no repository test and was only checked manually through Playwright.",
+    "conventions": "It follows AGENTS.md: ValidationException thrown from the store, direct TodoStore use on the page, data-testid on new elements, no new packages, and tests written first.",
+    "architecture": "The overdue rule lives once in the Todo model and is reused by the API, store and page, but the TodoPatch init-setter presence flag is somewhat hacky.",
+    "codeQuality": "The code is compact and handles edge cases such as invariant-culture formatting and a single UTC 'today' per list call, but `Todo.IsOverdue` is a computed property that gets serialized, and `TodoPatch` has hidden mutable state."
+  },
+  "error": null
+}

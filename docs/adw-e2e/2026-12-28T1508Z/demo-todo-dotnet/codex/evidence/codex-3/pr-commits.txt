@@ -1,0 +1,7 @@
+c3fff24 chore: discard completed plan and remember preference
+c26c9a4 fix: preserve spacing between todo details
+570dde6 feat: show due dates and filter overdue todos in the list
+3b969ae feat: expose overdue API filtering and validate date contracts
+64d89e1 feat: add optional due dates and shared UTC overdue status
+5f7842a docs: record approved scope and due dates implementation plan
+cf2c7ec docs: design due dates and overdue filters for ticket 1

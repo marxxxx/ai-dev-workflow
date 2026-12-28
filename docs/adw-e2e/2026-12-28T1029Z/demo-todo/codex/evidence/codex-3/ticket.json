@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales `dueDate` im Format `YYYY-MM-DD`; `null` entfernt das Datum, ungültige Daten ergeben HTTP 400 und abgelehnte PATCH-Anfragen verändern keine Felder.\nDie API liefert ein berechnetes `overdue`: Nur offene Todos mit einem Datum vor dem heutigen UTC-Kalendertag sind überfällig.\n`GET /todos?overdue=true` liefert nur überfällige Todos, ohne Parameter oder mit `false` alle Todos; andere Werte ergeben HTTP 400.\nDie Listenseite zeigt das Datum, die Markierung „überfällig“ und eine anfangs ausgeschaltete Checkbox „nur überfällige“, die den API-Filter ein- und ausschaltet.\nDer Agent prüft API und Oberfläche einschließlich Filterwechsel, leerer Trefferlisten, Datumslöschung und Erledigung end to end mit Playwright; keine Architekturentscheidung oder Änderungen an Modulen, Containern, Abhängigkeiten oder Architekturdokumentation, keine Sortierung, Erinnerungen, Styling, zusätzlichen Filter oder Persistenz.\n\n```text\n☑ nur überfällige\nMilch kaufen — Fällig am 27.12.2026 · überfällig\n```",
+      "created_at": "2026-12-28T11:05:49Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales `dueDate` mit strenger Kalendervalidierung und bei jeder Abfrage berechnetem UTC-Status `overdue` ergänzt.\n- API-Filter `GET /todos?overdue=true` und native Checkbox „nur überfällige“ umgesetzt; Liste zeigt Datum und Text „überfällig“.\n\n**Consequences**\n- Todo-Antworten enthalten zusätzlich `dueDate` und `overdue`; `null` entfernt ein Datum, ungültige Daten oder Filterwerte ergeben HTTP 400.\n- Fehlgeschlagene PATCH-Anfragen verändern keine Felder; erledigte Todos gelten niemals als überfällig.\n\n**Possible side effects**\n- API-Clients mit exakten Schema- oder Objektvergleichen müssen die beiden zusätzlichen Antwortfelder berücksichtigen.\n\n**Watch when testing**\n- UTC-Tagesgrenze prüfen: Heute fällige Todos sind noch nicht überfällig; Neuladen aktualisiert die Liste und setzt die Checkbox zurück.\n- 22 automatisierte Tests bestanden, einschließlich Schaltjahrgrenzen, atomarer Updates, UTC-Tageswechsel, vertauschter Filterantworten und Fehlerbehandlung nach unabhängiger Review.\n- End to end vom Agenten mit Playwright geprüft: Beschriftung, Datum, Markierung, Filterwechsel, Datum entfernen, erledigen, leere Trefferliste sowie HTTP-500-Fehler und Wiederherstellung; App danach gestoppt. Belege: `/tmp/demo-todo-ticket-1-{all,filtered,empty,error}.png`.\n\n**Decisions**\n- Keine neue Architekturentscheidung und keine ADR- oder Architekturdokumentationsänderungen, wie vom Nutzer festgelegt.\n- Als möglicher späterer Backfill besteht die bereits vorhandene Entscheidung für Speicherung im Prozessspeicher ohne Persistenz.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-28T11:14:51Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-28T11:00:57Z → 2026-12-28T11:15:32.620Z · Models: gpt-6.1-sol, claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 163018 | 40331 | 4585312 | 12109 | 4800770 | $1.2363 |\n\nSessions counted: codex:2026/12/28/rollout-2026-12-28T11-00-47-01a2bc4f-5b87-7f93-b99e-23d5b832fa84, codex:2026/12/28/rollout-2026-12-28T11-10-30-01a2bc58-410a-7373-9829-795563e5e873, claude:b4012ee2-d5ce-44b5-bf9d-67341e1935eb\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-28T11:15:32Z"
+    }
+  ]
+}

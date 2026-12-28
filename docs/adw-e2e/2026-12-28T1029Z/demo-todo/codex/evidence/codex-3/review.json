@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 5,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered, and the spec adds precise rules for UTC, PATCH atomicity and invalid filter values.",
+    "scope": "The diff includes an unrelated .adw/project.json change (discardPlan) and a committed design doc. The error banner and stale-response handling in the page go beyond what was requested.",
+    "tests": "The tests are thorough: they cover leap years, atomic PATCH, the UTC midnight boundary, filter values, empty results and page rendering. The existing assertion was only extended for the new fields, and no tests were deleted.",
+    "conventions": "The change uses ValidationError → 400, data-testid attributes, zero dependencies and test-first tests. It does add a design doc and a config change that are not in AGENTS.md.",
+    "architecture": "Overdue is computed in the store through an injectable clock, and the app filters in the API layer. The page reuses the API filter. The repeated now().toISOString().slice(0,10) expression is minor duplication.",
+    "codeQuality": "The code is clear and handles edge cases: strict date round-trip validation, atomic updates, safe textContent rendering and request ordering. The page's error handling is somewhat heavier than needed."
+  },
+  "error": null
+}

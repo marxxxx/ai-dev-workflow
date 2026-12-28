@@ -1,0 +1,26 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (31.834331ms)
+✔ rejects an empty title (7.103705ms)
+✔ marks a todo done (5.630435ms)
+✔ serves the list page (5.676013ms)
+✔ creates, reads, changes and clears a due date through the API (10.872228ms)
+✔ rejects invalid API dates without partially updating a todo (14.059937ms)
+✔ filters only overdue todos and reflects completion and cleared dates (13.155856ms)
+✔ rejects unsupported or repeated overdue query values (6.907469ms)
+✔ defaults omitted dates and preserves them on unrelated updates (1.971515ms)
+✔ derives overdue from the current UTC day on every read (0.977191ms)
+✔ ignores client overdue values and does not expose mutable store records (0.312948ms)
+✔ accepts real calendar dates including leap years and early years (0.34766ms)
+✔ rejects invalid calendar dates and types before adding todos (0.923925ms)
+✔ validates complete patches before changing stored data (0.408694ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 206.535571

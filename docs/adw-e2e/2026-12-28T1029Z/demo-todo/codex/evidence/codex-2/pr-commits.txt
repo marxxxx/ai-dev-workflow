@@ -1,0 +1,6 @@
+b951e3d chore: discard completed plan and remember preference
+a59feef feat: filter the todo list by overdue status
+56f4ae5 feat: add due dates and overdue API filtering
+d9f4073 docs: record approved scope and implementation plan
+7c2e7a7 docs: include overdue API and list filters in design
+7f7d2f9 docs: propose due date design for ticket 1

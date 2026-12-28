@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos erhalten ein optionales Fälligkeitsdatum als Kalendertag ohne Uhrzeit; ausschließlich offene Todos mit Datum vor dem heutigen UTC-Tag gelten als überfällig, und API sowie Liste nutzen dafür die gemeinsame Store-Regel.\nDie API liefert `dueDate` (`YYYY-MM-DD` oder `null`) und `isOverdue`, erlaubt das Setzen und Ändern des Datums sowie das Entfernen durch explizites PATCH-`null` (ein fehlendes Feld behält den Termin) und filtert mit `GET /todos?overdueOnly=true` unter Beibehaltung der ID-Reihenfolge.\nUngültige Formate und unmögliche Kalendertage werden bei POST und PATCH mit HTTP 400 im bestehenden JSON-Fehlerformat abgelehnt, ohne Daten zu verändern.\nDie Liste zeigt Datumswerte und die kleingeschriebene Markierung „überfällig“ sowie eine anfangs ausgeschaltete Checkbox „nur überfällige“; neue Datumseingabeformulare, automatische Mitternachtsaktualisierung und Persistenz gehören nicht zum Umfang.\nDer Agent prüft das Verhalten einschließlich Filterwechsel, Datumslöschung und ungültiger Anfragen Ende-zu-Ende im laufenden Browser; laut ausdrücklicher Nutzerfestlegung liegt weder eine Architekturentscheidung noch eine Architekturänderung vor, daher entstehen kein ADR und keine Architektur-Doku-Updates.\n\n```text\nTodos\n[ ] nur überfällige\n\nMilch kaufen   2026-12-27   überfällig\nBericht        2026-12-28\nArchivieren ✓  2026-12-27\nIdee merken\n```",
+      "created_at": "2026-12-28T16:24:35Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Optionales Fälligkeitsdatum mit gemeinsamer UTC-Berechnung und Überfälligkeitsfilter im Store für API und Blazor-Liste umgesetzt.\n\n**Consequences**\n- Antworten enthalten `dueDate` und `isOverdue`; `GET /todos?overdueOnly=true` filtert offene Todos mit vergangenem Termin.\n- PATCH behält ein fehlendes Datum bei, setzt ein gültiges Datum und entfernt es bei `null`; ungültige Datumswerte ergeben HTTP 400 ohne Datenänderung.\n- Die Liste zeigt ISO-Daten, „überfällig“ und eine reversible Checkbox „nur überfällige“.\n\n**Possible side effects**\n- Clients mit striktem Antwortschema müssen die zusätzlichen JSON-Felder berücksichtigen.\n- Überfälligkeit wird beim Lesen/Rendern neu berechnet; eine dauerhaft offene Seite aktualisiert sich nicht automatisch um Mitternacht.\n\n**Watch when testing**\n- `dotnet test`: 54/54 erfolgreich, einschließlich UTC-Tagesgrenze, Schaltjahren, Datumsgrenzen und unverändertem Zustand nach fehlerhaftem PATCH.\n- Ende-zu-Ende vom Agenten mit Playwright getestet: fünf Ausgangs-Todos, Filterwechsel 5→1→5, nach Datumslöschung 5→0→5 sowie acht ungültige POST/PATCH-Anfragen; keine Browserfehler. Screenshots außerhalb des Repositorys gesichert; App beendet.\n- Unabhängiger Branch-Review ohne kritische, wichtige oder kleinere Befunde.\n\n**Decisions**\n- Laut Nutzer keine Architekturentscheidung oder Architekturänderung; kein ADR und keine Architektur-Doku-Updates.\n- Bestehende Entscheidung als späterer Backfill-Kandidat: API und Seite teilen einen In-Memory-Singleton; hier unverändert.\n- `TodoPatch` bleibt Eingabedatentyp; eine spätere ausgehende Client-DTO-Nutzung müsste ausgelassene Felder erhalten, damit sie nicht als `null` Termine entfernen.\n\nTicket: #1\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-28T16:44:48Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-28T16:19:53Z → 2026-12-28T16:44:51Z · Models (ccusage): claude-sonnet-5-5, gpt-6.1-sol, gpt-6.3-astra\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 162,550 | 47,161 | 6,827,966 | 11,968 | 7,049,645 | $1.7763 |\n\nSessions counted: codex:2026/12/28/rollout-2026-12-28T16-19-43-01a2bd73-5af6-7d33-a094-fc94a0516e6d, codex:2026/12/28/rollout-2026-12-28T16-33-36-01a2bd80-1015-79b0-a9c0-409df2c9622c, claude:e6c9d9f8-de1d-427b-aeec-12063249832e\n\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-28T16:45:41Z"
+    }
+  ]
+}

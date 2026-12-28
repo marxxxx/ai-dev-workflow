@@ -1,0 +1,8 @@
+6eab76b chore: discard completed plan and remember preference
+8fff3cd fix: handle failed todo filter requests without stale results
+c5af62a feat: show due dates and overdue filter on the todo list
+27f0e2b feat: filter overdue todos through the API
+faeeae2 feat: add optional todo due dates and UTC overdue status
+cb76b8a docs: plan implementation and verification for ticket 1
+78367e4 docs: include overdue API and list filters in ticket 1 design
+4c9d87a docs: describe optional todo due dates for ticket 1
