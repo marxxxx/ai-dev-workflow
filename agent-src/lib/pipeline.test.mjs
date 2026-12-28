@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJECT_FILE, CUSTOM_DIR, DEVCONTAINER_FILE, LAUNCHERS } from './constants.mjs';
 import { renderAll, loadConfig } from '../generate.mjs';
+import { screenshotsDir } from './config.mjs';
 import { writeAll, writeSelected, checkAll, addOutput, partitionOutputs, removeUnselected, unselectedReason } from './pipeline.mjs';
 import { makeTmpRoot, tmpProject } from '../test-helpers.mjs';
 
@@ -987,6 +988,25 @@ test('adw reads its own harness\'s show-me copy', () => {
       assert.ok(found, `${p} is rendered`);
       assert.match(found.content, /\.agents\/skills\/show-me\/SKILL\.md/);
     }
+  } finally {
+    cleanup();
+  }
+});
+
+test('screenshotsDir: docs/screenshots unless agentDev.screenshots names a folder or turns it off', () => {
+  for (const project of [null, {}, { agentDev: { discardPlan: true } }]) assert.equal(screenshotsDir(project), 'docs/screenshots');
+  assert.equal(screenshotsDir({ agentDev: { screenshots: false } }), null);
+  assert.equal(screenshotsDir({ agentDev: { screenshots: 'docs/shots/' } }), 'docs/shots');
+});
+
+test('an invalid agentDev.screenshots fails and names the setting', () => {
+  for (const screenshots of [true, null, '', '.', '/abs', '..', '../x', 'a/../../x', 'C:\\x', 'C:/x']) {
+    assert.throws(() => screenshotsDir({ agentDev: { screenshots } }), /agentDev\.screenshots/, String(screenshots));
+  }
+  const { root, cleanup } = tmpProject();
+  try {
+    writeProject(root, { ...loadConfig(root), agentDev: { screenshots: true } });
+    assert.throws(() => renderAll(root), /agentDev\.screenshots/);
   } finally {
     cleanup();
   }

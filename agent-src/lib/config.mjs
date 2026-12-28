@@ -39,6 +39,22 @@ export function loadConfig(projectRoot) {
   };
 }
 
+/**
+ * The folder the adw skill commits a visual change's end-to-end screenshots to (`agentDev.screenshots`),
+ * or null when the project turned them off. The skill reads the key itself at run time; `generate` and `check`
+ * call this to reject a value the skill could not follow, `adw e2e` to know where screenshots belong.
+ */
+export function screenshotsDir(project) {
+  const value = project?.agentDev?.screenshots;
+  if (value === undefined) return 'docs/screenshots';
+  if (value === false) return null;
+  const dir = typeof value === 'string' && value ? path.posix.normalize(value).replace(/\/$/, '') : '';
+  if (!dir || dir === '.' || dir === '..' || dir.startsWith('../') || dir.startsWith('/') || /^[a-z]:|\\/i.test(dir)) {
+    throw new Error(`agentDev.screenshots in ${PROJECT_FILE} must be a folder inside the project (such as "docs/screenshots") or false, got ${JSON.stringify(value)}`);
+  }
+  return dir;
+}
+
 /** Azure DevOps process template → work-item types + workflow-state→board-state map. */
 const AZURE_TEMPLATES = {
   basic: {
