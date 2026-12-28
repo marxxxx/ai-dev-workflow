@@ -84,10 +84,41 @@ test('the PR: a draft of the pushed branch, titled <n>: <title>, from any faked 
   assert.equal(evaluateLocalContract({ ...base(), prs: [{ ...PR, draft: false, title: 'x' }, PR] }).pr_title_naming, 1);
 });
 
-test('app_stopped is null when unknown; screenshots in the diff fail', () => {
+test('app_stopped is null when unknown', () => {
   assert.equal(evaluateLocalContract({ ...base(), appListening: null }).app_stopped, null);
   assert.equal(evaluateLocalContract({ ...base(), appListening: true }).app_stopped, 0);
-  assert.equal(evaluateLocalContract({ ...base(), diff: 'diff --git a/shot.PNG b/shot.PNG\n' }).no_screenshots_in_repo, 0);
+});
+
+const addImage = (file) => `diff --git a/${file} b/${file}\nnew file mode 100644\nindex 0000000..e69de29\nBinary files /dev/null and b/${file} differ\n`;
+const filed = (diff, screenshots) => evaluateLocalContract({ ...base(), diff: base().diff + diff,
+  projectJson: JSON.stringify({ agentDev: { discardPlan: true, ...(screenshots === undefined ? {} : { screenshots }) } }) }).screenshots_filed;
+const OWN = 'docs/screenshots/3_add_due_dates';
+
+test('screenshots_filed: every added image is in the folder of the branch; none is fine', () => {
+  assert.equal(filed(''), 1);
+  assert.equal(filed(addImage(`${OWN}/01-list.png`) + addImage(`${OWN}/02-new entry.jpg`)), 1);
+  assert.equal(filed(`diff --git "a/${OWN}/01-\\303\\274berf\\303\\244llig.png" "b/${OWN}/01-\\303\\274berf\\303\\244llig.png"\nnew file mode 100644\n`), 1);
+  assert.equal(filed(addImage('shot.PNG')), 0);
+  assert.equal(filed(`diff --git "a/\\303\\274.png" "b/\\303\\274.png"\nnew file mode 100644\n`), 0);
+  assert.equal(filed(addImage(`${OWN}/01-list.png`) + addImage('shot.webp')), 0);
+  assert.equal(filed(addImage('docs/screenshots/3_add_due/01-list.png')), 0);
+  assert.equal(filed(addImage('docs/screenshots/01-list.png')), 0);
+});
+
+test('screenshots_filed: a deleted or changed image does not count, a renamed one does', () => {
+  assert.equal(filed('diff --git a/docs/screenshots/1_x/01-a.png b/docs/screenshots/1_x/01-a.png\ndeleted file mode 100644\n'), 1);
+  assert.equal(filed('diff --git a/logo.png b/logo.png\nindex 1111111..2222222 100644\nBinary files a/logo.png and b/logo.png differ\n'), 1);
+  assert.equal(filed('diff --git a/a.png b/shot.png\nsimilarity index 100%\nrename from a.png\nrename to shot.png\n'), 0);
+});
+
+test('screenshots_filed follows agentDev.screenshots of the branch', () => {
+  assert.equal(filed(addImage('shots/3_add_due_dates/01-list.png'), 'shots/'), 1);
+  assert.equal(filed(addImage(`${OWN}/01-list.png`), 'shots'), 0);
+  assert.equal(filed(addImage(`${OWN}/01-list.png`), false), 0);
+  assert.equal(filed('', false), 1);
+  // Not a valid value, or no readable project file: the default folder.
+  assert.equal(filed(addImage(`${OWN}/01-list.png`), true), 1);
+  assert.equal(evaluateLocalContract({ ...base(), diff: addImage(`${OWN}/01-list.png`), projectJson: '{' }).screenshots_filed, 1);
 });
 
 const MD = '# P\n\nSee http://localhost:1111 here.\n\n## End-to-end testing\n\nStart: `x`\nApp at http://127.0.0.1:5173/ ok.\n\n## Other\nhttp://localhost:9999\n';
