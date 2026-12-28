@@ -25,11 +25,10 @@ a note below says otherwise.
 ### v0.50: end-to-end screenshots are committed
 
 When the agent tests a change users can see, it commits one screenshot per checked flow to `docs/screenshots/<branch>/`.
-`upgrade` does it. To choose another folder or turn it off, set `agentDev.screenshots` in `.adw/project.json`
+`upgrade` does it. To choose another folder, set `agentDev.screenshots` in `.adw/project.json`; `false` turns it off
 ([Settings](configuration.md#settings)).
 
-If the End-to-end testing section of your `AGENTS.md` tells the agent to keep screenshots outside the repository, remove
-that line: your `AGENTS.md` wins.
+If your `AGENTS.md` tells the agent to keep screenshots outside the repository, remove that line: it contradicts the skill.
 
 ### v0.49: one workspace for the terminal and every IDE
 

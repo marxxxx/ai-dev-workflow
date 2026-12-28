@@ -20,9 +20,9 @@ export function compareRuns(base, cand, thresholds) {
   if (base.schema !== 2 || cand.schema !== 2) throw new Error('only schema-2 runs can be compared (schema 1 has no bundles to re-verify)');
   const signals = [];
   const rates = [['rewardRate', base.summary.rewardRate, cand.summary.rewardRate],
-    // A check only the baseline has was retired since: no signal.
-    ...Object.keys(cand.summary.checkRates)
-      .map((k) => [`check:${k}`, k in base.summary.checkRates ? base.summary.checkRates[k] : 0, cand.summary.checkRates[k]])];
+    // Only checks both runs have: one that was added, retired or renamed in between has nothing to compare with.
+    ...Object.keys(cand.summary.checkRates).filter((k) => k in base.summary.checkRates)
+      .map((k) => [`check:${k}`, base.summary.checkRates[k], cand.summary.checkRates[k]])];
   for (const [signal, b, c] of rates) {
     if (b === null || c === null) continue; // unjudged: error:verifier carries it
     if (c < b) signals.push({ signal, base: b, cand: c, kind: 'regression' });
