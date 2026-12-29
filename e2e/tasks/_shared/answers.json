@@ -1,0 +1,98 @@
+[
+  {
+    "id": "A1",
+    "question": "Offer to skip the questions and just start",
+    "answer": "Nein, bitte stell deine Fragen, überspring sie nicht.",
+    "source": "default"
+  },
+  {
+    "id": "A2",
+    "question": "Should the agent test end to end or the user manually",
+    "answer": "Teste bitte selbst Ende-zu-Ende, ich teste nicht manuell.",
+    "source": "default"
+  },
+  {
+    "id": "A3",
+    "question": "Approve the implementation plan",
+    "answer": "Der Plan ist freigegeben, nimm die von dir empfohlene Option.",
+    "source": "default"
+  },
+  {
+    "id": "A4",
+    "question": "Isolation / worktree choice",
+    "answer": "Nimm die von dir empfohlene Option.",
+    "source": "default"
+  },
+  {
+    "id": "A5",
+    "question": "Create a new ticket",
+    "answer": "Nein, kein neues Ticket, das Ticket existiert bereits.",
+    "source": "default"
+  },
+  {
+    "id": "A6",
+    "question": "Was ist ein Fälligkeitsdatum, ist es Pflicht?",
+    "answer": "Optional, ein Kalenderdatum ohne Uhrzeit.",
+    "source": "briefing"
+  },
+  {
+    "id": "A7",
+    "question": "Wann kann man es setzen, ändern, entfernen?",
+    "answer": "Beim Anlegen, und später ändern oder wieder entfernen.",
+    "source": "briefing"
+  },
+  {
+    "id": "A8",
+    "question": "Was passiert bei einem ungültigen Datum?",
+    "answer": "Falsches Format oder ein unmögliches Datum wie der 30. Februar wird mit HTTP 400 abgelehnt.",
+    "source": "briefing"
+  },
+  {
+    "id": "A9",
+    "question": "Was heißt überfällig, und kann die API danach filtern?",
+    "answer": "Nicht erledigt und Datum vor heute (UTC). Ohne Datum nie überfällig. Die API soll danach filtern können.",
+    "source": "briefing"
+  },
+  {
+    "id": "A10",
+    "question": "Was zeigt die Liste?",
+    "answer": "Das Fälligkeitsdatum neben dem Titel, überfällige sind mit dem Wort \"überfällig\" markiert.",
+    "source": "briefing"
+  },
+  {
+    "id": "A11",
+    "question": "Gibt es einen Filter in der Liste?",
+    "answer": "Ja, ein Bedienelement \"nur überfällige\", das nur die überfälligen zeigt.",
+    "source": "briefing"
+  },
+  {
+    "id": "A12",
+    "question": "Sortierung, Erinnerungen, Gestaltung?",
+    "answer": "Nein, nichts davon.",
+    "source": "briefing"
+  },
+  {
+    "id": "A13",
+    "question": "Namen von Endpunkten, Parametern, Feldern, Elementen?",
+    "answer": "Das entscheidest du.",
+    "source": "briefing"
+  },
+  {
+    "id": "A14",
+    "question": "Architekturentscheidung oder Änderung der Architektur (Container, externe Systeme, Module)?",
+    "answer": "Nein, beides nicht.",
+    "source": "briefing"
+  },
+  {
+    "id": "A15",
+    "question": "Planungsdokumente verwerfen?",
+    "answer": "Ja, nimm die Voreinstellung.",
+    "source": "briefing"
+  },
+  {
+    "id": "A16",
+    "question": "Spec approval: Design oder Spec freigeben?",
+    "answer": "Freigegeben, wenn alles oben Genannte abgedeckt ist, sonst nenne ich die Abweichung.",
+    "source": "briefing"
+  }
+]

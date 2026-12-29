@@ -32,19 +32,23 @@ export function checkoutBundle(bundle, dir, git = defaultGit) {
   return { branch, diff: git(['-C', target, 'diff', ...DIFF, 'origin/main...HEAD']) };
 }
 
-export function createCalibrationBundle({ root, seedRepo, patch, out, name, git = defaultGit }) {
+// A task's seed repo without the files generated into it: only what `root` tracks below `from`.
+export function copyTracked({ root, from, to, git = defaultGit }) {
   const repo = path.resolve(root);
-  const seed = path.resolve(seedRepo);
+  const seed = path.resolve(from);
+  for (const file of git(['-C', repo, 'ls-files', '-z', '--', seed]).split('\0').filter(Boolean)) {
+    const target = path.join(to, path.relative(seed, path.join(repo, file)));
+    mkdirSync(path.dirname(target), { recursive: true });
+    cpSync(path.join(repo, file), target);
+  }
+}
+
+export function createCalibrationBundle({ root, seedRepo, patch, out, name, git = defaultGit }) {
   const patchFile = path.resolve(patch);
   const bundleOut = path.resolve(out);
   const dir = mkdtempSync(path.join(tmpdir(), 'adw-calibration-'));
   try {
-    // Only tracked seed files: generated skill files and .adw/project.json are not part of the variant.
-    for (const file of git(['-C', repo, 'ls-files', '-z', '--', seed]).split('\0').filter(Boolean)) {
-      const target = path.join(dir, path.relative(seed, path.join(repo, file)));
-      mkdirSync(path.dirname(target), { recursive: true });
-      cpSync(path.join(repo, file), target);
-    }
+    copyTracked({ root, from: seedRepo, to: dir, git });
     git(['init', '-q', '--template=', '-b', 'main', dir]);
     git(['-C', dir, 'add', '-A']);
     git([...COMMIT, '-C', dir, 'commit', '-qm', `Initial ${name}`]);

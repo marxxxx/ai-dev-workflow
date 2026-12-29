@@ -11,6 +11,9 @@ tasks/*/environment/seed/repo/skills-lock.json
 # Mirrored from tasks/_shared/ into every task by e2e/lib/tasks.mjs: never commit the copies.
 tasks/*/instruction.md
 tasks/*/persona.md
+tasks/*/ticket.md
+tasks/*/answers.json
+tasks/*/briefing.md
 tasks/*/bridge-prompt.md
 tasks/*/acceptance-criteria.md
 tasks/*/tests/test.sh

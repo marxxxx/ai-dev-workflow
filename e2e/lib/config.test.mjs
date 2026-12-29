@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { STACKS } from '../../agent-src/lib/container.mjs';
 import { loadConfig, configHash, harnessVersion } from './config.mjs';
 
 test('loadConfig reads e2e/config.json and adds the repo root', () => {
@@ -51,6 +52,14 @@ test('the vibe harness runs the pinned mistral-vibe on Vibe\'s built-in model ke
   assert.equal(harnessVersion(config, 'vibe'), inventory.harnessPyPackages['mistral-vibe']);
   assert.deepEqual(config.harnesses.vibe, { agent: 'agents.vibe_subscription:VibeSubscription', inventoryPackage: 'mistral-vibe',
     model: 'mistral-large-4-0', agentKwargs: {} });
+});
+
+// The demo project of a task is set up with `adw init` on its stack.
+test('every task names a stack adw init offers and its test command', () => {
+  for (const [name, task] of Object.entries(loadConfig().tasks)) {
+    assert.ok(STACKS.includes(task.stack), `${name}: ${task.stack}`);
+    assert.ok(task.testCommand, `${name}: testCommand`);
+  }
 });
 
 // Each Feature that brings an MCP server registers it in its features.d marker, written by its install.sh.
