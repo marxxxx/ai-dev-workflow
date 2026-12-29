@@ -11,7 +11,7 @@ import { collectInternals } from './checks.mjs';
 import { makePersona } from './persona.mjs';
 import { probeAgent } from './probe.mjs';
 import { TICKET } from './project.mjs';
-import { selftestFingerprint, strictRecord, writeEvidence } from './record.mjs';
+import { abortedBy, selftestFingerprint, strictRecord, writeEvidence } from './record.mjs';
 import { calibrationOf, compareDirs, criteriaOf, jobsRoot, json, leaksIn, readRun, resultWriter, resultsRoot, sharedFile, writeRun, writeSummary } from './results.mjs';
 
 const INTERRUPTED = 130;
@@ -63,7 +63,11 @@ export async function runSelftest({ config, harnesses, tasks, repetitions, deps 
 // tasks that a failed probe takes along.
 async function runPair({ config, harness, task, repetitions, ts, jobsDir, outRoot, adw, isAncestor, agent, remaining, d }) {
   const bench = createBench({ config, task, harness, jobsDir, deps: d });
+  const dir = path.join(outRoot, task, harness);
+  const write = (file, text) => resultWriter(bench.secrets)(file, text);
   let outcome = 'ok';
+  // A usage limit stops the self-test, whatever else goes wrong with the result.
+  let quota = false;
   const fail = (message) => { outcome = 'failed'; d.error(`✗ ${harness} · ${task}: ${bench.redact(message)}`); };
   try {
     const { root, ticketFile, layer, env, home } = await bench.open();
@@ -79,9 +83,15 @@ async function runPair({ config, harness, task, repetitions, ts, jobsDir, outRoo
       await settle();
     }
     const asked = [];
-    const askHuman = makePersona({ briefing: readFileSync(sharedFile(config, 'briefing.md'), 'utf8'), persona: readFileSync(sharedFile(config, 'persona.md'), 'utf8'),
+    const persona = makePersona({ briefing: readFileSync(sharedFile(config, 'briefing.md'), 'utf8'), persona: readFileSync(sharedFile(config, 'persona.md'), 'utf8'),
       model: config.answerer.model, image: layer.tag, env, uid: d.uid, gid: d.gid, name: `adw-persona-${ts}-${harness}-${task}`, asked,
       run: dockerRunner({ exec: d.exec, env }) });
+    // Written at once: a run that ends without a result keeps them too.
+    const askHuman = async (...question) => {
+      const answer = await persona(...question);
+      write(path.join(dir, 'persona-answers.json'), json(asked));
+      return answer;
+    };
 
     const { code, runDir } = await d.runE2e({ baseCommit: 'HEAD', ticket: TICKET, harness, repetitions, model: null, ticketFile, baseline: null, root,
       noInput: true, answers: null, reconfigure: false }, { env, home, askHuman });
@@ -93,25 +103,33 @@ async function runPair({ config, harness, task, repetitions, ts, jobsDir, outRoo
     if (code !== 0) outcome = 'failed';
 
     const run = readRun(runDir);
-    const record = strictRecord({ run, runDir, task, harness, config, asked, calibration: calibrationOf(config, task, run.fingerprint.verifierHash),
-      fingerprint: selftestFingerprint({ run, config, task, harness, root, adw }) });
-    const dir = path.join(outRoot, task, harness);
-    const write = resultWriter(bench.secrets);
+    quota = abortedBy(run) === 'quota';
+    let record;
+    try {
+      record = strictRecord({ run, runDir, task, harness, config, asked, calibration: calibrationOf(config, task, run.fingerprint.verifierHash),
+        fingerprint: selftestFingerprint({ run, config, task, harness, root, adw }) });
+    } catch (e) {
+      // Under another name: without the internal checks it is no result to compare with.
+      const kept = path.join(dir, 'core-run.json');
+      write(kept, json(run));
+      throw new Error(`the internal checks failed: ${e.message}; the result of adw e2e is kept in ${kept}, the run in ${runDir}`);
+    }
     writeRun(dir, record, write);
-    writeSummary(outRoot, write);
-    if (asked.length) write(path.join(dir, 'persona-answers.json'), json(asked));
     for (const trial of record.trials) {
-      const facts = collectInternals({ trialDir: path.join(runDir, trial.id), harness, ticket: TICKET });
-      const { bundleError } = writeEvidence({ runDir, trial, facts, dir: path.join(dir, 'evidence', trial.id), write, secrets: bench.secrets });
-      if (bundleError) fail(`${trial.id}: bundle not stored, the trial cannot be re-verified: ${bundleError}`);
+      try {
+        const facts = collectInternals({ trialDir: path.join(runDir, trial.id), harness, ticket: TICKET });
+        const { bundleError } = writeEvidence({ runDir, trial, facts, dir: path.join(dir, 'evidence', trial.id), write, secrets: bench.secrets });
+        if (bundleError) fail(`${trial.id}: bundle not stored, the trial cannot be re-verified: ${bundleError}`);
+      } catch (e) { fail(`${trial.id}: evidence not stored: ${e.message}; the trial is in ${path.join(runDir, trial.id)}`); }
       d.log(`  ${trial.id}: strict reward ${trial.reward ?? '—'} · contract ${trial.contract} · acceptance ${trial.acceptance ?? '—'}`);
     }
+    writeSummary(outRoot, write);
     const leaks = leaksIn(dir, bench.secrets);
     if (leaks) fail(leaks);
 
     const unjudged = record.trials.some((t) => t.judgeFailed);
     if (unjudged) d.error(`! ${harness} · ${task}: a judge failed; judge again with node e2e/run.mjs verify ${dir}`);
-    if (record.aborted === 'quota') return 'quota';
+    if (quota) return 'quota';
     if (!record.aborted && !unjudged) {
       try {
         const base = findBaseline({ resultsDir: resultsRoot(config), task, harness, before: ts, isAncestor });
@@ -124,7 +142,7 @@ async function runPair({ config, harness, task, repetitions, ts, jobsDir, outRoo
     await settle();
     if (isInterrupt(e)) return 'interrupted';
     fail(e.message);
-    return outcome;
+    return quota ? 'quota' : outcome;
   } finally {
     bench.close();
   }

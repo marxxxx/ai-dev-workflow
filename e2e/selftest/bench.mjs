@@ -5,6 +5,7 @@ import path from 'node:path';
 import { redactSecrets, removeOpenCodeDbCredentials, scrubSecretsInTree } from '../lib/secrets.mjs';
 import { postVerify } from '../lib/postverify.mjs';
 import { runE2e } from '../local/cli.mjs';
+import { untilDone } from '../local/devcontainer.mjs';
 import { ROOT_LABEL, ensureE2eImage, projectImageTag } from '../local/image.mjs';
 import { stageLogins } from './logins.mjs';
 import { buildProject } from './project.mjs';
@@ -43,11 +44,11 @@ export const dockerRunner = ({ exec, env }) => (cmd, args, opts) => {
 // and what the devcontainer CLI derived from it). The path is new in every run, so an image that was already there under the
 // layer's tag names another project and stays. Returns whether all are gone.
 export function removeImages({ root, exec, warn }) {
-  const ls = exec('docker', ['image', 'ls', '--filter', `label=${ROOT_LABEL}=${root}`, '--format', '{{.Repository}}:{{.Tag}}']);
+  const ls = untilDone(() => exec('docker', ['image', 'ls', '--filter', `label=${ROOT_LABEL}=${root}`, '--format', '{{.Repository}}:{{.Tag}}']));
   const built = String(ls.stdout ?? '').split('\n').map((s) => s.trim()).filter((s) => s && !s.includes('<none>'));
   if (ls.error || ls.status !== 0) warn(`! the images of ${root} could not be listed: ${ls.error?.message ?? String(ls.stderr ?? '').trim()}`);
   const removed = [...built, projectImageTag(root)].map((ref) => {
-    const rm = exec('docker', ['image', 'rm', ref]);
+    const rm = untilDone(() => exec('docker', ['image', 'rm', ref]));
     if (!rm.error && (rm.status === 0 || /no such image/i.test(String(rm.stderr ?? '')))) return true;
     warn(`! image ${ref} was not removed: ${rm.error?.message ?? (String(rm.stderr ?? '').trim() || rm.signal)}`);
     return false;

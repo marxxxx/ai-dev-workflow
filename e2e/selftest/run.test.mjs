@@ -10,6 +10,7 @@ import { projectImageTag } from '../local/image.mjs';
 import { loadLocalConfig } from '../local/config.mjs';
 import { runSelftest } from './run.mjs';
 import { LAYER, TOKEN, coreRun, coreTrial, makeBench } from './fixtures/bench.mjs';
+import { put } from './fixtures/trial.mjs';
 
 const TASKS = ['demo-todo', 'demo-todo-dotnet'];
 const QUOTA = "codex-1: persona (claude-code): quota: You've hit your session limit";
@@ -249,6 +250,15 @@ test('the persona answers in the layer image with the staged login; its answers 
   assert.deepEqual(JSON.parse(readFileSync(path.join(s.results, 'demo-todo/codex/persona-answers.json'), 'utf8')), [{ question: 'Darf der Agent?', answer: 'Ja ***' }]);
 });
 
+test('the persona\'s answers survive a run that records nothing', async (t) => {
+  for (const [end, code] of [[async () => ({ code: 1, runDir: null }), 1], [async () => { throw new Error('boom'); }, 1], [async () => ({ code: 130, runDir: null }), 130]]) {
+    const s = selftest(t, [async (opts, deps) => { await deps.askHuman('Soll ich?', 'Darf der Agent?'); return end(); }], { tasks: ['demo-todo'] });
+    s.replies.persona = () => ({ status: 0, stdout: `${JSON.stringify({ type: 'result', result: `{"answer":"Ja ${TOKEN}"}` })}\n`, stderr: '' });
+    assert.equal(await s.start(), code);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(s.results, 'demo-todo/codex/persona-answers.json'), 'utf8')), [{ question: 'Darf der Agent?', answer: 'Ja ***' }]);
+  }
+});
+
 test('a persona call that timed out leaves no container behind', async (t) => {
   const s = selftest(t, [async (opts, deps) => {
     await assert.rejects(deps.askHuman('Soll ich?', 'Darf der Agent?'), /timed out/);
@@ -266,6 +276,41 @@ test('a bundle that holds a secret is not stored and makes the exit code 1', asy
   assert.equal(s.seen.length, 2);
   assert.match(s.lines.join('\n'), /✗ codex · demo-todo: codex-1: .*a secret occurs in the PR history/);
   assert.equal(existsSync(path.join(s.results, 'demo-todo/codex/evidence/codex-1/pr-head.bundle')), false);
+});
+
+// Blocks the evidence folder of codex-1 with a file of its name.
+const blockEvidence = (b) => put(b.results, 'demo-todo/codex/evidence/codex-1', '');
+
+test('evidence that cannot be written costs only its own trial, and hides no usage limit', async (t) => {
+  const trials = ['codex-1', 'codex-2'].map((id) => [coreTrial(id), {}]);
+  for (const [aborted, runs] of [[null, 2], ['quota', 1]]) {
+    const s = selftest(t, [(opts, d, b) => { blockEvidence(b); return coreRun({ root: opts.root, harness: 'codex', trials, aborted }); }]);
+    assert.equal(await s.start(), 1);
+    assert.equal(s.seen.length, runs);
+    assert.match(s.lines.join('\n'), /✗ codex · demo-todo: codex-1: evidence not stored/);
+    assert.ok(existsSync(path.join(s.results, 'demo-todo/codex/evidence/codex-2/pr-head.bundle')));
+    assert.equal(s.record('codex', 'demo-todo').trials.length, 2);
+  }
+});
+
+test('a result the internal checks cannot be read from is kept as the core left it, and hides no usage limit', async (t) => {
+  for (const [aborted, runs] of [[null, 2], ['quota', 1]]) {
+    const s = selftest(t, [(opts) => {
+      const r = coreRun({ root: opts.root, harness: 'codex', aborted, error: `x ${TOKEN}` });
+      const file = path.join(r.runDir, 'run.json');
+      const run = JSON.parse(readFileSync(file, 'utf8'));
+      writeFileSync(file, JSON.stringify({ ...run, trials: [...run.trials, null] }));
+      return r;
+    }]);
+    assert.equal(await s.start(), 1);
+    assert.equal(s.seen.length, runs);
+    const kept = path.join(s.results, 'demo-todo/codex/core-run.json');
+    const said = s.lines.find((l) => l.startsWith('✗ codex · demo-todo: '));
+    assert.ok(said.includes('internal checks failed') && said.includes(kept) && said.includes(s.jobs), said);
+    assert.deepEqual([JSON.parse(readFileSync(kept, 'utf8')).trials[0].id, JSON.parse(readFileSync(kept, 'utf8')).error], ['codex-1', 'x ***']);
+    // No strict result, so nothing takes it for one.
+    assert.equal(existsSync(path.join(s.results, 'demo-todo/codex/run.json')), false);
+  }
 });
 
 test('the jobs folder keeps the run with its logs, without secrets', async (t) => {

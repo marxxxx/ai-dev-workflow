@@ -175,9 +175,11 @@ export class InterruptError extends Error {
 export const isInterrupt = (err) => err?.interrupted === true;
 // spawnSync reports the signal; a docker client (or npx) proxies it and exits with 128+n.
 const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
+/** The signal, when Ctrl-C or SIGTERM ended the child of spawnSync result `r`. */
+export const interruptSignal = (r) => (['SIGINT', 'SIGTERM'].includes(r?.signal) ? r.signal : INTERRUPT_STATUS[r?.status]);
 /** Throws an InterruptError when Ctrl-C or SIGTERM ended the child of spawnSync result `r`. */
 export function throwIfInterrupted(r) {
-  const signal = ['SIGINT', 'SIGTERM'].includes(r?.signal) ? r.signal : INTERRUPT_STATUS[r?.status];
+  const signal = interruptSignal(r);
   if (signal) throw new InterruptError(signal);
 }
 // How the child of spawnSync result `r` ended, for an error message: `exit <n>` or `signal <name>`.

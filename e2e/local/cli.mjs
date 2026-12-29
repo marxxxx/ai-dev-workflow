@@ -185,9 +185,8 @@ async function runPrepared({ opts, d, root, setup }) {
   // Dev containers started and not yet removed: project → { containerId, composeProject, idLabel, checkout, dir }.
   const active = new Map();
   const down = (project) => {
-    const a = active.get(project);
+    removeDevcontainer({ ...active.get(project), exec: runDocker, warn: d.log });
     active.delete(project);
-    removeDevcontainer({ ...a, exec: runDocker, warn: d.log });
   };
   const teardownAll = () => { for (const project of [...active.keys()]) down(project); };
   const judgesFor = (projectOf) => createJudges({ projectOf, containerDir, layer, env, envNames, uid: d.uid, gid: d.gid,

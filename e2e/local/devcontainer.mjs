@@ -9,7 +9,7 @@ import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
 import { localFolderLabel } from '../../agent-src/lib/old-volumes.mjs';
 import { DEVCONTAINER_FILE, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_TARGET } from '../../agent-src/lib/constants.mjs';
 import { buildsWithCerts, isUsableCaDir, loadEnv, syncCerts } from '../../agent-src/container/launch.mjs';
-import { exitText, throwIfInterrupted } from '../lib/llm.mjs';
+import { exitText, interruptSignal, throwIfInterrupted } from '../lib/llm.mjs';
 
 export const devcontainerCli = (features = loadFeaturesConfig()) =>
   ({ command: 'npx', prefix: ['--yes', `@devcontainers/cli@${features.devcontainerCli}`] });
@@ -240,6 +240,14 @@ export function projectExec({ root, env, exec, argv, stdio = 'pipe', tty = false
     { env: lenv, encoding: 'utf8', stdio });
 }
 
+// Another Ctrl-C during a cleanup ends the docker client of the current step, which is then repeated: nobody else does it.
+// Twice at most, so that a client that always ends like this cannot hold up the exit.
+export function untilDone(step) {
+  let r = step();
+  for (let i = 0; i < 2 && interruptSignal(r); i++) r = step();
+  return r;
+}
+
 const gone = (r) => /no such/i.test(String(r.stderr ?? ''));
 
 /**
@@ -253,7 +261,7 @@ const gone = (r) => /no such/i.test(String(r.stderr ?? ''));
 export function removeDevcontainer({ containerId, composeProject, idLabel, checkout, dir, exec, warn = (m) => console.warn(m) }) {
   const step = (args) => {
     let r;
-    try { r = exec('docker', args); } catch (e) { r = { error: e }; }
+    try { r = untilDone(() => exec('docker', args)); } catch (e) { r = { error: e }; }
     if (r.error) warn(`! docker ${args[0]} failed: ${r.error.message}`);
     else if (r.status !== 0 && !gone(r)) warn(`! docker ${args[0]} failed: ${String(r.stderr ?? '').trim().slice(-500) || `exit ${r.status}`}`);
     return r;

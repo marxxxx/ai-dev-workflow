@@ -29,9 +29,8 @@ async function withJudges({ config, task, invocation, criteria, d }, work) {
   const active = new Map();
   let run;
   const down = (project) => {
-    const a = active.get(project);
+    removeDevcontainer({ ...active.get(project), exec: run, warn: d.error });
     active.delete(project);
-    removeDevcontainer({ ...a, exec: run, warn: d.error });
   };
   const bench = createBench({ config, task, harness: JUDGE, jobsDir, deps: d, teardown: () => { for (const p of [...active.keys()]) down(p); } });
   try {

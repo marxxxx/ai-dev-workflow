@@ -15,7 +15,7 @@ import { collectInternals, contractOf, evaluateChecks } from './checks.mjs';
 import { TICKET } from './project.mjs';
 
 // The core knows a usage limit only from its own roles; one the persona hit is an error there, `<trial id>: <callLlm's error>`.
-const abortedBy = ({ aborted, error }) => (aborted && isQuotaError(String(error ?? '').replace(/^\S+: /, '')) ? 'quota' : aborted);
+export const abortedBy = ({ aborted, error }) => (aborted && isQuotaError(String(error ?? '').replace(/^\S+: /, '')) ? 'quota' : aborted);
 
 function strictTrial(trial, { runDir, harness }) {
   const facts = collectInternals({ trialDir: path.join(runDir, trial.id), harness, ticket: TICKET });

@@ -405,6 +405,22 @@ test('removeDevcontainer removes a container a failed up left behind, found by i
   assert.deepEqual(warnings, []);
 });
 
+test('removeDevcontainer repeats a step that Ctrl-C cut off, but not for ever', () => {
+  for (const cut of [{ status: null, signal: 'SIGINT' }, { status: 130 }]) {
+    const calls = []; const warnings = [];
+    let left = 1;
+    const exec = (cmd, args) => { calls.push(args.join(' ')); return args[0] === 'rm' && left-- > 0 ? { stdout: '', stderr: '', ...cut } : { status: 0, stdout: '', stderr: '' }; };
+    const remove = () => removeDevcontainer({ containerId: 'c1', exec, warn: (m) => warnings.push(m) });
+    remove();
+    assert.equal(calls.filter((c) => c === 'rm -f -v c1').length, 2);
+    assert.deepEqual(warnings, []);
+    left = Infinity; calls.length = 0;
+    remove();
+    assert.equal(calls.filter((c) => c === 'rm -f -v c1').length, 3);
+    assert.equal(warnings.length, 1);
+  }
+});
+
 test('removeDevcontainer: the checkout\'s uid image goes when up failed before any container, once when inspect found it too', () => {
   const r = recorder((cmd, args) => (args[0] === 'image' ? { status: 1, stderr: `Error response from daemon: No such image: ${args[2]}:latest` } : null));
   removeDevcontainer({ composeProject: 'p1', idLabel: 'l=1', checkout: '/runs/work', exec: r.exec, warn: () => assert.fail('no warning') });

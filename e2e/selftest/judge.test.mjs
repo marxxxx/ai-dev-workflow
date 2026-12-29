@@ -9,7 +9,6 @@ import { calibrate, rejudged, verify } from './judge.mjs';
 import { runSelftest } from './run.mjs';
 import { criteriaOf } from './results.mjs';
 import { LAYER, TOKEN, coreRun, coreTrial, makeBench } from './fixtures/bench.mjs';
-import { put } from './fixtures/trial.mjs';
 
 const RUBRIC = Object.keys(loadConfig().review.criteria);
 // What the judges say about a PR head; `fail` lists criteria.
@@ -126,6 +125,26 @@ test('verify removes the judges\' container, image and logins after a throw and 
     assert.equal(upCall.env.CLAUDE_CODE_OAUTH_TOKEN, TOKEN);
     assertClean(b);
   }
+});
+
+test('a second Ctrl-C, during the removal of the judges\' container, leaves neither container nor image', async (t) => {
+  const b = await stored(t, [[coreTrial('claude-code-1', UNJUDGED), {}]], (a) => {
+    a.buildArgs({ name: 'v', checkout: '/checkout', argv: ['claude'] });
+    throw new InterruptError('SIGINT');
+  });
+  const { exec } = b.deps;
+  const containers = new Set(); const hit = new Set();
+  const cut = (cmd, args, o) => {
+    if (cmd === 'npx') { containers.add('cid-1'); return { status: 0, stdout: JSON.stringify({ outcome: 'success', containerId: 'cid-1', remoteUser: 'dev', remoteWorkspaceFolder: '/workspace' }), stderr: '' }; }
+    const removal = args[0] === 'rm' || (args[0] === 'image' && args[1] === 'rm');
+    // Ctrl-C reaches the docker client of every removal once.
+    if (removal && !hit.has(args.join(' '))) { hit.add(args.join(' ')); return { status: null, signal: 'SIGINT', stdout: '', stderr: '' }; }
+    if (args[0] === 'rm') containers.delete(args.at(-1));
+    return exec(cmd, args, o);
+  };
+  await assert.rejects(b.verify(undefined, { exec: cut }), InterruptError);
+  assert.deepEqual([...containers], []);
+  assertClean(b);
 });
 
 test('rejudged: a limit of the earlier judges goes with them, one of the agent stays', () => {
