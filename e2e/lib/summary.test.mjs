@@ -52,3 +52,9 @@ test('summary rates ignore null checks and null own tests', () => {
   assert.equal(s.checkRates.ownTests, null);
   assert.equal(summarizeTrials([{ checks: { a: 1 } }, { checks: {} }]).checkRates.a, 0.5, 'a missing check still fails');
 });
+
+test('a trial without a delivered branch surfaces as the no-branch error class', () => {
+  const t = (error) => ({ reward: 0, acceptance: 0, ownTests: null, errors: { 'no-branch': error } });
+  assert.deepEqual(summarizeTrials([t('the agent pushed no branch'), t(null)]).errorClasses, ['no-branch']);
+  assert.deepEqual(summarizeTrials([t(null)]).errorClasses, []);
+});

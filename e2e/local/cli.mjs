@@ -1,5 +1,5 @@
 // `adw e2e`: one replayable E2E run of the adw skill on a consumer project's ticket, wired from the e2e/local modules.
-// Per trial: sandbox → agent session → answer loop → collect → contract + own tests → close; then acceptance (first
+// Per trial: sandbox → agent session → answer loop → collect → own tests → close; then acceptance (first
 // time), judges, run.json, compare. Every dev container it starts is torn down, on Ctrl-C too.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,6 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { AGENT_HARNESSES, HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
-import { median } from '../lib/summary.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
 import { applyPostVerification, emptyOutcome } from '../lib/trial.mjs';
 import { createMountPoints, postVerify, verifierHash } from '../lib/postverify.mjs';
@@ -24,11 +23,11 @@ import { importTicket } from './ticket-import.mjs';
 import { ensureE2eImage } from './image.mjs';
 import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
 import { collectSandbox, createSandbox, snapshotWorkingTree } from './sandbox.mjs';
-import { appPortFromAgentsMd, e2eSectionOf, evaluateLocalContract, hasE2eSection } from './contract.mjs';
+import { appPortFromAgentsMd, e2eSectionOf, hasE2eSection } from './e2e-section.mjs';
 import { OPENCODE_LOGIN_HELP, authEnvNames, authMounts, composeProject, stageCredentials, startSession } from './session.mjs';
 import { askHumanTty, makeDecide, runConversation } from './answerer.mjs';
 import { confirmAcceptance, draftAcceptance, renderAcceptance, spawnEditor } from './acceptance.mjs';
-import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, localReward, writeRun } from './record.mjs';
+import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, writeRun } from './record.mjs';
 
 export const USAGE = 'usage: adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode|vibe] [--repetitions n] [--model m] [--ticket-file f] [--baseline runDir] [--root dir] [--no-input] [--answers file] [--reconfigure]';
 const ROLES = ['agent', 'answerer', 'verifier', 'review'];
@@ -308,7 +307,7 @@ async function runPrepared({ opts, d, root, setup }) {
       active.set(project, { containerId: null, composeProject: project, idLabel: trialIdLabel(project), checkout: work,
         dir: path.join(containerDir, project) });
       try {
-        let conversation; let appListening = null; let agentSeconds = null; let port = null;
+        let conversation; let agentSeconds = null;
         const session = d.startSession({ root, work, origin, harness, model: config.agent.model, project, creds, envNames: config.env,
           exec: d.exec, env: d.env, turnTimeoutSec: config.turnTimeoutSec, devcontainer: layer.devcontainer, tag: layer.tag, containerDir, warn: d.log });
         try {
@@ -323,10 +322,14 @@ async function runPrepared({ opts, d, root, setup }) {
             askHuman: d.askHuman, store, maxTurns: config.maxTurns, continueText: texts.continueText });
           agentSeconds = Math.round((d.clock() - t0) / 1000);
           await tick();
-          port = appPortFromAgentsMd(readIf(path.join(work, 'AGENTS.md'))) ?? config.appPort;
-          if (port) {
-            try { appListening = session.appListening(port); } catch { appListening = null; }
+          const appPort = appPortFromAgentsMd(readIf(path.join(work, 'AGENTS.md'))) ?? config.appPort;
+          let appListening = null;
+          if (appPort) {
+            try { appListening = session.appListening(appPort); } catch { appListening = null; }
           }
+          // What only the running container can tell, for whoever reads the trial folder later.
+          mkdirSync(trialDir, { recursive: true });
+          writeFileSync(path.join(trialDir, 'facts.json'), `${JSON.stringify({ appPort, appListening })}\n`);
         } finally {
           try {
             const skipped = session.close(trialDir)?.skippedWithSecret ?? [];
@@ -335,8 +338,6 @@ async function runPrepared({ opts, d, root, setup }) {
         }
 
         const collected = d.collectSandbox({ work, origin, ticket: opts.ticket });
-        const checks = evaluateLocalContract({ ticket: opts.ticket, ticketFile: collected.ticketFile, branches: collected.branches, prs: collected.prs,
-          diff: collected.diff, appListening, worktrees: collected.worktrees, projectJson: collected.projectJson, plansLeft: collected.plansLeft });
         let ownTests = null;
         if (config.testCommand) {
           // `bash -l` finds the CLIs through the toolstack's /etc/profile.d/adw-path.sh.
@@ -363,7 +364,7 @@ async function runPrepared({ opts, d, root, setup }) {
           }
         }
 
-        trial = d.buildLocalTrialRecord({ id, harness, trialDir, config: { ...config, appPort: port }, criteria: criteria ?? [], checks,
+        trial = d.buildLocalTrialRecord({ id, harness, trialDir, config, criteria: criteria ?? [], branches: collected.branches,
           ownTests, conversation, agentSeconds });
         let outcome;
         // Without criteria or an E2E section the verifier is skipped (acceptance null); the review still runs.
@@ -392,9 +393,7 @@ async function runPrepared({ opts, d, root, setup }) {
           writeFileSync(path.join(trialDir, 'review.json'),
             `${JSON.stringify({ scores: outcome.review, reasons: outcome.reviewReasons, error: outcome.reviewError }, null, 2)}\n`);
         }
-        // The local reward rules (null checks, no test command) win over the Harbor ones.
-        const merged = applyPostVerification(trial, outcome);
-        trial = { ...merged, reward: localReward(merged) };
+        trial = applyPostVerification(trial, outcome);
         judgeError = [outcome.verifierError === skipVerifier ? null : outcome.verifierError, outcome.reviewError].find(Boolean) ?? null;
       } catch (err) {
         // Finished trials survive a failing one; the run is recorded as aborted, so it is never a baseline.
@@ -408,7 +407,8 @@ async function runPrepared({ opts, d, root, setup }) {
         judges.remove();
       }
       trials.push(trial);
-      d.log(`  reward ${trial.reward} · contract ${trial.contract} · acceptance ${trial.acceptance ?? '—'}`);
+      d.log(`  reward ${trial.reward} · acceptance ${trial.acceptance ?? '—'}`);
+      if (trial.errors?.['no-branch']) d.log(`  ${trial.errors['no-branch']}`);
       // Every later trial would hit the same limit and poison the comparison.
       if (trial.errors?.quota) { aborted = 'quota'; d.error(`✗ usage limit reached in ${id}: run aborted, not a valid baseline`); break; }
       // A judge that failed (unlike a skipped verifier) left the trial unscored: no verdict to compare, never a baseline.
@@ -445,7 +445,6 @@ function printSummary(d, run, cmp, runDir) {
   const tokens = s.median.tokens ?? '—';
   const cost = s.median.cost == null ? '—' : `$${s.median.cost.toFixed(2)}`;
   d.log(`reward      ${s.rewardRate ?? '—'}`);
-  d.log(`contract    ${median(run.trials.map((t) => t.contract)) ?? '—'}`);
   d.log(`acceptance  ${s.checkRates.acceptance ?? '—'}`);
   d.log(`tokens/cost ${tokens} · ${cost}`);
   const none = run.comparable ? 'no earlier fully replayed run; this run is the new baseline' : 'no baseline';

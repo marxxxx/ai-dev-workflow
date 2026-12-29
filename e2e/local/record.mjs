@@ -22,31 +22,24 @@ const roleName = ({ harness, model }) => `${harness}/${model ?? 'default'}`;
 const hashIfAny = (file) => (existsSync(file) ? sha256File(file) : null);
 const writeJson = (file, value) => writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 
-// Unchecked (null) checks count in neither direction; no test command (ownTests null) fails nothing.
-export const localReward = (t) => {
-  const contract = Object.values(t.checks ?? {}).every((v) => v === null || v === 1) ? 1 : 0;
-  return rewardOf({ acceptance: t.acceptance, contract, ownTests: t.ownTests });
+// A run delivers on exactly one branch; anything else is named, for report and terminal.
+const noBranch = (branches) => {
+  if (branches.length === 1) return null;
+  return branches.length ? `the agent pushed ${branches.length} branches: ${branches.join(', ')}` : 'the agent pushed no branch';
 };
 
-// Share of the non-null checks that pass.
-const contractOf = (checks) => {
-  const v = Object.values(checks).filter((x) => x !== null);
-  return v.length ? Number((v.filter((x) => x === 1).length / v.length).toFixed(4)) : null;
-};
-
-export function buildLocalTrialRecord({ id, harness, trialDir, config, criteria, checks, ownTests, conversation, agentSeconds, deps = DEFAULT_DEPS }) {
-  const all = { ...checks, e2e_performed: config.appPort ? deps.e2ePerformed(harness, trialDir, config.appPort) : null };
+export function buildLocalTrialRecord({ id, harness, trialDir, config, criteria, branches, ownTests, conversation, agentSeconds, deps = DEFAULT_DEPS }) {
   const tokens = deps.targetTokens(harness, trialDir);
   const ccusage = deps.ccusageUsage(harness, trialDir, tokens, { version: config.ccusage?.version });
   const record = {
-    id, reward: 0, contract: contractOf(all), checks: all, ownTests, ...emptyOutcome(criteria),
+    id, reward: 0, ownTests, ...emptyOutcome(criteria),
     durations: { agent: agentSeconds }, tokens, cost: ccusage.cost, ccusage, userTokens: null,
     errors: { ...deps.errors(harness, trialDir, {}), harbor: null, bridge: conversation.error,
-      timeout: conversation.error === 'agent-timeout', quota: conversation.error === 'quota' },
+      timeout: conversation.error === 'agent-timeout', quota: conversation.error === 'quota', 'no-branch': noBranch(branches) },
     soft: deps.softSignals(harness, trialDir), tools: deps.toolUsage(harness, trialDir, config.mcpServers ?? []),
     humanAsked: conversation.humanAsked, nudged: conversation.nudged ?? 0,
   };
-  return { ...record, reward: localReward(record) };
+  return { ...record, reward: rewardOf(record) };
 }
 
 // `root` is the adw package root. Every role's harness, model and CLI version is part of it, so a

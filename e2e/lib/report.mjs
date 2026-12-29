@@ -41,15 +41,15 @@ export function renderRunReport(run) {
     `| reward rate | ${n(s.rewardRate)} |`, `| median tokens | ${n(s.median.tokens)} |`, `| median cost (USD) | ${usd(s.median.cost)} |`, `| median agent time (s) | ${n(s.median.agent)} |`,
     ...Object.entries(s.reviewMedian).map(([k, v]) => `| review ${k} (median) | ${n(v)} |`),
     `| error classes | ${s.errorClasses.join(', ') || 'none'} |`, '',
-    '## Check pass rates', '', '| Check | Rate |', '|---|---|',
+    '## Pass rates', '', '| Check | Rate |', '|---|---|',
     ...Object.entries(s.checkRates).map(([k, v]) => `| ${k} | ${n(v)} |`), '', ...mcpSection(run), '## Trials', ''];
   for (const t of run.trials) {
     lines.push(`### ${t.id}`, '',
-      `reward ${n(t.reward)} · contract ${t.contract} · acceptance ${n(t.acceptance)} · own tests ${t.ownTests === null ? '—' : t.ownTests} · tokens ${n(t.tokens?.total)} · cost ${usd(t.cost)} · agent ${n(t.durations?.agent)} s · tool errors ${t.errors?.tool ?? 0}${t.errors?.bridge ? ` · ${t.errors.bridge}` : ''}${t.errors?.harbor ? ` · harbor: ${t.errors.harbor}` : ''}`,
+      `reward ${n(t.reward)}${t.contract === undefined ? '' : ` · contract ${t.contract}`} · acceptance ${n(t.acceptance)} · own tests ${t.ownTests === null ? '—' : t.ownTests} · tokens ${n(t.tokens?.total)} · cost ${usd(t.cost)} · agent ${n(t.durations?.agent)} s · tool errors ${t.errors?.tool ?? 0}${t.errors?.bridge ? ` · ${t.errors.bridge}` : ''}${t.errors?.harbor ? ` · harbor: ${t.errors.harbor}` : ''}${t.errors?.['no-branch'] ? ` · ${t.errors['no-branch']}` : ''}`,
       `superpowers active: ${t.soft?.superpowersActive ? 'yes' : 'no'}`,
       ...(t.tools ? [`MCP: ${mcpLine(t.tools.mcp) || 'none configured'}`,
         `built-in: ${byCount(t.tools.builtin).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`] : []), '',
-      `Failed checks: ${Object.entries(t.checks).filter(([, v]) => v !== 1 && v !== null).map(([k]) => k).join(', ') || 'none'}`,
+      ...(t.checks ? [`Failed checks: ${Object.entries(t.checks).filter(([, v]) => v !== 1 && v !== null).map(([k]) => k).join(', ') || 'none'}`] : []),
       `Acceptance: ${verdicts(t.acceptanceCriteria)}`, '');
     const models = Object.entries(t.ccusage?.models ?? {});
     if (models.length) {

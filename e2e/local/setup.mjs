@@ -10,7 +10,7 @@ import { confirmDraft, spawnEditor } from './acceptance.mjs';
 import { AGENT_HARNESSES, callLlm, dockerRunArgs, exitText, isInterrupt, throwIfInterrupted } from '../lib/llm.mjs';
 import { ISOLATE } from '../lib/bundle.mjs';
 import { createMountPoints } from '../lib/postverify.mjs';
-import { e2eSectionOf } from './contract.mjs';
+import { e2eSectionOf } from './e2e-section.mjs';
 import { LANGUAGES, detectLanguage, textsFor } from './language.mjs';
 import { defaultRoleHarness, loadLocalConfig } from './config.mjs';
 import { launchEnv, projectContainerExists, projectExec } from './devcontainer.mjs';

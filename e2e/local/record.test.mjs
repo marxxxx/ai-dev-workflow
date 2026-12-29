@@ -8,9 +8,8 @@ import { compareRuns } from '../lib/compare.mjs';
 import { renderRunReport } from '../lib/report.mjs';
 import { diffFingerprints } from '../lib/fingerprint.mjs';
 import { makeClaudeTrial } from '../lib/fixtures/make.mjs';
-import { LOCAL_CONTRACT_CHECKS } from './contract.mjs';
 import { newRunDir } from './store.mjs';
-import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, localReward, writeRun } from './record.mjs';
+import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, writeRun } from './record.mjs';
 
 const criteria = [{ id: 'AC1', text: 'a' }, { id: 'AC2', text: 'b' }];
 const config = { agent: { harness: 'claude-code', model: null }, answerer: { harness: 'claude-code', model: null },
@@ -18,49 +17,40 @@ const config = { agent: { harness: 'claude-code', model: null }, answerer: { har
   thresholds: { tokensMedianRise: 0.5, costMedianRise: 0.5, agentTimeMedianRise: 0.5, judgeMedianDrop: 1 },
   ccusage: { version: '20.0.32' }, mcpServers: ['playwright'], appPort: 3000 };
 const DEPS = { ...metrics, ccusageUsage: () => ({ ccusageTotal: null, deviation: null, warning: null, cost: 0.5, models: null }) };
-const allPass = Object.fromEntries(LOCAL_CONTRACT_CHECKS.map((c) => [c, 1]));
 const conversation = { turns: 4, humanAsked: 0, done: true, stuck: false, error: null };
 const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-record-'));
 
 function trialIn(dir, over = {}) {
   makeClaudeTrial(dir);
   return buildLocalTrialRecord({ id: 'claude-code-1', harness: 'claude-code', trialDir: dir, config, criteria,
-    checks: allPass, ownTests: 1, conversation, agentSeconds: 120, deps: DEPS, ...over });
+    branches: ['7_due'], ownTests: 1, conversation, agentSeconds: 120, deps: DEPS, ...over });
 }
 
-test('a local trial record carries session tokens, the e2e check, human questions and the conversation error', () => {
+test('a local trial record carries the outcome only: session tokens, human questions and the conversation error', () => {
   const dir = tmp();
   try {
     const t = trialIn(dir, { conversation: { ...conversation, humanAsked: 2, nudged: 3, error: 'agent-timeout' } });
     assert.equal(typeof t.tokens.total, 'number');
-    assert.equal(t.checks.e2e_performed, 1);
+    assert.equal('contract' in t, false);
+    assert.equal('checks' in t, false);
     assert.equal(t.humanAsked, 2);
     assert.equal(t.nudged, 3);
     assert.deepEqual(t.durations, { agent: 120 });
     assert.equal(t.cost, 0.5);
-    assert.deepEqual({ harbor: t.errors.harbor, bridge: t.errors.bridge, timeout: t.errors.timeout, quota: t.errors.quota },
-      { harbor: null, bridge: 'agent-timeout', timeout: true, quota: false });
-    assert.equal(t.contract, 1);
+    assert.deepEqual({ harbor: t.errors.harbor, bridge: t.errors.bridge, timeout: t.errors.timeout, quota: t.errors.quota, 'no-branch': t.errors['no-branch'] },
+      { harbor: null, bridge: 'agent-timeout', timeout: true, quota: false, 'no-branch': null });
     assert.equal(t.acceptance, 0, 'acceptance waits for post-verification');
     assert.equal(t.reward, 0);
-    const noPort = trialIn(dir, { config: { ...config, appPort: null }, checks: { ...allPass, app_stopped: null }, ownTests: null });
-    assert.equal(noPort.checks.e2e_performed, null);
-    assert.equal(noPort.contract, 1, 'null checks count in neither direction');
-    assert.equal(noPort.ownTests, null);
+    assert.equal(trialIn(dir, { ownTests: null }).ownTests, null);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('localReward: every non-null check, own tests (or none) and acceptance must pass; null only when unjudged', () => {
-  const t = { checks: { a: 1, b: null }, ownTests: 1, acceptance: 1 };
-  assert.equal(localReward(t), 1);
-  assert.equal(localReward({ ...t, ownTests: null }), 1, 'no test command is no failure');
-  assert.equal(localReward({ ...t, ownTests: 0 }), 0);
-  assert.equal(localReward({ ...t, checks: { a: 0, b: null } }), 0);
-  assert.equal(localReward({ ...t, acceptance: 0.5 }), 0);
-  assert.equal(localReward({ ...t, acceptance: null }), null, 'a broken verifier is no agent failure');
-  assert.equal(localReward({ ...t, acceptance: null, ownTests: null }), null);
-  assert.equal(localReward({ ...t, acceptance: null, ownTests: 0 }), 0);
-  assert.equal(localReward({ ...t, acceptance: null, checks: { a: 0 } }), 0);
+test('a trial record names a delivery without exactly one branch', () => {
+  const dir = tmp();
+  try {
+    assert.equal(trialIn(dir, { branches: [] }).errors['no-branch'], 'the agent pushed no branch');
+    assert.equal(trialIn(dir, { branches: ['a', 'b'] }).errors['no-branch'], 'the agent pushed 2 branches: a, b');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('the fingerprint names every role and hashes the stored ticket files', () => {
@@ -129,13 +119,12 @@ test('nudges are counted per run and shown, and never make a run incomparable', 
 test('renderRunReport renders a local run: human questions, comparability, no calibration lookup', () => {
   const dir = tmp();
   try {
-    const t = trialIn(path.join(dir, 'trial'), { ownTests: null, checks: { ...allPass, app_stopped: null } });
+    const t = trialIn(path.join(dir, 'trial'), { ownTests: null });
     const { run } = runIn(dir, '2026-10-19T1000Z', { ...t, humanAsked: 2 });
     const md = renderRunReport(run);
     assert.match(md, /Human asked: 2 · nudged: 0 · comparable: no/);
     assert.match(md, /adw \d+\.\d+\.\d+ · trials: 1/);
     assert.match(md, /own tests — /);
-    assert.match(md, /Failed checks: none/, 'an unchecked check is no failure');
     assert.doesNotMatch(md, /working tree/);
     assert.match(renderRunReport({ ...run, fingerprint: { ...run.fingerprint, worktree: 'tree1' } }), /base commit `[0-9a-f]{7}` \+ working tree/);
   } finally { rmSync(dir, { recursive: true, force: true }); }

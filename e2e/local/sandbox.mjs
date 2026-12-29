@@ -9,7 +9,7 @@ import { ISOLATE, COMMIT } from '../lib/bundle.mjs';
 import { renderAll, writeSelected } from '../../agent-src/lib/pipeline.mjs';
 import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
 import { removeCustomDir, removeObsoleteOutputs } from '../../agent-src/lib/upgrade.mjs';
-import { e2eSectionOf } from './contract.mjs';
+import { e2eSectionOf } from './e2e-section.mjs';
 import { PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 
 const TEMPLATE = path.join(fileURLToPath(new URL('../../agent-src/config/', import.meta.url)), 'ai-project.template.json');
@@ -115,18 +115,9 @@ export function collectSandbox({ work, origin, ticket, git = defaultGit }) {
   const name = existsSync(issues) ? readdirSync(issues).find((f) => f.startsWith(`${ticket}_`)) : undefined;
   const ticketFile = name ? readFileSync(path.join(issues, name), 'utf8') : '';
   const branches = git(['-C', origin, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/']).split('\n').filter((b) => b && b !== 'main');
-  // The pull requests the e2e layer's fake gh/tea/az recorded (image/pr-cli.mjs).
-  const prLog = path.join(work, '.git', 'adw-e2e', 'pr.jsonl');
-  const prs = existsSync(prLog) ? readFileSync(prLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-  // Linked worktrees stay registered even when their directory lives only in the container.
-  const worktrees = git(['-C', work, 'worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).length;
-  // A discarded plan is deleted from disk: plan files left untracked (or ignored) in the clone.
-  const plansLeft = git(['-C', work, 'ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md', ':(exclude,glob)**/node_modules/**']).split('\0').filter(Boolean);
-  if (branches.length !== 1) return { ticketFile, branches, prs, worktrees, plansLeft, projectJson: '', bundle: null, diff: '' };
+  if (branches.length !== 1) return { ticketFile, branches, bundle: null, diff: '' };
   const bundle = path.join(path.dirname(origin), 'pr-head.bundle');
   git(['-C', origin, 'bundle', 'create', bundle, 'main', branches[0]]);
   const diff = git(['-C', origin, 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', `main...${branches[0]}`]);
-  let projectJson = '';
-  try { projectJson = git(['-C', origin, 'show', `${branches[0]}:${PROJECT_FILE}`]); } catch { /* no .adw/project.json on the branch */ }
-  return { ticketFile, branches, prs, worktrees, plansLeft, projectJson, bundle, diff };
+  return { ticketFile, branches, bundle, diff };
 }

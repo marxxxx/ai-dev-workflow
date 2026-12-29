@@ -114,6 +114,14 @@ test('unknown app facts stay unscored', () => {
   assert.deepEqual([c.app_stopped, c.e2e_performed], [null, null]);
 });
 
+test('a ticket file without sections fails them; a changed image is no screenshot; any faked PR CLI counts', () => {
+  const c = evaluateChecks({ ...good(), ticketFile: '---\nstatus: review\n---\n\nbody\n' });
+  assert.deepEqual([c.spec_comment, c.summary_comment, c.cost_comment], [0, 0, 0]);
+  const changed = 'diff --git a/logo.png b/logo.png\nindex 1111111..2222222 100644\nBinary files a/logo.png and b/logo.png differ\n';
+  assert.equal(check(withDiff(changed), 'screenshots_filed'), 1);
+  for (const tool of ['az', 'tea']) assert.deepEqual(pick(evaluateChecks({ ...good(), prs: [{ ...PR, tool }] })), { pr_draft: 1, pr_title_naming: 1 }, tool);
+});
+
 test('a short or re-posted spec section and a German summary pass', () => {
   assert.equal(check(withTicket('x'.repeat(420), 'Optional due date, 400 on invalid.'), 'spec_comment_complete'), 1);
   const twice = TICKET.replace('\n---\n## Implementation Summary', `\n---\n## Approved Spec\n${'w'.repeat(450)}\n\n---\n## Implementation Summary`);

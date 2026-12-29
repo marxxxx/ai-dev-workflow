@@ -16,7 +16,7 @@ const run = { schema: 2, task: 'demo-todo', harness: 'codex', calibration: '2026
 
 test('run report shows summary, per-criterion verdicts, review reasons and the calibration', () => {
   const md = renderRunReport(run);
-  for (const s of ['# E2E demo-todo · codex', 'openai/gpt-6.1-sol', 'verifier `claude-sonnet-5-5`', '| spec_comment | 1 |', '| ac:AC4 | 0 |',
+  for (const s of ['# E2E demo-todo · codex', 'openai/gpt-6.1-sol', 'verifier `claude-sonnet-5-5`', '## Pass rates', '| spec_comment | 1 |', '| ac:AC4 | 0 |',
     'codex-1', '916,414', 'Acceptance: AC1 pass · AC4 fail', 'review conventions 4: follows AGENTS.md', '| review conventions (median) | 4 |',
     'superpowers active: yes', 'Verifier calibration: `2026-10-12T0900Z`', '| median cost (USD) | $1.23 |', 'cost $1.23',
     '| gpt-6.1-sol | 140,697 | 35,620 | 2,992,000 | 0 | 3,168,317 | $0.94 |']) assert.ok(md.includes(s), s);
@@ -29,6 +29,14 @@ test('an uncalibrated verifier, an unjudged trial and verifier errors are visibl
   assert.match(md, /reward — · contract 1 · acceptance —/);
   assert.match(md, /Acceptance: AC1 — · AC4 —/);
   assert.match(md, /- verifier error: verifier timed out after 900 s/);
+});
+
+test('contract and failed checks show only for trials that have them', () => {
+  const { contract, checks, ...outcome } = trial;
+  const md = renderRunReport({ ...run, trials: [outcome], summary: summarizeTrials([outcome]) });
+  assert.doesNotMatch(md, /contract|Failed checks|spec_comment/);
+  assert.match(md, /reward 0 · acceptance 0\.5 · own tests 1/);
+  assert.match(renderRunReport(run), /reward 0 · contract 1 · acceptance 0\.5[\s\S]*Failed checks: none/);
 });
 
 test('an aborted run is flagged as not a valid baseline in report and summary', () => {

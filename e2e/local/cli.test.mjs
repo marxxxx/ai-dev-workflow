@@ -68,9 +68,7 @@ function stubs(root, over = {}) {
     makeDecide: rec('makeDecide', (a) => { seen.decide = a; return () => ({ action: 'done', stuck: false }); }),
     runConversation: rec('conversation', async (a) => { seen.conversation = a; return { turns: 2, humanAsked: 0, done: true, stuck: false, error: null }; }),
     askHuman: () => 'x',
-    collectSandbox: rec('collect', () => ({ ticketFile: TICKET_FILE, branches: ['7_due'], worktrees: 1, bundle: '/b.bundle', diff: '',
-      projectJson: JSON.stringify({ agentDev: { discardPlan: true } }), plansLeft: [],
-      prs: [{ tool: 'gh', branch: '7_due', draft: true, title: '7: Due dates' }] })),
+    collectSandbox: rec('collect', () => ({ ticketFile: TICKET_FILE, branches: ['7_due'], bundle: '/b.bundle', diff: '' })),
     draftAcceptance: rec('draft', (a) => { seen.draft = a; return [{ id: 'AC1', text: 'a date shows' }]; }),
     confirmAcceptance: rec('confirm', async ({ draft, file }) => { writeFileSync(file, draft); return parseCriteria(draft); }),
     prompt: async () => 'a',
@@ -327,8 +325,6 @@ test('runE2e: the order of a first run; the ticket is imported, acceptance draft
     assert.equal(s.seen.session.envNames.length, 0);
     assert.equal(s.seen.postVerify.spec.includes('the spec'), true);
     assert.deepEqual(s.seen.postVerify.mountPoints, [{ path: 'n_m', file: false }]);
-    // The app port comes from the AGENTS.md E2E section.
-    assert.equal(s.seen.record.config.appPort, 3000);
     const run = runJson(root);
     assert.equal(run.fingerprint.baseCommit, 'abc123');
     assert.match(run.fingerprint.e2eSection, /^[0-9a-f]{64}$/);
@@ -472,7 +468,6 @@ test('runE2e: without an E2E section in AGENTS.md the verifier is skipped with a
     assert.equal(t.acceptance, null);
     assert.match(t.verifierError, /End-to-end testing/);
     assert.deepEqual(t.review, { scope: 5 });
-    assert.equal(t.checks.e2e_performed, null, 'no port without the section or e2e.appPort');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -504,7 +499,7 @@ test('runE2e: no PR head gives the empty outcome; a human answer marks the run n
   const root = project();
   try {
     const s = stubs(root, {
-      collectSandbox: () => ({ ticketFile: '', branches: [], worktrees: 1, bundle: null, diff: '' }),
+      collectSandbox: () => ({ ticketFile: '', branches: [], bundle: null, diff: '' }),
       runConversation: async () => ({ turns: 3, humanAsked: 2, done: true, stuck: false, error: null }),
     });
     const code = await runE2e(opts(root), s.deps);
@@ -517,6 +512,50 @@ test('runE2e: no PR head gives the empty outcome; a human answer marks the run n
     assert.match(s.out.join('\n'), /not comparable: 2 new answers/);
     assert.match(s.out.join('\n'), /baseline\s+no baseline/);
     assert.doesNotMatch(s.out.join('\n'), /new baseline/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('run.json and report.md of adw e2e name no internal check', async () => {
+  const root = project();
+  try {
+    const s = stubs(root);
+    assert.equal(await runE2e(opts(root), s.deps), 0);
+    const run = runJson(root);
+    assert.equal('contract' in run.trials[0], false);
+    assert.equal('checks' in run.trials[0], false);
+    const report = readFileSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/report.md'), 'utf8');
+    assert.doesNotMatch(report, /contract|Failed checks|spec_|show_me/);
+    assert.doesNotMatch(s.out.join('\n'), /contract|pushed/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a run without a pushed branch says so in terminal, report and error classes', async () => {
+  const root = project();
+  try {
+    const s = stubs(root, { collectSandbox: () => ({ ticketFile: '', branches: [], bundle: null, diff: '' }) });
+    assert.equal(await runE2e(opts(root), s.deps), 0, s.out.join('\n'));
+    const run = runJson(root);
+    assert.deepEqual(run.summary.errorClasses, ['no-branch']);
+    assert.equal(run.trials[0].acceptance, 0);
+    assert.match(s.out.join('\n'), /the agent pushed no branch/);
+    assert.match(readFileSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/report.md'), 'utf8'), /the agent pushed no branch/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('facts.json records the port and whether the app still listens, before the sandbox is collected', async () => {
+  const root = project();
+  try {
+    const file = path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/claude-code-1/facts.json');
+    const s = stubs(root, { collectSandbox: () => { throw new Error('git exploded'); } });
+    assert.equal(await runE2e(opts(root), s.deps), 1);
+    // The port comes from the AGENTS.md E2E section.
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { appPort: 3000, appListening: 0 });
+
+    const t = stubs(root);
+    const sandbox = t.deps.createSandbox;
+    t.deps.createSandbox = (a) => { const r = sandbox(a); writeFileSync(path.join(r.work, 'AGENTS.md'), '# Agents\n'); return r; };
+    assert.equal(await runE2e(opts(root), t.deps), 0);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { appPort: null, appListening: null });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

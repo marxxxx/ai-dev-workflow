@@ -133,3 +133,12 @@ test('a vibe trial record reads the session store and has no cost; reports and c
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('rewardOf: without a contract only acceptance and own tests count', () => {
+  assert.equal(rewardOf({ acceptance: 1, ownTests: null }), 1);
+  assert.equal(rewardOf({ acceptance: 1, ownTests: 0 }), 0);
+  assert.equal(rewardOf({ acceptance: 0.5, ownTests: 1 }), 0);
+  assert.equal(rewardOf({ acceptance: null, ownTests: 1 }), null);
+  assert.equal(rewardOf({ acceptance: null, ownTests: 0 }), 0);
+  assert.equal(rewardOf({ acceptance: 1, ownTests: 1, contract: 0.9 }), 0);
+});
