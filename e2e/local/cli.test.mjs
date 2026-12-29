@@ -68,7 +68,7 @@ function stubs(root, over = {}) {
     makeDecide: rec('makeDecide', (a) => { seen.decide = a; return () => ({ action: 'done', stuck: false }); }),
     runConversation: rec('conversation', async (a) => { seen.conversation = a; return { turns: 2, humanAsked: 0, done: true, stuck: false, error: null }; }),
     askHuman: () => 'x',
-    collectSandbox: rec('collect', () => ({ ticketFile: TICKET_FILE, branches: ['7_due'], bundle: '/b.bundle', diff: '' })),
+    collectSandbox: rec('collect', () => ({ ticketFile: TICKET_FILE, branches: ['7_due'], bundle: '/b.bundle' })),
     draftAcceptance: rec('draft', (a) => { seen.draft = a; return [{ id: 'AC1', text: 'a date shows' }]; }),
     confirmAcceptance: rec('confirm', async ({ draft, file }) => { writeFileSync(file, draft); return parseCriteria(draft); }),
     prompt: async () => 'a',
@@ -499,7 +499,7 @@ test('runE2e: no PR head gives the empty outcome; a human answer marks the run n
   const root = project();
   try {
     const s = stubs(root, {
-      collectSandbox: () => ({ ticketFile: '', branches: [], bundle: null, diff: '' }),
+      collectSandbox: () => ({ ticketFile: '', branches: [], bundle: null }),
       runConversation: async () => ({ turns: 3, humanAsked: 2, done: true, stuck: false, error: null }),
     });
     const code = await runE2e(opts(root), s.deps);
@@ -532,7 +532,7 @@ test('run.json and report.md of adw e2e name no internal check', async () => {
 test('a run without a pushed branch says so in terminal, report and error classes', async () => {
   const root = project();
   try {
-    const s = stubs(root, { collectSandbox: () => ({ ticketFile: '', branches: [], bundle: null, diff: '' }) });
+    const s = stubs(root, { collectSandbox: () => ({ ticketFile: '', branches: [], bundle: null }) });
     assert.equal(await runE2e(opts(root), s.deps), 0, s.out.join('\n'));
     const run = runJson(root);
     assert.deepEqual(run.summary.errorClasses, ['no-branch']);

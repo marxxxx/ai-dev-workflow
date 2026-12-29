@@ -109,8 +109,8 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
   try {
     const sb = createSandbox({ root, baseCommit: base, ticket: 7, ticketText: TICKET, trialDir: path.join(dir, 'trial') });
     const none = collectSandbox({ ...sb, ticket: 7 });
-    assert.deepEqual(Object.keys(none).sort(), ['branches', 'bundle', 'diff', 'ticketFile']);
-    assert.deepEqual([none.branches, none.bundle, none.diff], [[], null, '']);
+    assert.deepEqual(Object.keys(none).sort(), ['branches', 'bundle', 'ticketFile']);
+    assert.deepEqual([none.branches, none.bundle], [[], null]);
     assert.match(none.ticketFile, /status: new/);
 
     g(['checkout', '-qb', 'feat/7'], sb.work);
@@ -121,7 +121,6 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
     const one = collectSandbox({ ...sb, ticket: 7 });
     assert.deepEqual(one.branches, ['feat/7']);
     assert.equal(bundleBranch(one.bundle), 'feat/7');
-    assert.match(one.diff, /\+x/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

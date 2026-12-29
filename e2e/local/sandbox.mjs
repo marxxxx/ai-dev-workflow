@@ -115,9 +115,8 @@ export function collectSandbox({ work, origin, ticket, git = defaultGit }) {
   const name = existsSync(issues) ? readdirSync(issues).find((f) => f.startsWith(`${ticket}_`)) : undefined;
   const ticketFile = name ? readFileSync(path.join(issues, name), 'utf8') : '';
   const branches = git(['-C', origin, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/']).split('\n').filter((b) => b && b !== 'main');
-  if (branches.length !== 1) return { ticketFile, branches, bundle: null, diff: '' };
+  if (branches.length !== 1) return { ticketFile, branches, bundle: null };
   const bundle = path.join(path.dirname(origin), 'pr-head.bundle');
   git(['-C', origin, 'bundle', 'create', bundle, 'main', branches[0]]);
-  const diff = git(['-C', origin, 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', `main...${branches[0]}`]);
-  return { ticketFile, branches, bundle, diff };
+  return { ticketFile, branches, bundle };
 }
