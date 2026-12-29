@@ -132,8 +132,13 @@ test('verifierHash is stable and changes with criteria, models and rubric, not w
   assert.equal(verifierHash({ config: { ...config, verifier: { ...config.verifier, timeoutSec: 1 } }, criteria }), h);
 });
 
-// Pinned before the judges moved onto llm.mjs: the Harbor self-test's claude-code judges keep today's hash.
-const PINNED_HASH = 'b4e65b6b799779720d40f8594844fb61968c28a967de2a62fd93ffca1e48f271';
+// The claude-code judges' hash before the material named the verifier's runtime.
+const HOST_RUNTIME_HASH = 'b4e65b6b799779720d40f8594844fb61968c28a967de2a62fd93ffca1e48f271';
+const PINNED_HASH = 'fe18565ef92118eea1cbc0b4fc0aacdbaf0e39b9e2370c2e7b2d8bfb14debac3';
+
+test('the verifier hash covers the runtime', () => {
+  assert.notEqual(verifierHash({ config, criteria }), HOST_RUNTIME_HASH);
+});
 
 test('verifierHash for claude-code judges is the pinned value; another judge harness changes it', () => {
   assert.equal(verifierHash({ config, criteria }), PINNED_HASH);

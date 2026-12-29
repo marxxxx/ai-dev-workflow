@@ -2,12 +2,12 @@
 // Per trial: sandbox → agent session → answer loop → collect → own tests → close; then acceptance (first
 // time), judges, run.json, compare. Every dev container it starts is torn down, on Ctrl-C too.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { AGENT_HARNESSES, HARNESSES, callLlm, dockerRunArgs, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
+import { AGENT_HARNESSES, HARNESSES, callLlm, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
 import { applyPostVerification, emptyOutcome } from '../lib/trial.mjs';
@@ -21,10 +21,11 @@ import { loadLocalConfig, selfJudged } from './config.mjs';
 import { appendAnswer, ensureGitignore, newRunDir, readAnswers, readTicket, ticketDir } from './store.mjs';
 import { importTicket } from './ticket-import.mjs';
 import { ensureE2eImage } from './image.mjs';
-import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel, upDevcontainer, writeInContainer } from './devcontainer.mjs';
+import { dockerExecArgs, launchEnv, removeDevcontainer, trialIdLabel } from './devcontainer.mjs';
+import { createJudges } from './judges.mjs';
 import { collectSandbox, createSandbox, snapshotWorkingTree } from './sandbox.mjs';
 import { appPortFromAgentsMd, e2eSectionOf, hasE2eSection } from './e2e-section.mjs';
-import { OPENCODE_LOGIN_HELP, authEnvNames, authMounts, composeProject, stageCredentials, startSession } from './session.mjs';
+import { OPENCODE_LOGIN_HELP, authEnvNames, composeProject, stageCredentials, startSession } from './session.mjs';
 import { askHumanTty, makeDecide, runConversation } from './answerer.mjs';
 import { confirmAcceptance, draftAcceptance, renderAcceptance, spawnEditor } from './acceptance.mjs';
 import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, writeRun } from './record.mjs';
@@ -116,69 +117,18 @@ function preflight({ root, config, baseCommit, d, env, fallbackHome = null }) {
   return { problems, creds, sha, head: sha, worktree: null };
 }
 
-// The argv builders of the judge-side calls, for the logins `harnesses` need. A read-only call (answerer, acceptance draft,
-// review, model probes) or one with extra mounts is a `docker run` of the layer image; the verifier, which runs the
-// project, execs into `judgeContainer(checkout, harnesses)`: a dev container on its own checkout.
-function judgeArgs({ layerTag, uid, gid, envNames, creds, judgeContainer }) {
-  return (harnesses) => {
-    const run = dockerRunArgs({ image: layerTag, uid, gid, envNames, authMounts: authMounts(creds, harnesses) });
-    return (a) => {
-      const { checkout, readOnly = false, mounts = [], argv, env = {} } = a;
-      if (readOnly || mounts.length) return run(a);
-      const c = judgeContainer(checkout, harnesses);
-      return dockerExecArgs({ containerId: c.containerId, user: c.user, workspace: c.workspace, envNames })(argv, { interactive: true, env });
-    };
-  };
-}
-
-// The judge-side dev containers of one trial: one per checkout, started at first use (`projectOf(n)` names the n-th).
-// Logins go in by stdin, never as mounts: `~/.codex` links into the container's fresh state volume, and `up --mount` has
-// no readonly. Each is in `active` before its `up`, so a failed or interrupted `up` is torn down too.
-function judgeContainers({ projectOf, containerDir, layer, env, exec, run, creds, active, down }) {
-  const byCheckout = new Map(); const projects = [];
-  const get = (checkout, harnesses) => {
-    let c = byCheckout.get(checkout);
-    if (!c) {
-      const p = projectOf(projects.length + 1);
-      const idLabel = trialIdLabel(p);
-      const dir = path.join(containerDir, p);
-      projects.push(p);
-      active.set(p, { containerId: null, composeProject: p, idLabel, checkout, dir });
-      const up = upDevcontainer({ dir, checkout, devcontainer: layer.devcontainer, tag: layer.tag, idLabel,
-        composeProject: p, env, exec });
-      active.get(p).containerId = up.containerId;
-      c = { containerId: up.containerId, user: up.remoteUser, workspace: up.remoteWorkspaceFolder, logins: new Set() };
-      byCheckout.set(checkout, c);
-    }
-    for (const f of creds.authFiles.filter((a) => harnesses.includes(a.harness) && !c.logins.has(a.to))) {
-      writeInContainer({ exec: run, containerId: c.containerId, user: c.user, to: f.to, input: readFileSync(f.from) });
-      c.logins.add(f.to);
-    }
-    return c;
-  };
-  // Removes the containers of every checkout but `keep`.
-  const remove = (keep = null) => {
-    for (const p of projects) {
-      const checkout = active.get(p)?.checkout;
-      if (checkout === undefined || checkout === keep) continue;
-      byCheckout.delete(checkout);
-      down(p);
-    }
-  };
-  return { get, remove };
-}
-
 // The text of the `## <title>` section the adw skill appended to the ticket file.
 const sectionOf = (ticketFile, title) => ticketFile.split('\n---\n## ').slice(1).filter((s) => s.split('\n')[0].trim() === title).join('\n');
 const readIf = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
+// `{ code, runDir }`: the exit code, and the run folder once the first trial started (null when nothing was).
 export async function runE2e(opts, deps = {}) {
   let d = { ...DEFAULT_DEPS, ...deps };
   // Without --root the project is the git toplevel of the working directory, so adw e2e works from any subdirectory.
   const top = opts.root ? null : d.exec('git', ['-C', d.cwd, 'rev-parse', '--show-toplevel']);
   const root = path.resolve(opts.root ?? (top.status === 0 ? String(top.stdout).trim() : d.cwd));
   // The old root layout is never read: nothing runs before `upgrade` has moved it.
-  try { d.assertCurrentLayout(root); } catch (err) { d.error(`✗ ${err.message}`); return 1; }
+  try { d.assertCurrentLayout(root); } catch (err) { d.error(`✗ ${err.message}`); return { code: 1, runDir: null }; }
   // First-run setup (init interview, container files, …) before the config is read; its env values join the run's env.
   // Ctrl-C at a question (an interrupted rejection) or a signal during a docker call leaves nothing behind: exit 130.
   const state = newSetupState();
@@ -188,7 +138,7 @@ export async function runE2e(opts, deps = {}) {
     if (!isInterrupt(err)) throw err;
     cleanupSetup({ root, state });
     d.error(`✗ ${err.message}: setup stopped`);
-    return 130;
+    return { code: 130, runDir: null };
   } finally { offSetup(); }
   d = { ...d, env: { ...d.env, ...setup.envAdditions } };
   // The login copies taken from the project's dev container live only for this run, also on every early return.
@@ -206,7 +156,7 @@ async function runPrepared({ opts, d, root, setup }) {
   const { problems, creds, sha, head, worktree } = preflight({ root, config, baseCommit: opts.baseCommit, d, env, fallbackHome: setup.fallbackHome ?? null });
   if (problems.length) {
     for (const p of problems) d.error(`✗ preflight: ${p}`);
-    return 1;
+    return { code: 1, runDir: null };
   }
   // Only the values of e2e.secretEnv names are scrubbed and redacted like logins; other e2e.env values stay readable.
   creds.secrets.push(...config.secretEnv.map((n) => env[n]).filter(Boolean));
@@ -231,7 +181,6 @@ async function runPrepared({ opts, d, root, setup }) {
   // The judge-side calls get every staged login name of the role harnesses (HARNESSES): Vibe's Mistral key stays with the agent.
   const envNames = [...config.env, ...authEnvNames(creds, HARNESSES)];
   let layer;
-  const buildArgsWith = (judgeContainer) => judgeArgs({ layerTag: layer.tag, uid: d.uid, gid: d.gid, envNames, creds, judgeContainer });
 
   // Dev containers started and not yet removed: project → { containerId, composeProject, idLabel, checkout, dir }.
   const active = new Map();
@@ -241,6 +190,8 @@ async function runPrepared({ opts, d, root, setup }) {
     removeDevcontainer({ ...a, exec: runDocker, warn: d.log });
   };
   const teardownAll = () => { for (const project of [...active.keys()]) down(project); };
+  const judgesFor = (projectOf) => createJudges({ projectOf, containerDir, layer, env, envNames, uid: d.uid, gid: d.gid,
+    exec: d.exec, run: runDocker, creds, active, down, postVerify: d.postVerify });
   // Probes every distinct answerer/judge harness and model (read-only `docker run`s); returns the first failure, or null.
   const probeModels = (mountPoints) => {
     const pairs = new Map();
@@ -249,11 +200,11 @@ async function runPrepared({ opts, d, root, setup }) {
       pairs.set(key, { harness: config[r].harness, model: config[r].model ?? null, roles: [...(pairs.get(key)?.roles ?? []), r] });
     }
     const name = composeProject(root, `${opts.ticket}-${ts}-probe`);
-    const checkout = path.join(runDir, 'probe');
-    mkdirSync(checkout, { recursive: true });
+    // Outside the run folder: a failing probe leaves none behind.
+    const checkout = mkdtempSync(path.join(tmpdir(), 'adw-e2e-probe-'));
     // Like the judges' checkouts: Docker cannot create the image's volume mount points in a read-only /workspace.
     createMountPoints(checkout, mountPoints);
-    const buildArgs = buildArgsWith(() => { throw new Error('a model probe runs read-only'); });
+    const { buildArgs } = judgesFor(() => { throw new Error('a model probe runs read-only'); });
     d.log(`checking models: ${[...pairs.keys()].join(', ')}`);
     try {
       for (const [key, { harness, model, roles }] of pairs) {
@@ -278,11 +229,11 @@ async function runPrepared({ opts, d, root, setup }) {
 
   const cliVersions = {};
   const trials = [];
-  let aborted = null; let error = null; let e2eSectionUsed = null;
+  let aborted = null; let error = null; let e2eSectionUsed = null; let started = null;
   try {
     layer = d.ensureE2eImage({ root, env: d.env, exec: d.exec, log: d.log });
     const probeFailed = probeModels(layer.mountPoints);
-    if (probeFailed) { d.error(`✗ preflight: ${probeFailed}`); return 1; }
+    if (probeFailed) { d.error(`✗ preflight: ${probeFailed}`); return { code: 1, runDir: null }; }
     for (let i = 1; i <= opts.repetitions; i++) {
       const id = `${harness}-${i}`;
       const trialDir = path.join(runDir, id);
@@ -290,13 +241,12 @@ async function runPrepared({ opts, d, root, setup }) {
       // The container names of the trial's judge-side calls.
       const judgeName = composeProject(root, `${opts.ticket}-${ts}-${i}-judge`);
       d.log(`trial ${id}`);
+      started = runDir;
       const { work, origin, host, e2eOverlay } = d.createSandbox({ root, baseCommit: sha, ticket: opts.ticket, ticketText, trialDir, agentHarness: config.agent.harness,
         e2eSection: e2eSectionOf(readIf(path.join(root, 'AGENTS.md'))) });
       if (e2eOverlay) d.log(`  AGENTS.md at ${sha} has no E2E section: using the working tree's`);
       e2eSectionUsed = e2eSectionOf(readIf(path.join(work, 'AGENTS.md')));
-      const judges = judgeContainers({ projectOf: (n) => composeProject(root, `${opts.ticket}-${ts}-${i}-judge-${n}`), containerDir, layer,
-        env, exec: d.exec, run: runDocker, creds, active, down });
-      const buildArgs = buildArgsWith(judges.get);
+      const judges = judgesFor((n) => composeProject(root, `${opts.ticket}-${ts}-${i}-judge-${n}`));
       const transcript = (kind) => (text) => {
         mkdirSync(trialDir, { recursive: true });
         appendFileSync(path.join(trialDir, `${kind}.jsonl`), redactSecrets(text, creds.secrets));
@@ -315,7 +265,7 @@ async function runPrepared({ opts, d, root, setup }) {
             try { cliVersions[h] ??= session.cliVersion(h); } catch { cliVersions[h] ??= 'unknown'; }
           }
           const decide = d.makeDecide({ ticket: ticketText, harness: config.answerer.harness, model: config.answerer.model,
-            buildArgs: buildArgs([config.answerer.harness]), name: `${judgeName}-answerer`, checkout: work,
+            buildArgs: judges.buildArgs([config.answerer.harness]), name: `${judgeName}-answerer`, checkout: work,
             timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker, onStdout: transcript('answerer'), replyLanguage: texts.replyLanguage });
           const t0 = d.clock();
           conversation = await d.runConversation({ ticket: opts.ticket, harness, opening: texts.opening(opts.ticket), session, decide,
@@ -353,7 +303,7 @@ async function runPrepared({ opts, d, root, setup }) {
         if (!criteria && collected.bundle) {
           try {
             const draft = d.draftAcceptance({ ticket: ticketText, answers: readAnswers(dir, texts.defaultAnswers), harness: config.answerer.harness,
-              model: config.answerer.model, buildArgs: buildArgs([config.answerer.harness]), name: `${judgeName}-acceptance`,
+              model: config.answerer.model, buildArgs: judges.buildArgs([config.answerer.harness]), name: `${judgeName}-acceptance`,
               checkout: work, timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker });
             // A readline aborted by Ctrl-C rejects with an AbortError: that is an interrupt, not a failed draft.
             const prompt = (q) => Promise.resolve(d.prompt(q)).catch((err) => { throw err?.code === 'ABORT_ERR' ? new InterruptError('SIGINT') : err; });
@@ -379,16 +329,9 @@ async function runPrepared({ opts, d, root, setup }) {
         if (!collected.bundle) outcome = emptyOutcome(criteria ?? []);
         else {
           d.log(skipVerifier ? '  post-verifying (review)' : '  post-verifying (E2E verifier, review)');
-          try {
-            outcome = d.postVerify({ config, bundle: collected.bundle, criteria: criteria ?? [], env, skipVerifier, mountPoints: layer.mountPoints,
-              buildArgs: buildArgs([...(skipVerifier ? [] : [config.verifier.harness]), config.review.harness]),
-              spec: sectionOf(collected.ticketFile, 'Approved Spec'), summary: sectionOf(collected.ticketFile, 'Implementation Summary'),
-              onTranscript: (kind, text) => transcript(kind)(text) });
-          } finally {
-            // The verifier's container, right away. postVerify has removed its checkout already: the CLI's uid update gave the
-            // container's files to the host user.
-            judges.remove(work);
-          }
+          outcome = judges.judge({ config, bundle: collected.bundle, criteria: criteria ?? [], skipVerifier,
+            spec: sectionOf(collected.ticketFile, 'Approved Spec'), summary: sectionOf(collected.ticketFile, 'Implementation Summary'),
+            onTranscript: (kind, text) => transcript(kind)(text) });
           await tick();
           // Before the redaction, which may rewrite the skip message itself.
           skipped = outcome.verifierError === skipVerifier;
@@ -434,12 +377,12 @@ async function runPrepared({ opts, d, root, setup }) {
       try { cmp = compareWithBaseline({ dir, runDir, run, config, baseline: opts.baseline }); } catch (err) { d.error(`! baseline compare failed: ${err.message}`); }
     }
     printSummary(d, run, cmp, runDir);
-    return unscored ? 1 : 0;
+    return { code: unscored ? 1 : 0, runDir: started };
   } catch (err) {
     teardownAll();
-    if (isInterrupt(err)) { d.error(`✗ ${err.message}: stopped, nothing written for the interrupted trial`); return 130; }
+    if (isInterrupt(err)) { d.error(`✗ ${err.message}: stopped, nothing written for the interrupted trial`); return { code: 130, runDir: started }; }
     d.error(`✗ ${err.message}`);
-    return 1;
+    return { code: 1, runDir: started };
   } finally {
     off();
   }
@@ -470,7 +413,7 @@ export async function main(argv, deps = {}) {
     d.error(`✗ ${err.message}`);
     return 2;
   }
-  try { return await runE2e(opts, deps); } catch (err) {
+  try { return (await runE2e(opts, deps)).code; } catch (err) {
     d.error(`✗ ${err.message}`);
     return 1;
   }

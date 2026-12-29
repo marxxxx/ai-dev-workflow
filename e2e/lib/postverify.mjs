@@ -26,10 +26,10 @@ export function verifierHash({ config, criteria }) {
   const material = {
     verifierPrompt: buildVerifierPrompt({ criteria }), verifierTools: [VERIFIER_ALLOWED_TOOLS, VERIFIER_DENIED_TOOLS],
     reviewPrompt: buildReviewPrompt({ rubric: config.review.criteria, criteria, spec: '', summary: '', diffPath: '' }),
-    reviewTools: [REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS], reviewRuntime: 'container',
+    reviewTools: [REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS], reviewRuntime: 'container', verifierRuntime: 'devcontainer',
     models: { verifier: config.verifier.model, review: config.review.model },
   };
-  // Only a non-default judge harness enters the material, so claude-code judges keep the hash they always had.
+  // Only a non-default judge harness enters the material, so naming the default changes nothing.
   const harness = { verifier: config.verifier.harness ?? 'claude-code', review: config.review.harness ?? 'claude-code' };
   if (Object.values(harness).some((h) => h !== 'claude-code')) material.harness = harness;
   return createHash('sha256').update(JSON.stringify(material)).digest('hex');
@@ -67,7 +67,7 @@ export function createMountPoints(dir, mountPoints) {
 const DEFAULT_DEPS = { checkoutBundle, runVerifier, runReview };
 
 // `onTranscript(kind, text)` receives each judge's raw CLI output ('verifier', 'review'), so its verdict can be traced.
-// `buildArgs` (llm.mjs dockerRunArgs, or adw e2e's judgeArgs) picks the judges' container; by default the task image.
+// `buildArgs` (llm.mjs dockerRunArgs, or judges.mjs's buildArgs) picks the judges' container; by default the task image.
 // `skipVerifier` (a reason) leaves acceptance unjudged with that reason as its error; the review still runs.
 // `mountPoints` ({ path, file } relative to /workspace) are created in both checkouts.
 export function postVerify({ config, bundle, criteria, spec, summary, env = {}, image, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
