@@ -44,8 +44,8 @@
     "hash": "sha256:02660ded23725c1e04b7fc7526a7a1bdca29293db096271da9aa89dc0c58e43f"
   },
   "serena": {
-    "version": "1.0.5",
-    "hash": "sha256:531afd6b3eed6e430fb5ab6286bdf31e1bf3fd10b97cf1daf0c36cca376bbaee"
+    "version": "1.0.6",
+    "hash": "sha256:29eb21d1d362b5718db57378ba46e2b4ecf05117675db03fb1574a813e055f89"
   },
   "superpowers": {
     "version": "1.0.2",

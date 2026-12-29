@@ -38,7 +38,13 @@ rm /tmp/install-uv.sh
 uv_version="$(uv --version | cut -d" " -f2)"
 [[ "$uv_version" == "$UV_VERSION" ]] || { echo "adw serena: expected uv $UV_VERSION, got $uv_version" >&2; exit 1; }
 install -d -m 0755 /opt/uv/bin /opt/uv/tools /opt/uv/python
-uv tool install --python 3.12 "git+https://github.com/oraios/serena.git@${SERENA_REVISION}"
+# uv retries its HTTP downloads but not the git fetch, where one dropped connection would fail the whole image build.
+for attempt in 1 2 3; do
+  uv tool install --python 3.12 "git+https://github.com/oraios/serena.git@${SERENA_REVISION}" && break
+  (( attempt < 3 )) || { echo 'adw serena: installing Serena failed 3 times' >&2; exit 1; }
+  echo "adw serena: installing Serena failed (attempt $attempt of 3), retrying" >&2
+  sleep $(( attempt * 5 ))
+done
 /opt/uv/bin/serena --help >/dev/null
 rm -rf "$UV_CACHE_DIR"
 
