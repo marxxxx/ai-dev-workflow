@@ -134,7 +134,7 @@ test('verifierHash is stable and changes with criteria, models and rubric, not w
 
 // The claude-code judges' hash before the material named the verifier's runtime.
 const HOST_RUNTIME_HASH = 'b4e65b6b799779720d40f8594844fb61968c28a967de2a62fd93ffca1e48f271';
-const PINNED_HASH = 'fe18565ef92118eea1cbc0b4fc0aacdbaf0e39b9e2370c2e7b2d8bfb14debac3';
+const PINNED_HASH = 'b2be9b26de610b078f3472c6feb60fb77ca6c2e24dac2ca93c2e1c23faebb51b';
 
 test('the verifier hash covers the runtime', () => {
   assert.notEqual(verifierHash({ config, criteria }), HOST_RUNTIME_HASH);
