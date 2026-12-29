@@ -5,8 +5,10 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// Nothing here may depend on the host's git config: no hooks, no global ignores, no autocrlf.
-export const ISOLATE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.excludesFile=/dev/null', '-c', 'core.autocrlf=false'];
+// Nothing here may depend on the host's git config: no hooks, no global ignores, no autocrlf. Nor may a repository an
+// agent wrote to run a command on the host (core.fsmonitor).
+export const ISOLATE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.excludesFile=/dev/null', '-c', 'core.autocrlf=false',
+  '-c', 'core.fsmonitor=false'];
 const defaultGit = (args) => execFileSync('git', [...ISOLATE, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 // Commits made here must not depend on the host's git identity or signing setup.
 export const COMMIT = ['-c', 'user.name=ADW E2E', '-c', 'user.email=e2e@adw.local', '-c', 'commit.gpgsign=false'];
