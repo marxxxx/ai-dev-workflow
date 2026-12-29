@@ -189,6 +189,20 @@ export function throwIfInterrupted(r) {
   const signal = interruptSignal(r);
   if (signal) throw new InterruptError(signal);
 }
+/**
+ * spawnSync blocks the event loop: a signal that came meanwhile reaches its handler only here. One turn to see it (the first may
+ * already be past the point where signals are polled), one for a handler that defers its exit.
+ */
+export async function settle() {
+  for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+/**
+ * `step`, a blocking child behind it, with a pending signal handled before its result or error is used. The result alone does not
+ * tell: Docker's client (29.8) ends an interrupted `docker exec` with status 0 and no output.
+ */
+export async function settled(step) {
+  try { return await step(); } finally { await settle(); }
+}
 // How the child of spawnSync result `r` ended, for an error message: `exit <n>` or `signal <name>`.
 export const exitText = (r) => (r.status === null && r.signal ? `signal ${r.signal}` : `exit ${r.status}`);
 

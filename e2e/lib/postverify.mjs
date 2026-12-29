@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { checkoutBundle } from './bundle.mjs';
 import { isInterrupt, isQuota } from './claude.mjs';
+import { settled } from './llm.mjs';
 import { REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS, buildReviewPrompt, runReview } from './review.mjs';
 import { taskDir } from './tasks.mjs';
 import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DENIED_TOOLS, buildVerifierPrompt, runVerifier } from './verifier.mjs';
@@ -70,10 +71,15 @@ const DEFAULT_DEPS = { checkoutBundle, runVerifier, runReview };
 // `buildArgs` (llm.mjs dockerRunArgs, or judges.mjs's buildArgs) picks the judges' container; by default the task image.
 // `skipVerifier` (a reason) leaves acceptance unjudged with that reason as its error; the review still runs.
 // `mountPoints` ({ path, file } relative to /workspace) are created in both checkouts.
-export function postVerify({ config, bundle, criteria, spec, summary, env = {}, image, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
+export async function postVerify({ config, bundle, criteria, spec, summary, env = {}, image, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
   onTranscript = () => {} }) {
   const nulls = Object.fromEntries(Object.keys(config.review.criteria).map((k) => [k, null]));
   const work = mkdtempSync(path.join(tmpdir(), 'adw-postverify-'));
+  const remove = () => {
+    try { rmSync(work, { recursive: true, force: true }); } catch (e) { console.warn(`! could not remove ${work}: ${e.message}`); }
+  };
+  // A Ctrl-C handler exits the process in between.
+  process.on('exit', remove);
   try {
     let verdict; let review;
     try {
@@ -89,11 +95,11 @@ export function postVerify({ config, bundle, criteria, spec, summary, env = {}, 
       const diffPath = path.join(work, 'diff', 'pr.diff');
       writeFileSync(diffPath, diff);
       verdict = skipVerifier ? { criteria: null, error: skipVerifier }
-        : deps.runVerifier({ config, checkout: path.join(work, 'verify'), criteria, env, image, buildArgs,
-          onTranscript: (text) => onTranscript('verifier', text) });
+        : await settled(() => deps.runVerifier({ config, checkout: path.join(work, 'verify'), criteria, env, image, buildArgs,
+          onTranscript: (text) => onTranscript('verifier', text) }));
       review = isQuota(verdict.error) ? { scores: nulls, reasons: {}, error: verdict.error }
-        : deps.runReview({ config, checkout: path.join(work, 'review'), diffPath, criteria, spec, summary, env, image, buildArgs,
-          onTranscript: (text) => onTranscript('review', text) });
+        : await settled(() => deps.runReview({ config, checkout: path.join(work, 'review'), diffPath, criteria, spec, summary, env, image, buildArgs,
+          onTranscript: (text) => onTranscript('review', text) }));
     } catch (err) {
       if (isInterrupt(err)) throw err; // Ctrl-C ends the command; it is no verdict
       const error = `checkout: ${err.message}`;
@@ -102,7 +108,8 @@ export function postVerify({ config, bundle, criteria, spec, summary, env = {}, 
     }
     return outcome(criteria, verdict, review);
   } finally {
-    try { rmSync(work, { recursive: true, force: true }); } catch (e) { console.warn(`! could not remove ${work}: ${e.message}`); }
+    process.off('exit', remove);
+    remove();
   }
 }
 

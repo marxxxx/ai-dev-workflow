@@ -44,12 +44,12 @@ function setup({ fail = false, verifier = 'claude-code', postVerify = () => OUTC
   return { root, judges, calls, active, input, verify: path.join(root, 'pv', 'verify') };
 }
 
-test('judge runs postVerify with the layer and returns its outcome', () => {
+test('judge runs postVerify with the layer and returns its outcome', async () => {
   let seen;
   const s = setup({ postVerify: (a) => { seen = a; return OUTCOME; } });
   try {
     const onTranscript = () => {};
-    assert.equal(s.judges.judge({ ...s.input, skipVerifier: undefined, onTranscript }), OUTCOME);
+    assert.equal(await s.judges.judge({ ...s.input, skipVerifier: undefined, onTranscript }), OUTCOME);
     const { buildArgs, ...rest } = seen;
     assert.deepEqual(rest, { ...s.input, skipVerifier: undefined, onTranscript, env: { PATH: '/bin' }, mountPoints: [{ path: 'n_m', file: false }] });
     const argv = buildArgs({ name: 'r', checkout: '/c', readOnly: true, argv: ['x'] });
@@ -58,7 +58,7 @@ test('judge runs postVerify with the layer and returns its outcome', () => {
   } finally { rmSync(s.root, { recursive: true, force: true }); }
 });
 
-test('the verifier execs into a dev container on its own checkout, removed right after postVerify', () => {
+test('the verifier execs into a dev container on its own checkout, removed right after postVerify', async () => {
   const seen = {};
   const s = setup({ postVerify: (a) => {
     seen.verifierArgv = a.buildArgs({ name: 'v', checkout: s.verify, argv: ['claude', '-p'], env: { K: 'v' } });
@@ -69,7 +69,7 @@ test('the verifier execs into a dev container on its own checkout, removed right
   try {
     // cid-1 is a container the caller started before (adw e2e: the own tests' on the work tree), cid-2 the verifier's.
     s.judges.get('/work', []);
-    s.judges.judge(s.input);
+    await s.judges.judge(s.input);
     const [, verifier] = ups(s.calls);
     assert.equal(flag(verifier.argv, '--workspace-folder'), s.verify);
     assert.equal(flag(verifier.argv, '--id-label'), 'adw.e2e.trial=judge-2');
@@ -96,38 +96,38 @@ test('remove(keep) keeps the container of that checkout', () => {
   } finally { rmSync(s.root, { recursive: true, force: true }); }
 });
 
-test('the verifier\'s dev container goes also when postVerify throws', () => {
+test('the verifier\'s dev container goes also when postVerify throws', async () => {
   const s = setup({ postVerify: (a) => {
     a.buildArgs({ name: 'v', checkout: s.verify, argv: ['x'] });
     throw new Error('checkout exploded');
   } });
   try {
-    assert.throws(() => s.judges.judge(s.input), /checkout exploded/);
+    await assert.rejects(s.judges.judge(s.input), /checkout exploded/);
     assert.deepEqual(removed(s.calls), ['cid-1']);
   } finally { rmSync(s.root, { recursive: true, force: true }); }
 });
 
-test('a failed up of a judge container is still torn down (by id label and checkout)', () => {
+test('a failed up of a judge container is still torn down (by id label and checkout)', async () => {
   const s = setup({ fail: true, postVerify: (a) => {
     assert.throws(() => a.buildArgs({ name: 'v', checkout: s.verify, argv: ['x'] }), /devcontainer up failed/);
     return OUTCOME;
   } });
   try {
-    s.judges.judge(s.input);
+    await s.judges.judge(s.input);
     assert.ok(s.calls.some((c) => c.argv[1] === 'ps' && c.argv.includes('label=adw.e2e.trial=judge-1')));
     assert.ok(downs(s.calls).includes('judge-1'));
     assert.ok(imagesRemoved(s.calls).includes(uidImageName(s.verify)));
   } finally { rmSync(s.root, { recursive: true, force: true }); }
 });
 
-test('judge dev containers get the login files by stdin, never as mounts', () => {
+test('judge dev containers get the login files by stdin, never as mounts', async () => {
   const seen = {};
   const s = setup({ verifier: 'codex', postVerify: (a) => {
     seen.verifierArgv = a.buildArgs({ name: 'v', checkout: s.verify, argv: ['codex', 'exec'] });
     return OUTCOME;
   } });
   try {
-    s.judges.judge(s.input);
+    await s.judges.judge(s.input);
     const write = s.calls.find((c) => c.input !== undefined);
     assert.deepEqual(write.argv.slice(0, 6), ['docker', 'exec', '-i', '-u', 'dev', 'cid-1']);
     assert.equal(write.argv.at(-1), '/home/dev/.codex/auth.json');
@@ -143,15 +143,15 @@ test('judge dev containers get the login files by stdin, never as mounts', () =>
   } finally { rmSync(s.root, { recursive: true, force: true }); }
 });
 
-test('a skipped verifier leaves its login out of the review\'s docker run', () => {
+test('a skipped verifier leaves its login out of the review\'s docker run', async () => {
   const mounts = [];
   const s = setup({ verifier: 'codex', postVerify: (a) => {
     mounts.push(a.buildArgs({ name: 'r', checkout: '/c', readOnly: true, argv: ['x'] }).some((v) => v.includes('auth.json')));
     return OUTCOME;
   } });
   try {
-    s.judges.judge(s.input);
-    s.judges.judge({ ...s.input, skipVerifier: 'verifier skipped' });
+    await s.judges.judge(s.input);
+    await s.judges.judge({ ...s.input, skipVerifier: 'verifier skipped' });
     assert.deepEqual(mounts, [true, false]);
     assert.equal(existsSync(path.join(s.root, 'containers')), false, 'no dev container for them');
   } finally { rmSync(s.root, { recursive: true, force: true }); }

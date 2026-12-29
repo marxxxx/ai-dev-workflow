@@ -242,9 +242,9 @@ export function projectExec({ root, env, exec, argv, stdio = 'pipe', tty = false
 
 // Another Ctrl-C during a cleanup ends the docker client of the current step, which is then repeated: nobody else does it.
 // Twice at most, so that a client that always ends like this cannot hold up the exit.
-export function untilDone(step) {
+export function untilDone(step, cut = interruptSignal) {
   let r = step();
-  for (let i = 0; i < 2 && interruptSignal(r); i++) r = step();
+  for (let i = 0; i < 2 && cut(r); i++) r = step();
   return r;
 }
 
@@ -259,9 +259,9 @@ const gone = (r) => /no such/i.test(String(r.stderr ?? ''));
  * container: a failed or interrupted `up` may leave it alone) and the CLI's folder in `dir` (upDevcontainer's).
  */
 export function removeDevcontainer({ containerId, composeProject, idLabel, checkout, dir, exec, warn = (m) => console.warn(m) }) {
-  const step = (args) => {
+  const step = (args, cut) => {
     let r;
-    try { r = untilDone(() => exec('docker', args)); } catch (e) { r = { error: e }; }
+    try { r = untilDone(() => exec('docker', args), cut); } catch (e) { r = { error: e }; }
     if (r.error) warn(`! docker ${args[0]} failed: ${r.error.message}`);
     else if (r.status !== 0 && !gone(r)) warn(`! docker ${args[0]} failed: ${String(r.stderr ?? '').trim().slice(-500) || `exit ${r.status}`}`);
     return r;
@@ -284,7 +284,8 @@ export function removeDevcontainer({ containerId, composeProject, idLabel, check
   }
   for (const c of ids) step(['rm', '-f', '-v', c]);
   // Compose finds the project by its label: no files needed.
-  if (composeProject) step(['compose', '-p', composeProject, 'down', '-v']);
+  // Cut off while docker looks for its plugins, it ends with 125 or 255 like a failure: so any failure is repeated.
+  if (composeProject) step(['compose', '-p', composeProject, 'down', '-v'], (r) => r.status !== 0);
   for (const v of volumes) step(['volume', 'rm', v]);
   if (checkout) images.add(uidImageName(checkout));
   for (const image of images) step(['image', 'rm', image]);

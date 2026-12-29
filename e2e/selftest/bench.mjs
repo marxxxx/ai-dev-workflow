@@ -2,6 +2,7 @@
 // out. Whatever a command starts on it gets the staged environment, never the caller's.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { settle } from '../lib/llm.mjs';
 import { redactSecrets, removeOpenCodeDbCredentials, scrubSecretsInTree } from '../lib/secrets.mjs';
 import { postVerify } from '../lib/postverify.mjs';
 import { runE2e } from '../local/cli.mjs';
@@ -24,12 +25,6 @@ export const DEFAULT_DEPS = {
 // its containers and exits itself. What else has to go hangs on the process's 'exit'.
 export function exitOnSignal() {
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => setImmediate(() => process.exit(130)));
-}
-
-// spawnSync blocks the event loop. After it, a pending signal needs one turn to be seen and one for exitOnSignal's exit; the
-// first may already be past the point where signals are polled.
-export async function settle() {
-  for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
 // The `run` of a one-shot `docker run --name …`, whose client gets `env` and nothing of the caller's. A timeout kills only that

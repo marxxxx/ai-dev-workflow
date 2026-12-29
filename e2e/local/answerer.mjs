@@ -1,7 +1,7 @@
 // The simulated user of `adw e2e`: after each agent turn, replay a stored answer, nudge, ask the real human, or stop.
 // The answerer is a one-shot LLM call with no tools; the loop itself is harness-neutral.
 import { createInterface } from 'node:readline';
-import { callLlm, isInterrupt, isQuotaError } from '../lib/llm.mjs';
+import { callLlm, isInterrupt, isQuotaError, settled } from '../lib/llm.mjs';
 
 const ACTIONS = ['reply', 'continue', 'askHuman', 'done'];
 // Sent on `continue`: the agent ended its turn asking nothing (e.g. waiting for its own background work), and only a
@@ -105,14 +105,14 @@ export async function runConversation({ ticket, harness, opening, session, decid
   };
   const send = async (text) => {
     result.turns += 1;
-    try { return await session.prompt(text); } catch (err) { result.error = classify(err, 'agent'); return null; }
+    try { return await settled(() => session.prompt(text)); } catch (err) { result.error = classify(err, 'agent'); return null; }
   };
 
   let message = await send(opening);
   if (message !== null && UNKNOWN_SKILL.test(message)) message = await send(fallbackCommand(harness, ticket));
   while (message !== null) {
     let answer;
-    try { answer = await decide(message, store.list()); } catch (err) { result.error = classify(err, 'answerer'); break; }
+    try { answer = await settled(() => decide(message, store.list())); } catch (err) { result.error = classify(err, 'answerer'); break; }
     if (answer.action === 'done') return { ...result, done: true, stuck: answer.stuck };
     // Checked before a human is asked, so the last allowed turn never costs an answer that is not sent.
     if (result.turns >= maxTurns) { result.error = 'max-turns'; break; }
@@ -124,7 +124,7 @@ export async function runConversation({ ticket, harness, opening, session, decid
     if (answer.action === 'continue') { text = continueText; result.nudged += 1; }
     else if (answer.action === 'reply') text = answer.text;
     else {
-      text = await askHuman(message, answer.question);
+      text = await settled(() => askHuman(message, answer.question));
       result.humanAsked += 1;
       // Stored before it is sent, so a run that dies on this turn keeps the answer; a spec rejection keeps the prefix too.
       store.append({ question: answer.specApproval ? `${SPEC_APPROVAL}: ${answer.question}` : answer.question, answer: text });

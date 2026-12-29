@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { AGENT_HARNESSES, HARNESSES, callLlm, isInterrupt, InterruptError, throwIfInterrupted } from '../lib/llm.mjs';
+import { AGENT_HARNESSES, HARNESSES, callLlm, isInterrupt, InterruptError, settle, settled, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
 import { applyPostVerification, emptyOutcome } from '../lib/trial.mjs';
@@ -34,8 +34,6 @@ export const USAGE = 'usage: adw e2e <base-commit|.> <ticket> [claude-code|codex
 const ROLES = ['agent', 'answerer', 'verifier', 'review'];
 // YYYY-MM-DDTHHMMSSZ: a quick re-run gets its own run dir and compose names; sorts by time.
 export const timestamp = (date = new Date()) => date.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '');
-// spawnSync blocks the event loop: yielding once lets a pending Ctrl-C handler run before the next step.
-const tick = () => new Promise((resolve) => setImmediate(resolve));
 // One short call per answerer/judge harness and model: an unknown model or a dead login fails before the trial is spent.
 const PROBE = 'Reply with exactly this JSON object and nothing else: {"ok": true}';
 export const probeModel = ({ harness, model, buildArgs, name, checkout, run }) => callLlm({ role: 'probe', harness, model, tools: 'none', input: PROBE,
@@ -132,7 +130,7 @@ export async function runE2e(opts, deps = {}) {
   // First-run setup (init interview, container files, …) before the config is read; its env values join the run's env.
   // Ctrl-C at a question (an interrupted rejection) or a signal during a docker call leaves nothing behind: exit 130.
   const state = newSetupState();
-  const offSetup = d.onSignal(() => { cleanupSetup({ root, state }); d.exit(130); });
+  const offSetup = d.onSignal(() => { d.error('✗ interrupted: setup stopped'); cleanupSetup({ root, state }); d.exit(130); });
   let setup;
   try { setup = await d.runSetup({ root, opts, d, prompter: d.makePrompter(opts, d), state }); } catch (err) {
     if (!isInterrupt(err)) throw err;
@@ -192,34 +190,36 @@ async function runPrepared({ opts, d, root, setup }) {
   const judgesFor = (projectOf) => createJudges({ projectOf, containerDir, layer, env, envNames, uid: d.uid, gid: d.gid,
     exec: d.exec, run: runDocker, creds, active, down, postVerify: d.postVerify });
   // Probes every distinct answerer/judge harness and model (read-only `docker run`s); returns the first failure, or null.
-  const probeModels = (mountPoints) => {
+  const probeModels = async (mountPoints) => {
     const pairs = new Map();
     for (const r of ['answerer', 'verifier', 'review']) {
       const key = `${config[r].harness}/${config[r].model ?? 'default'}`;
       pairs.set(key, { harness: config[r].harness, model: config[r].model ?? null, roles: [...(pairs.get(key)?.roles ?? []), r] });
     }
     const name = composeProject(root, `${opts.ticket}-${ts}-probe`);
-    // Outside the run folder: a failing probe leaves none behind.
-    const checkout = mkdtempSync(path.join(tmpdir(), 'adw-e2e-probe-'));
-    // Like the judges' checkouts: Docker cannot create the image's volume mount points in a read-only /workspace.
-    createMountPoints(checkout, mountPoints);
     const { buildArgs } = judgesFor(() => { throw new Error('a model probe runs read-only'); });
     d.log(`checking models: ${[...pairs.keys()].join(', ')}`);
-    try {
-      for (const [key, { harness, model, roles }] of pairs) {
-        try {
-          d.probeModel({ harness, model, buildArgs: buildArgs([harness]), name: `${name}-${harness}`, checkout, run: runDocker });
-        } catch (err) {
-          if (isInterrupt(err)) throw err;
-          return `${roles.join(', ')} use ${key}: ${redactSecrets(err.message, creds.secrets)}`;
-        }
+    const probe = ({ harness, model }) => {
+      // Outside the run folder: a failing probe leaves none behind.
+      const checkout = mkdtempSync(path.join(tmpdir(), 'adw-e2e-probe-'));
+      try {
+        // Like the judges' checkouts: Docker cannot create the image's volume mount points in a read-only /workspace.
+        createMountPoints(checkout, mountPoints);
+        d.probeModel({ harness, model, buildArgs: buildArgs([harness]), name: `${name}-${harness}`, checkout, run: runDocker });
+      } finally {
+        rmSync(checkout, { recursive: true, force: true });
       }
-      return null;
-    } finally {
-      rmSync(checkout, { recursive: true, force: true });
+    };
+    for (const [key, pair] of pairs) {
+      try { await settled(() => probe(pair)); } catch (err) {
+        if (isInterrupt(err)) throw err;
+        return `${pair.roles.join(', ')} use ${key}: ${redactSecrets(err.message, creds.secrets)}`;
+      }
     }
+    return null;
   };
   const off = d.onSignal(() => {
+    d.error('✗ interrupted: stopped, nothing written for the interrupted trial');
     teardownAll();
     // process.exit skips the outer finally: the login copies must go here.
     if (setup.fallbackHome) rmSync(setup.fallbackHome, { recursive: true, force: true });
@@ -230,8 +230,8 @@ async function runPrepared({ opts, d, root, setup }) {
   const trials = [];
   let aborted = null; let error = null; let e2eSectionUsed = null; let started = null;
   try {
-    layer = d.ensureE2eImage({ root, env: d.env, exec: d.exec, log: d.log });
-    const probeFailed = probeModels(layer.mountPoints);
+    layer = await settled(() => d.ensureE2eImage({ root, env: d.env, exec: d.exec, log: d.log }));
+    const probeFailed = await probeModels(layer.mountPoints);
     if (probeFailed) { d.error(`✗ preflight: ${probeFailed}`); return { code: 1, runDir: null }; }
     for (let i = 1; i <= opts.repetitions; i++) {
       const id = `${harness}-${i}`;
@@ -263,6 +263,7 @@ async function runPrepared({ opts, d, root, setup }) {
           for (const h of new Set(ROLES.map((r) => config[r].harness))) {
             try { cliVersions[h] ??= session.cliVersion(h); } catch { cliVersions[h] ??= 'unknown'; }
           }
+          await settle();
           const decide = d.makeDecide({ ticket: ticketText, harness: config.answerer.harness, model: config.answerer.model,
             buildArgs: judges.buildArgs([config.answerer.harness]), name: `${judgeName}-answerer`, checkout: work,
             timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker, onStdout: transcript('answerer'), replyLanguage: texts.replyLanguage });
@@ -270,7 +271,6 @@ async function runPrepared({ opts, d, root, setup }) {
           conversation = await d.runConversation({ ticket: opts.ticket, harness, opening: texts.opening(opts.ticket), session, decide,
             askHuman: d.askHuman, store, maxTurns: config.maxTurns, continueText: texts.continueText });
           agentSeconds = Math.round((d.clock() - t0) / 1000);
-          await tick();
           const appPort = appPortFromAgentsMd(readIf(path.join(work, 'AGENTS.md'))) ?? config.appPort;
           let appListening = null;
           if (appPort) {
@@ -286,24 +286,23 @@ async function runPrepared({ opts, d, root, setup }) {
           } finally { active.delete(project); }
         }
 
-        const collected = d.collectSandbox({ work, origin, ticket: opts.ticket });
+        const collected = await settled(() => d.collectSandbox({ work, origin, ticket: opts.ticket }));
         let ownTests = null;
         if (config.testCommand) {
           // `bash -l` finds the CLIs through the toolstack's /etc/profile.d/adw-path.sh.
-          const c = judges.get(work, []);
-          const r = runDocker('docker', dockerExecArgs({ containerId: c.containerId, user: c.user, workspace: c.workspace })(['bash', '-lc', config.testCommand]));
+          const c = await settled(() => judges.get(work, []));
+          const r = await settled(() => runDocker('docker', dockerExecArgs({ containerId: c.containerId, user: c.user, workspace: c.workspace })(['bash', '-lc', config.testCommand])));
           throwIfInterrupted(r);
           writeFileSync(path.join(trialDir, 'own-tests.txt'), redactSecrets(`${r.stdout ?? ''}${r.stderr ?? ''}`, creds.secrets));
           ownTests = r.status === 0 ? 1 : 0;
-          await tick();
         }
 
         // The first PR head without stored criteria: draft them from ticket + answers, the human confirms.
         if (!criteria && collected.bundle) {
           try {
-            const draft = d.draftAcceptance({ ticket: ticketText, answers: readAnswers(dir, texts.defaultAnswers), harness: config.answerer.harness,
+            const draft = await settled(() => d.draftAcceptance({ ticket: ticketText, answers: readAnswers(dir, texts.defaultAnswers), harness: config.answerer.harness,
               model: config.answerer.model, buildArgs: judges.buildArgs([config.answerer.harness]), name: `${judgeName}-acceptance`,
-              checkout: work, timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker });
+              checkout: work, timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker }));
             // A readline aborted by Ctrl-C rejects with an AbortError: that is an interrupt, not a failed draft.
             const prompt = (q) => Promise.resolve(d.prompt(q)).catch((err) => { throw err?.code === 'ABORT_ERR' ? new InterruptError('SIGINT') : err; });
             criteria = await d.confirmAcceptance({ draft: renderAcceptance(ticketText.title, draft), file: acceptanceFile, prompt });
@@ -313,8 +312,9 @@ async function runPrepared({ opts, d, root, setup }) {
           }
         }
 
-        trial = d.buildLocalTrialRecord({ id, harness, trialDir, config, criteria: criteria ?? [], branches: collected.branches,
-          ownTests, conversation, agentSeconds });
+        // ccusage behind it is a child, too.
+        trial = await settled(() => d.buildLocalTrialRecord({ id, harness, trialDir, config, criteria: criteria ?? [], branches: collected.branches,
+          ownTests, conversation, agentSeconds }));
         let outcome;
         // Without criteria or an E2E section the verifier is skipped (acceptance null); the review still runs.
         let skipVerifier;
@@ -328,10 +328,9 @@ async function runPrepared({ opts, d, root, setup }) {
         if (!collected.bundle) outcome = emptyOutcome(criteria ?? []);
         else {
           d.log(skipVerifier ? '  post-verifying (review)' : '  post-verifying (E2E verifier, review)');
-          outcome = judges.judge({ config, bundle: collected.bundle, criteria: criteria ?? [], skipVerifier,
+          outcome = await settled(() => judges.judge({ config, bundle: collected.bundle, criteria: criteria ?? [], skipVerifier,
             spec: sectionOf(collected.ticketFile, 'Approved Spec'), summary: sectionOf(collected.ticketFile, 'Implementation Summary'),
-            onTranscript: (kind, text) => transcript(kind)(text) });
-          await tick();
+            onTranscript: (kind, text) => transcript(kind)(text) }));
           // Before the redaction, which may rewrite the skip message itself.
           skipped = outcome.verifierError === skipVerifier;
           // A judge's error quotes its CLI output, and lands in every result file.
@@ -349,6 +348,8 @@ async function runPrepared({ opts, d, root, setup }) {
           d.error(`! judge failed in ${id}: ${judgeError}`);
         }
       } catch (err) {
+        // A child that Ctrl-C ended may look like any failure.
+        await settle();
         // Finished trials survive a failing one; the run is recorded as aborted, so it is never a baseline.
         if (isInterrupt(err)) throw err;
         error = redactSecrets(`${id}: ${err.message}`, creds.secrets);
@@ -359,6 +360,7 @@ async function runPrepared({ opts, d, root, setup }) {
         if (active.has(project)) down(project);
         judges.remove();
       }
+      await settle();
       trials.push(trial);
       d.log(`  reward ${trial.reward} · acceptance ${trial.acceptance ?? '—'}`);
       if (trial.errors?.['no-branch']) d.log(`  ${trial.errors['no-branch']}`);
@@ -378,6 +380,7 @@ async function runPrepared({ opts, d, root, setup }) {
     printSummary(d, run, cmp, runDir);
     return { code: unscored ? 1 : 0, runDir: started };
   } catch (err) {
+    await settle();
     teardownAll();
     if (isInterrupt(err)) { d.error(`✗ ${err.message}: stopped, nothing written for the interrupted trial`); return { code: 130, runDir: started }; }
     d.error(`✗ ${err.message}`);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setEnvVar } from '../../agent-src/lib/container.mjs';
 import { askContainer, createReadlinePrompter, createScriptedPrompter, setUpContainer } from '../../agent-src/lib/onboard.mjs';
 import { confirmDraft, spawnEditor } from './acceptance.mjs';
-import { AGENT_HARNESSES, callLlm, dockerRunArgs, exitText, isInterrupt, throwIfInterrupted } from '../lib/llm.mjs';
+import { AGENT_HARNESSES, callLlm, dockerRunArgs, exitText, isInterrupt, settled, throwIfInterrupted } from '../lib/llm.mjs';
 import { ISOLATE } from '../lib/bundle.mjs';
 import { createMountPoints } from '../lib/postverify.mjs';
 import { e2eSectionOf } from './e2e-section.mjs';
@@ -483,7 +483,7 @@ export const newSetupState = () => ({ envAdditions: {}, ticketText: null, config
 // `state` comes from runE2e, so its signal handler can clean up what an interrupted setup left (cleanupSetup).
 export async function runSetup({ root, opts, d, prompter, state = newSetupState() }) {
   try {
-    for (const step of STEPS) await step({ root, opts, d, prompter, state });
+    for (const step of STEPS) await settled(() => step({ root, opts, d, prompter, state }));
   } catch (err) {
     if (state.fallbackHome) rmSync(state.fallbackHome, { recursive: true, force: true });
     throw err;

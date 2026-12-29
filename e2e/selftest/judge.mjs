@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createCalibrationBundle } from '../lib/bundle.mjs';
 import { evaluateCalibration, renderCalibrationReport } from '../lib/calibration.mjs';
-import { HARNESSES, isInterrupt, isQuotaError } from '../lib/llm.mjs';
+import { HARNESSES, isInterrupt, isQuotaError, settle, settled } from '../lib/llm.mjs';
 import { verifierHash } from '../lib/postverify.mjs';
 import { summarizeTrials } from '../lib/summary.mjs';
 import { seedRepo, taskDir } from '../lib/tasks.mjs';
@@ -14,7 +14,7 @@ import { loadLocalConfig } from '../local/config.mjs';
 import { launchEnv, removeDevcontainer } from '../local/devcontainer.mjs';
 import { createJudges } from '../local/judges.mjs';
 import { authEnvNames, composeProject, stageCredentials } from '../local/session.mjs';
-import { DEFAULT_DEPS, createBench, settle } from './bench.mjs';
+import { DEFAULT_DEPS, createBench } from './bench.mjs';
 import { JUDGE } from './project.mjs';
 import { calibrationDir, calibrationOf, criteriaOf, jobsRoot, json, leaksIn, readRun, resultWriter, resultsRoot, sharedFile, usageError, writeRun, writeSummary } from './results.mjs';
 
@@ -43,9 +43,9 @@ async function withJudges({ config, task, invocation, criteria, d }, work) {
     const judgeConfig = loadLocalConfig(root);
     const write = resultWriter(bench.secrets);
     const judge = async ({ bundle, spec, summary, transcripts }) => {
-      const pv = judges.judge({ config: judgeConfig, bundle, criteria, spec, summary, onTranscript: (kind, text) => write(`${transcripts}-${kind}.jsonl`, text) });
       // Before anything is written: a Ctrl-C during the judges is no verdict.
-      await settle();
+      const pv = await settled(() => judges.judge({ config: judgeConfig, bundle, criteria, spec, summary,
+        onTranscript: (kind, text) => write(`${transcripts}-${kind}.jsonl`, text) }));
       return { ...pv, verifierError: pv.verifierError && bench.redact(pv.verifierError), reviewError: pv.reviewError && bench.redact(pv.reviewError) };
     };
     return await work({ judge, write, secrets: bench.secrets, jobsDir });

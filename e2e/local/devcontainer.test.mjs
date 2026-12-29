@@ -421,6 +421,18 @@ test('removeDevcontainer repeats a step that Ctrl-C cut off, but not for ever', 
   }
 });
 
+test('removeDevcontainer repeats a compose down that Ctrl-C cut off while Docker looked for its plugins', () => {
+  // As Docker 29.8 ends it then; a real failure is warned about once.
+  for (const cut of [{ status: 125, stderr: "unknown shorthand flag: 'p' in -p" }, { status: 255, stderr: '' }]) {
+    for (const [left, downs, warned] of [[1, 2, 0], [Infinity, 3, 1]]) {
+      const calls = []; const warnings = []; let n = left;
+      const exec = (cmd, args) => { calls.push(args[0]); return args[0] === 'compose' && n-- > 0 ? { stdout: '', ...cut } : { status: 0, stdout: '', stderr: '' }; };
+      removeDevcontainer({ composeProject: 'p1', exec, warn: (m) => warnings.push(m) });
+      assert.deepEqual([calls.filter((c) => c === 'compose').length, warnings.length], [downs, warned]);
+    }
+  }
+});
+
 test('removeDevcontainer: the checkout\'s uid image goes when up failed before any container, once when inspect found it too', () => {
   const r = recorder((cmd, args) => (args[0] === 'image' ? { status: 1, stderr: `Error response from daemon: No such image: ${args[2]}:latest` } : null));
   removeDevcontainer({ composeProject: 'p1', idLabel: 'l=1', checkout: '/runs/work', exec: r.exec, warn: () => assert.fail('no warning') });

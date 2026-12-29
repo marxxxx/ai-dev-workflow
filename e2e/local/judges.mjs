@@ -61,10 +61,10 @@ export function createJudges({ projectOf, containerDir, layer, env, envNames, ui
 
   // postVerify on `bundle`. The verifier's container goes right away: postVerify has removed its checkout already, and the
   // CLI's uid update gave the container's files to the host user.
-  const judge = ({ config, bundle, criteria, spec, summary, skipVerifier, onTranscript }) => {
+  const judge = async ({ config, bundle, criteria, spec, summary, skipVerifier, onTranscript }) => {
     const started = projects.length;
     try {
-      return postVerify({ config, bundle, criteria, spec, summary, env, skipVerifier, mountPoints: layer.mountPoints,
+      return await postVerify({ config, bundle, criteria, spec, summary, env, skipVerifier, mountPoints: layer.mountPoints,
         buildArgs: buildArgs([...(skipVerifier ? [] : [config.verifier.harness]), config.review.harness]), onTranscript });
     } finally {
       drop(projects.slice(started));

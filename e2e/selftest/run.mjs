@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { findBaseline } from '../lib/compare.mjs';
 import { adwState } from '../lib/fingerprint.mjs';
-import { isInterrupt, isQuotaError } from '../lib/llm.mjs';
+import { isInterrupt, isQuotaError, settle, settled } from '../lib/llm.mjs';
 import { verifierHash } from '../lib/postverify.mjs';
-import { DEFAULT_DEPS, createBench, dockerRunner, settle } from './bench.mjs';
+import { DEFAULT_DEPS, createBench, dockerRunner } from './bench.mjs';
 import { collectInternals } from './checks.mjs';
 import { makePersona } from './persona.mjs';
 import { probeAgent } from './probe.mjs';
@@ -73,14 +73,13 @@ async function runPair({ config, harness, task, repetitions, ts, jobsDir, outRoo
     const { root, ticketFile, layer, env, home } = await bench.open();
     if (!agent.probed) {
       try {
-        probeAgent({ config, harness, layer, env, home, uid: d.uid, gid: d.gid, name: `adw-probe-${ts}-${harness}`, exec: d.exec });
+        await settled(() => probeAgent({ config, harness, layer, env, home, uid: d.uid, gid: d.gid, name: `adw-probe-${ts}-${harness}`, exec: d.exec }));
       } catch (e) {
         if (isInterrupt(e)) throw e;
         d.error(`✗ ${harness}: the probe of its model and login failed, not run: ${remaining.join(', ')}: ${bench.redact(e.message)}`);
         return isQuotaError(e.message) ? 'quota' : 'unusable';
       }
       agent.probed = true;
-      await settle();
     }
     const asked = [];
     const persona = makePersona({ briefing: readFileSync(sharedFile(config, 'briefing.md'), 'utf8'), persona: readFileSync(sharedFile(config, 'persona.md'), 'utf8'),
