@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { InterruptError } from './claude.mjs';
 import { loadConfig } from './config.mjs';
-import { buildTaskImage, postVerify, taskImage, verifierHash } from './postverify.mjs';
+import { postVerify, verifierHash } from './postverify.mjs';
 
 const config = loadConfig();
 const criteria = [{ id: 'AC1', text: 'a' }, { id: 'AC2', text: 'b' }];
@@ -145,14 +145,6 @@ test('verifierHash for claude-code judges is the pinned value; another judge har
   assert.equal(verifierHash({ config: { ...config, verifier: { ...config.verifier, harness: 'claude-code' } }, criteria }), PINNED_HASH);
   assert.notEqual(verifierHash({ config: { ...config, review: { ...config.review, harness: 'opencode' } }, criteria }), PINNED_HASH);
   assert.notEqual(verifierHash({ config: { ...config, verifier: { ...config.verifier, harness: 'codex' } }, criteria }), PINNED_HASH);
-});
-
-test('the task image is built from the task environment as adw-e2e-<task>', () => {
-  let call;
-  assert.equal(buildTaskImage({ config, task: 'demo-todo', exec: (cmd, args) => { call = [cmd, ...args]; } }), 'adw-e2e-demo-todo');
-  assert.equal(taskImage('demo-todo-dotnet'), 'adw-e2e-demo-todo-dotnet');
-  const env = path.join(config.root, 'e2e/tasks/demo-todo/environment');
-  assert.deepEqual(call, ['docker', 'build', '-t', 'adw-e2e-demo-todo', '-f', path.join(env, 'Dockerfile'), env]);
 });
 
 test('postVerify labels each judge transcript with its kind', async () => {

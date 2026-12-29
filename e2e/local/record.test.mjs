@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as metrics from '../lib/metrics.mjs';
 import { compareRuns } from '../lib/compare.mjs';
-import { renderRunReport } from '../lib/report.mjs';
+import { renderRunReport, renderSummary } from '../lib/report.mjs';
+import { summarizeTrials } from '../lib/summary.mjs';
 import { diffFingerprints } from '../lib/fingerprint.mjs';
-import { makeClaudeTrial } from '../lib/fixtures/make.mjs';
+import { makeClaudeTrial, makeVibeTrial } from '../lib/fixtures/make.mjs';
 import { newRunDir } from './store.mjs';
 import { buildLocalTrialRecord, compareWithBaseline, localFingerprint, writeRun } from './record.mjs';
 
@@ -37,11 +38,34 @@ test('a local trial record carries the outcome only: session tokens, human quest
     assert.equal(t.nudged, 3);
     assert.deepEqual(t.durations, { agent: 120 });
     assert.equal(t.cost, 0.5);
-    assert.deepEqual({ harbor: t.errors.harbor, bridge: t.errors.bridge, timeout: t.errors.timeout, quota: t.errors.quota, 'no-branch': t.errors['no-branch'] },
-      { harbor: null, bridge: 'agent-timeout', timeout: true, quota: false, 'no-branch': null });
+    assert.deepEqual(t.errors, { tool: 1, bridge: 'agent-timeout', timeout: true, quota: false, 'no-branch': null });
     assert.equal(t.acceptance, 0, 'acceptance waits for post-verification');
     assert.equal(t.reward, 0);
     assert.equal(trialIn(dir, { ownTests: null }).ownTests, null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a vibe trial has no cost: the report shows none and the compare gives no signal for it', () => {
+  const dir = makeVibeTrial(tmp());
+  try {
+    const t = buildLocalTrialRecord({ id: 'vibe-1', harness: 'vibe', trialDir: dir, config: { ...config, mcpServers: ['context7'] }, criteria,
+      branches: ['7_due'], ownTests: 1, conversation, agentSeconds: 120 });
+    assert.equal(t.cost, null);
+    assert.equal(t.tokens.total, 105902 + 134819);
+    assert.equal(t.soft.superpowersActive, true);
+    assert.equal(t.errors.tool, 1);
+    assert.deepEqual(t.tools.mcp, { context7: { resolve_library_id: 1 }, playwright: { browser_navigate: 1 } });
+    const run = { schema: 2, task: 'demo-todo', harness: 'vibe', config: { model: 'mistral-large-4-0' },
+      fingerprint: { adw: { version: '0.0.0', sha: 'a' }, models: {} }, trials: [t], summary: summarizeTrials([t]) };
+    assert.equal(run.summary.median.cost, null);
+    assert.match(renderSummary([run]), /\| demo-todo \| vibe \| 0 \| 240,721 \| — \|/);
+    assert.match(renderRunReport(run), /cost —/);
+    const priced = { ...run, trials: [{ ...t, cost: 0.5 }], summary: summarizeTrials([{ ...t, cost: 0.5 }]) };
+    for (const [base, cand] of [[priced, run], [run, run]]) {
+      const r = compareRuns(base, cand, config.thresholds);
+      assert.equal(r.signals.some((s) => s.signal === 'median:cost'), false);
+      assert.equal(r.verdict, 'same');
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

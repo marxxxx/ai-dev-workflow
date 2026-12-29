@@ -38,7 +38,7 @@ export const authEnvNames = (creds, harnesses) => creds.envNames.filter((n) => h
 
 // No config/data dir overrides: adw-configure (the postStartCommand) configures MCP and tools in the default homes.
 // `cli` is the image's own claude/codex (resolved in the container), which the adapters run instead of their bundled ones.
-// The model: claude-agent-acp takes it from ANTHROPIC_MODEL (as Harbor also sets it), else settings.json (writeModelConfig),
+// The model: claude-agent-acp takes it from ANTHROPIC_MODEL, else settings.json (writeModelConfig),
 // codex-acp only from CODEX_CONFIG (it ignores argv), opencode from an OPENCODE_CONFIG file, since the image's
 // wrapper overwrites OPENCODE_CONFIG_CONTENT, vibe-acp from VIBE_ACTIVE_MODEL (ACP's set_config_option would persist it
 // into config.toml). Vibe runs without the Mistral account's connectors (mail, chat, … as tools) and telemetry.

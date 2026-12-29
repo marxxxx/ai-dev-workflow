@@ -1,7 +1,6 @@
 // Post-verification of one PR head: fresh checkouts of its bundle on the host, then the E2E verifier and
-// the review judge, each in its own task container, independently of each other. Runs after each trial, and again
-// with `run.mjs verify` and `run.mjs calibrate`.
-import { execFileSync } from 'node:child_process';
+// the review judge, each in its own container, independently of each other. Runs after each trial, and again
+// with the self-test's `verify` and `calibrate`.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,17 +9,7 @@ import { checkoutBundle } from './bundle.mjs';
 import { isInterrupt, isQuota } from './claude.mjs';
 import { settled } from './llm.mjs';
 import { REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS, buildReviewPrompt, runReview } from './review.mjs';
-import { taskDir } from './tasks.mjs';
 import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DENIED_TOOLS, buildVerifierPrompt, runVerifier } from './verifier.mjs';
-
-export const taskImage = (task) => `adw-e2e-${task}`;
-
-// The verifier and the review judge run in the task's own image; the Docker layer cache makes rebuilding cheap.
-export function buildTaskImage({ config, task, exec = (cmd, args) => execFileSync(cmd, args, { stdio: ['ignore', 'ignore', 'inherit'] }) }) {
-  const dir = path.join(taskDir(config, task), 'environment');
-  exec('docker', ['build', '-t', taskImage(task), '-f', path.join(dir, 'Dockerfile'), dir]);
-  return taskImage(task);
-}
 
 // Changes whenever anything that shapes a verdict changes: prompts, tools, models, rubric, criteria.
 export function verifierHash({ config, criteria }) {
@@ -68,7 +57,7 @@ export function createMountPoints(dir, mountPoints) {
 const DEFAULT_DEPS = { checkoutBundle, runVerifier, runReview };
 
 // `onTranscript(kind, text)` receives each judge's raw CLI output ('verifier', 'review'), so its verdict can be traced.
-// `buildArgs` (llm.mjs dockerRunArgs, or judges.mjs's buildArgs) picks the judges' container; by default the task image.
+// `buildArgs` (llm.mjs dockerRunArgs, or judges.mjs's buildArgs) picks the judges' container; by default a `docker run` of `image`.
 // `skipVerifier` (a reason) leaves acceptance unjudged with that reason as its error; the review still runs.
 // `mountPoints` ({ path, file } relative to /workspace) are created in both checkouts.
 export async function postVerify({ config, bundle, criteria, spec, summary, env = {}, image, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,

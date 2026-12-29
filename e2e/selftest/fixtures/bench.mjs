@@ -29,7 +29,7 @@ const FINGERPRINT = { adw: { version: '0.50.0', sha: null }, baseCommit: 'c0ffee
   ticket: 't', answers: 'an', acceptance: 'ac', verifierHash: 'vh', language: 'de', e2eSection: 's', config: 'c' };
 export const coreTrial = (id, over = {}) => ({ id, reward: 1, ownTests: 1, acceptance: 1, acceptanceCriteria: { AC1: 'pass' }, verifierError: null,
   review: { scope: 5 }, reviewReasons: {}, reviewError: null, durations: { agent: 10 }, tokens: { total: 100 }, cost: 1,
-  errors: { harbor: null, bridge: null, tool: 0, timeout: false, quota: false, 'no-branch': null }, humanAsked: 0, nudged: 0, ...over });
+  errors: { bridge: null, tool: 0, timeout: false, quota: false, 'no-branch': null }, humanAsked: 0, nudged: 0, ...over });
 
 // What the core leaves of a run in the demo project `root`, as runE2e returns it. `trials` are [record, makeTrial options].
 export function coreRun({ root, harness, trials = [[coreTrial(`${harness}-1`), {}]], aborted = null, error = null }) {

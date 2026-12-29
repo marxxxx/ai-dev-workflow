@@ -30,7 +30,7 @@ test('answer validation rejects a missing criterion and out-of-range or non-inte
   assert.throws(() => validateReviewAnswer({ ...good, scope: { score: 3.5 } }, rubric), /scope/);
 });
 
-test('runReview runs in a task container: checkout at /workspace, the diff read-only at /diff, auth by name only', () => {
+test('runReview runs in a container: checkout at /workspace, the diff read-only at /diff, auth by name only', () => {
   const calls = [];
   const run = (cmd, args, o) => { calls.push({ cmd, args, ...o }); return args[0] === 'run' ? { status: 0, stdout: JSON.stringify({ result: JSON.stringify(good) }) } : { status: 0 }; };
   const ok = runReview({ config, checkout: '/tmp/pv/review', ...input, env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-secret' }, image: 'img', name: 'r1', run, uid: 1000, gid: 1001 });
@@ -38,7 +38,6 @@ test('runReview runs in a task container: checkout at /workspace, the diff read-
   const { args } = seen;
   assert.equal(seen.cmd, 'docker');
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'r1']);
-  for (const e of ['E2E_VERIFY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   for (const k of ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH']) assert.equal(args[args.indexOf(k) - 1], '-e', `${k} by name`);
   assert.ok(!args.some((a) => a.includes('sk-secret')), 'token value on argv');
   assert.equal(seen.env.CLAUDE_CODE_OAUTH_TOKEN, 'sk-secret', 'docker inherits the token through its env');

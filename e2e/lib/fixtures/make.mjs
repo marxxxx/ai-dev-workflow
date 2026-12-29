@@ -23,7 +23,6 @@ export function makeClaudeTrial(dir, { read } = {}) {
     'not json\n');
   writeFileSync(path.join(s, 'abc/subagents/agent-1.jsonl'),
     line({ type: 'assistant', message: { id: 's1', model: 'claude-sonnet-5-5', usage: usage(1, 10, 100, 5), content: [] } }));
-  writeUserLog(dir, false);
   return dir;
 }
 
@@ -37,7 +36,6 @@ export function makeCodexTrial(dir, { read } = {}) {
     line({ type: 'response_item', payload: { type: 'function_call_output', output: 'failed to parse function arguments: unknown field' } }) +
     (read ? line({ type: 'response_item', payload: { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: `sed -n '1,200p' ${read}` }) } }) : '') +
     line({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: total(1000, 900, 50) } } }));
-  writeUserLog(dir, false);
   return dir;
 }
 
@@ -73,7 +71,6 @@ export function makeOpenCodeTrial(dir, { read, skills = [], layout = 'parts' } =
     ...(read ? [tool('read', 'completed', { path: `/workspace/${read}` })] : []),
   ]);
   db.close();
-  writeUserLog(dir, true);
   return dir;
 }
 
@@ -133,18 +130,3 @@ export function makeVibeTrial(dir, { read, skills = [], fixture = true, navigate
   }
   return dir;
 }
-
-function writeUserLog(dir, bridgeFailure) {
-  mkdirSync(path.join(dir, 'user-agent'), { recursive: true });
-  writeFileSync(path.join(dir, 'user-agent/claude-code.txt'),
-    line({ type: 'assistant', message: { content: [{ type: 'text', text: bridgeFailure ? 'BRIDGE FAILURE: Token refresh failed: 401' : 'Danke!' }] } }));
-}
-
-export const RESULT = {
-  started_at: '2026-10-10T11:46:00Z', finished_at: '2026-10-10T11:52:43Z',
-  environment_setup: { started_at: '2026-10-10T11:46:01Z', finished_at: '2026-10-10T11:46:15Z' },
-  agent_execution: { started_at: '2026-10-10T11:46:39Z', finished_at: '2026-10-10T11:52:39Z' },
-  verifier: { started_at: '2026-10-10T11:52:42Z', finished_at: '2026-10-10T11:52:43Z' },
-  agent_result: { n_input_tokens: 235649, n_cache_tokens: 224706, n_output_tokens: 2072 },
-  exception_info: null,
-};

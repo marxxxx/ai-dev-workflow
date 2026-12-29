@@ -23,9 +23,9 @@ flowchart LR
 |---|---|
 | Skills | **Acceptance:** which acceptance criteria work in the running app |
 | MCP servers | **Code review:** 1 to 5 for requirements, scope, tests, conventions, architecture and code quality |
-| The model, or the coding agent | **Process:** whether the workflow's steps were kept, such as the approved spec and the draft pull request |
-| `AGENTS.md` and decision records | **Your own tests**, if you configure a test command |
-| The adw version | **Tokens, cost and time** |
+| The model, or the coding agent | **Your own tests**, if you configure a test command |
+| `AGENTS.md` and decision records | **Tokens and cost** |
+| The adw version | **Time** the agent needs |
 
 ## Is it safe to run?
 
@@ -71,7 +71,7 @@ npx @strobl_dev/adw@latest e2e . 42 claude-code --repetitions 3
 
 | Verdict | Meaning |
 |---|---|
-| `worse` | A check, an acceptance criterion or a review score dropped, or tokens, cost or time clearly rose |
+| `worse` | An acceptance criterion, your own tests or a review score dropped, or tokens, cost or time clearly rose |
 | `better` | Something improved and nothing got worse |
 | `inconclusive` | The medians differ a lot, but the runs vary so much that they overlap |
 | `same` | No difference large enough to count |
@@ -83,7 +83,7 @@ differences, compare the medians in the two `report.md` files yourself, or lower
 ### Which run is the baseline
 
 adw takes the newest earlier run of the same ticket, commit and coding agent. It skips runs that stopped early, runs with new
-questions, and every run on uncommitted changes (`.`). To choose it yourself, for example to compare two commits, two
+questions, runs in which a judge failed, and every run on uncommitted changes (`.`). To choose it yourself, for example to compare two commits, two
 coding agents or two experiments, name it: `--baseline .adw/e2e/42/runs/<time>/<agent>`.
 
 To compare models, keep the commit, add `--model <model>` and name the baseline.

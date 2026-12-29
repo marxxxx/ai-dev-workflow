@@ -21,13 +21,3 @@ export function configHash(config) {
   const { root, ...rest } = config;
   return createHash('sha256').update(JSON.stringify(canonical(rest))).digest('hex');
 }
-
-export function harnessVersion(config, harnessId, inventory = path.join(ROOT, 'docker', 'tools', 'inventory.json')) {
-  const harness = config.harnesses?.[harnessId];
-  if (!harness) throw new Error(`unknown harness: ${harnessId}`);
-  const inv = JSON.parse(readFileSync(inventory, 'utf8'));
-  // npm harnesses, and Vibe, which is a PyPI package.
-  const version = inv.harnessNpmPackages?.[harness.inventoryPackage] ?? inv.harnessPyPackages?.[harness.inventoryPackage];
-  if (!version) throw new Error(`no inventory pin for ${harness.inventoryPackage}`);
-  return version;
-}

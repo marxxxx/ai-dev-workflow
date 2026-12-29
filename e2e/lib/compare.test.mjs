@@ -9,7 +9,7 @@ import { summarizeTrials } from './summary.mjs';
 const TH = { tokensMedianRise: 0.5, costMedianRise: 0.5, agentTimeMedianRise: 0.5, judgeMedianDrop: 1 };
 const trial = (o = {}) => ({ reward: 1, checks: { spec_comment: 1 }, acceptance: 1, ownTests: 1,
   tokens: { total: 100 }, cost: 1, durations: { agent: 10 }, review: { requirements: 5 },
-  errors: { harbor: null, bridge: null, tool: 0, timeout: false }, ...o });
+  errors: { bridge: null, tool: 0, timeout: false }, ...o });
 const run = (trials, sha = 'a') => ({ schema: 2, trials, summary: summarizeTrials(trials), fingerprint: { adw: { sha } } });
 
 test('identical runs are same', () => {
@@ -54,7 +54,7 @@ test('a cost rise at equal tokens is worse; a baseline without cost skips the si
 
 test('judge drop and new error class are regressions; improvements are better', () => {
   assert.equal(compareRuns(run([trial()]), run([trial({ review: { requirements: 3 } })]), TH).verdict, 'worse');
-  assert.equal(compareRuns(run([trial()]), run([trial({ errors: { harbor: null, bridge: 'x', tool: 0, timeout: false } })]), TH).verdict, 'worse');
+  assert.equal(compareRuns(run([trial()]), run([trial({ errors: { bridge: 'x', tool: 0, timeout: false } })]), TH).verdict, 'worse');
   assert.equal(compareRuns(run([trial({ reward: 0, acceptance: 0 })]), run([trial()]), TH).verdict, 'better');
 });
 

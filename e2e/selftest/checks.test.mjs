@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { makeClaudeTrial, makeCodexTrial, makeOpenCodeTrial, makeVibeTrial } from '../lib/fixtures/make.mjs';
 import { walk } from '../lib/fsutil.mjs';
-import { CHECKS, collectInternals, contractOf, evaluateChecks, harnessesInTree } from './checks.mjs';
+import { CHECKS, collectInternals, contractOf, e2ePerformed, evaluateChecks, harnessesInTree, showMeRead } from './checks.mjs';
 import { BRANCH, PR, TICKET, git, makeEmptyTrial, makeTrial, put } from './fixtures/trial.mjs';
 
 const addImage = (file) => `diff --git a/${file} b/${file}\nnew file mode 100644\nBinary files /dev/null and b/${file} differ\n`;
@@ -163,8 +164,87 @@ test('harnessesInTree tells Codex and Vibe apart by Codex\'s openai.yaml next to
     ['claude-code', 'vibe', 'opencode']);
 });
 
+const tmp = () => mkdtempSync(path.join(tmpdir(), 'adw-checks-'));
+
+test('e2ePerformed detects Playwright navigation to the app port in every harness', () => {
+  const dirs = [['claude-code', makeClaudeTrial(tmp())], ['codex', makeCodexTrial(tmp())], ['opencode', makeOpenCodeTrial(tmp())],
+    ['vibe', makeVibeTrial(tmp())]];
+  try {
+    for (const [h, d] of dirs) {
+      assert.equal(e2ePerformed(h, d, 3000), 1, h);
+      assert.equal(e2ePerformed(h, d, 4000), 0, h);
+      assert.equal(e2ePerformed(h, d, 30001), 0, h);
+      assert.equal(e2ePerformed(h, d, 300), 0, h);
+    }
+  } finally { for (const [, d] of dirs) rmSync(d, { recursive: true, force: true }); }
+});
+
+test('showMeRead detects a read of the show-me SKILL.md in every harness', () => {
+  const makers = [['claude-code', makeClaudeTrial], ['codex', makeCodexTrial], ['opencode', makeOpenCodeTrial], ['vibe', makeVibeTrial]];
+  const dirs = [];
+  try {
+    for (const [h, make] of makers) {
+      const without = make(tmp());
+      const withRead = make(tmp(), { read: '.agents/skills/show-me/SKILL.md' });
+      const other = make(tmp(), { read: '.agents/skills/adw/SKILL.md' });
+      dirs.push(without, withRead, other);
+      assert.equal(showMeRead(h, without), 0, h);
+      assert.equal(showMeRead(h, withRead), 1, h);
+      assert.equal(showMeRead(h, other), 0, h);
+    }
+  } finally { for (const d of dirs) rmSync(d, { recursive: true, force: true }); }
+});
+
+test('e2ePerformed ignores navigation to another host on the same port', () => {
+  const dir = makeClaudeTrial(tmp());
+  try {
+    const nav = (url) => `${JSON.stringify({ type: 'assistant', message: { id: 'n', content: [{ type: 'tool_use', name: 'mcp__playwright__browser_navigate', input: { url } }] } })}\n`;
+    writeFileSync(path.join(dir, 'agent/sessions/projects/-workspace/abc.jsonl'), nav('http://other-host:3000/'));
+    assert.equal(e2ePerformed('claude-code', dir, 3000), 0);
+    writeFileSync(path.join(dir, 'agent/sessions/projects/-workspace/abc.jsonl'), nav('http://0.0.0.0:3000/'));
+    assert.equal(e2ePerformed('claude-code', dir, 3000), 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('e2ePerformed counts page.goto in a browser_run_code call', () => {
+  const claude = makeClaudeTrial(tmp());
+  try {
+    const run = (code) => `${JSON.stringify({ type: 'assistant', message: { id: 'r', content: [{ type: 'tool_use', name: 'mcp__playwright__browser_run_code_unsafe', input: { code } }] } })}\n`;
+    writeFileSync(path.join(claude, 'agent/sessions/projects/-workspace/abc.jsonl'), run("async (page) => { await page.goto('http://localhost:5000/users'); }"));
+    assert.equal(e2ePerformed('claude-code', claude, 5000), 1);
+    assert.equal(e2ePerformed('claude-code', claude, 3000), 0);
+  } finally { rmSync(claude, { recursive: true, force: true }); }
+});
+
+test('e2ePerformed reads codex Playwright MCP calls from the completed items: code loaded from a file, URL in the result', () => {
+  const dir = tmp();
+  try {
+    const s = path.join(dir, 'agent/sessions/2026/11/19');
+    mkdirSync(s, { recursive: true });
+    const mcp = (args, result) => `${JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed', item: { type: 'McpToolCall',
+      server: 'playwright', tool: 'browser_run_code_unsafe', arguments: args, status: 'completed', result } } })}\n`;
+    // The exec text only reads the code from a file; the URL shows up in the MCP call's arguments.
+    writeFileSync(path.join(s, 'rollout-1.jsonl'),
+      `${JSON.stringify({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec',
+        input: 'const c=await tools.exec_command({cmd:"cat /tmp/t.js"});await tools.mcp__playwright__browser_run_code_unsafe({code:c.output})' } })}\n`
+      + mcp({ code: "async (page) => { await page.goto(origin + '/users'); }" }, { content: [{ type: 'text', text: '### Page\n- Page URL: http://localhost:5000/users' }] }));
+    assert.equal(e2ePerformed('codex', dir, 5000), 1, 'URL in the result');
+    writeFileSync(path.join(s, 'rollout-1.jsonl'), mcp({ code: "async (page) => page.goto('http://127.0.0.1:5000')" }, null));
+    assert.equal(e2ePerformed('codex', dir, 5000), 1, 'URL in the arguments');
+    assert.equal(e2ePerformed('codex', dir, 3000), 0, 'another port');
+    writeFileSync(path.join(s, 'rollout-1.jsonl'), `${JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed', item: { type: 'McpToolCall',
+      server: 'serena', tool: 'search_for_pattern', arguments: { pattern: 'localhost:5000' } } } })}\n`);
+    assert.equal(e2ePerformed('codex', dir, 5000), 0, 'only Playwright calls count');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('vibe showMeRead also counts show-me loaded through skill.read', () => {
+  const dir = makeVibeTrial(tmp(), { fixture: false, skills: [{ name: 'show-me', status: 'completed' }] });
+  try { assert.equal(showMeRead('vibe', dir), 1); } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 function trialDirIn(t) {
-  const trialDir = mkdtempSync(path.join(tmpdir(), 'adw-checks-'));
+  const trialDir = tmp();
   t.after(() => rmSync(trialDir, { recursive: true, force: true }));
   return trialDir;
 }
@@ -179,7 +259,7 @@ test('collectInternals reads a real sandbox: ticket, PR log, host branch, leftov
 
   const before = walk(trialDir).sort();
   const f = collectInternals({ trialDir, harness: 'claude-code', ticket: 1 });
-  assert.deepEqual(walk(trialDir).sort(), before, 'collecting writes nothing');
+  assert.deepEqual(walk(trialDir).sort(), before, 'collecting changes nothing');
   assert.equal(f.ticket, 1);
   assert.equal(f.ticketFile, TICKET);
   assert.deepEqual(f.branches, [BRANCH]);

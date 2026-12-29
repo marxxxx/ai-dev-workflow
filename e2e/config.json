@@ -1,47 +1,17 @@
 {
   "schema": 1,
-  "harbor": { "version": "0.24.0" },
   "baseImage": "ai-dev-workflow-base:latest",
   "tasks": {
-    "demo-todo": { "baseImage": "ai-dev-workflow-node:latest", "stack": "node", "testCommand": "npm test" },
-    "demo-todo-dotnet": { "baseImage": "ai-dev-workflow-dotnet:latest", "stack": "dotnet", "testCommand": "dotnet test" }
+    "demo-todo": { "stack": "node", "testCommand": "npm test" },
+    "demo-todo-dotnet": { "stack": "dotnet", "testCommand": "dotnet test" }
   },
   "repetitions": 3,
-  "app": { "port": 3000 },
   "mcpServers": ["serena", "playwright", "context7"],
   "harnesses": {
-    "claude-code": {
-      "agent": "agents.claude_subscription:ClaudeSubscription",
-      "inventoryPackage": "@anthropic-ai/claude-code",
-      "model": "claude-opus-5-5",
-      "subagentModel": "claude-sonnet-5-5",
-      "agentKwargs": { "max_budget_usd": "20" }
-    },
-    "codex": {
-      "agent": "agents.codex_subscription:CodexSubscription",
-      "inventoryPackage": "@openai/codex",
-      "model": "openai/gpt-6.1-sol",
-      "reasoningEffort": "high",
-      "agentKwargs": { "reasoning_effort": "high" }
-    },
-    "opencode": {
-      "agent": "agents.opencode_subscription:OpenCodeSubscription",
-      "inventoryPackage": "@opencode/cli",
-      "model": "mistral/mistral-large-4",
-      "agentKwargs": {}
-    },
-    "vibe": {
-      "agent": "agents.vibe_subscription:VibeSubscription",
-      "inventoryPackage": "mistral-vibe",
-      "model": "mistral-large-4-0",
-      "agentKwargs": {}
-    }
-  },
-  "simulatedUser": {
-    "agent": "claude-code",
-    "model": "claude-sonnet-5-5",
-    "disallowedTools": "Skill,Edit,Write,NotebookEdit,Task,ScheduleWakeup,CronCreate",
-    "appendSystemPrompt": "You are only the human user. You never do the engineering work yourself: no skills, no ticket commands, no code edits. Your only channel to the coding agent is acpx prompt."
+    "claude-code": { "model": "claude-opus-5-5", "subagentModel": "claude-sonnet-5-5" },
+    "codex": { "model": "openai/gpt-6.1-sol", "reasoningEffort": "high" },
+    "opencode": { "model": "mistral/mistral-large-4" },
+    "vibe": { "model": "mistral-large-4-0" }
   },
   "answerer": { "model": "claude-sonnet-5-5" },
   "verifier": { "model": "claude-sonnet-5-5", "timeoutSec": 900 },

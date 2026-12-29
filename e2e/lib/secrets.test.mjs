@@ -1,32 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openCodeExport, stageSecrets, scanForSecrets, redactSecrets, scrubSecretsInTree, removeOpenCodeDbCredentials, removeVibeEnvFiles, secretLeaves,
-  trialEnv } from './secrets.mjs';
-
-// Windows has no POSIX file modes, so the 0600 check cannot hold there.
-test('stageSecrets copies auth files 0600, exposes env and cleans up', { skip: process.platform === 'win32' && 'no POSIX file modes on Windows' }, () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    writeFileSync(path.join(dir, '.env'), 'CLAUDE_CODE_OAUTH_TOKEN=tok-123\n');
-    writeFileSync(path.join(dir, 'codex.json'), '{"tokens":{"access_token":"cx-9"}}');
-    writeFileSync(path.join(dir, 'oc.json'), '[{"id":"cred_1","integrationID":"mistral","label":"API key","active":true,"value":{"type":"key","key":"mk-7"}}]');
-    const config = { root: dir, auth: { claudeEnvFile: '.env', codexAuthJson: path.join(dir, 'codex.json'), opencodeCredentials: path.join(dir, 'oc.json') } };
-    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-    assert.equal(s.env.CLAUDE_CODE_OAUTH_TOKEN, 'tok-123');
-    assert.equal(s.env.CLAUDE_FORCE_OAUTH, '1');
-    assert.equal(statSync(s.env.CODEX_AUTH_JSON_PATH).mode & 0o777, 0o600);
-    assert.equal(statSync(s.env.OPENCODE_CREDENTIALS_PATH).mode & 0o777, 0o600);
-    assert.equal(readFileSync(s.env.OPENCODE_CREDENTIALS_PATH, 'utf8'), readFileSync(path.join(dir, 'oc.json'), 'utf8'),
-      'copied as is');
-    assert.ok(s.values.includes('tok-123') && s.values.includes('cx-9') && s.values.includes('mk-7'));
-    s.cleanup();
-    assert.equal(existsSync(s.env.CODEX_AUTH_JSON_PATH), false);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+import { claudeToken, openCodeExport, scanForSecrets, redactSecrets, scrubSecretsInTree, removeOpenCodeDbCredentials, secretLeaves } from './secrets.mjs';
 
 test('scanForSecrets finds leaked values', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
@@ -38,102 +16,10 @@ test('scanForSecrets finds leaked values', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('stageSecrets copies an opencode auth export file as is', { skip: process.platform === 'win32' && 'no POSIX file modes on Windows' }, () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    const text = '[{"id":"cred_1","integrationID":"openrouter","label":"API key","active":true,"value":{"type":"key","key":"sk-or-9"}}]';
-    writeFileSync(path.join(dir, 'oc.json'), text);
-    const config = { root: dir, auth: { claudeEnvFile: 'none.env', codexAuthJson: path.join(dir, 'missing.json'), opencodeCredentials: path.join(dir, 'oc.json') } };
-    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-    assert.equal(readFileSync(s.env.OPENCODE_CREDENTIALS_PATH, 'utf8'), text);
-    assert.equal(statSync(s.env.OPENCODE_CREDENTIALS_PATH).mode & 0o777, 0o600);
-    assert.ok(s.values.includes('sk-or-9'));
-    for (const label of ['cred_1', 'openrouter', 'API key']) assert.ok(!s.values.includes(label), label);
-    s.cleanup();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('stageSecrets rejects an OpenCode 1 auth.json', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    writeFileSync(path.join(dir, 'oc.json'), '{"openrouter":{"type":"api","key":"k"}}');
-    const config = { root: dir, auth: { claudeEnvFile: 'none.env', codexAuthJson: path.join(dir, 'missing.json'), opencodeCredentials: path.join(dir, 'oc.json') } };
-    const inv = path.join(dir, 'inv');
-    assert.throws(() => stageSecrets({ config, invocationDir: inv }), /\(umask 077; opencode auth export > .*oc\.json\)/);
-    assert.equal(existsSync(path.join(inv, '.secrets')), false);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('stageSecrets collects OpenCode OAuth access and refresh tokens, not the type label', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    const shape = [{ id: 'cred_2', integrationID: 'anthropic', label: 'OAuth', active: true, value: { type: 'oauth', methodID: 'oauth', access: 'acc-token-111', refresh: 'ref-token-222', expires: 1790000000000 } }];
-    writeFileSync(path.join(dir, 'oc.json'), JSON.stringify(shape));
-    const config = { root: dir, auth: { claudeEnvFile: '.env', codexAuthJson: path.join(dir, 'missing.json'), opencodeCredentials: path.join(dir, 'oc.json') } };
-    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-    assert.ok(s.values.includes('acc-token-111'));
-    assert.ok(s.values.includes('ref-token-222'));
-    assert.ok(!s.values.includes('oauth') && !s.values.includes('cred_2'));
-    s.cleanup();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('stageSecrets removes its staging dir when an auth file is not valid JSON', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    writeFileSync(path.join(dir, 'bad.json'), '{not json');
-    const config = { root: dir, auth: { claudeEnvFile: '.env', codexAuthJson: path.join(dir, 'bad.json'), opencodeCredentials: path.join(dir, 'missing.json') } };
-    const inv = path.join(dir, 'inv');
-    assert.throws(() => stageSecrets({ config, invocationDir: inv }), SyntaxError);
-    assert.equal(existsSync(path.join(inv, '.secrets')), false);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 test('redactSecrets replaces every occurrence of each value and ignores empty values', () => {
   assert.equal(redactSecrets('a SECRET b SECRET c tok-2', ['SECRET', '', 'tok-2']), 'a *** b *** c ***');
   assert.equal(redactSecrets('nothing here', []), 'nothing here');
   assert.equal(redactSecrets('abc-long abc', ['abc', 'abc-long']), '*** ***');
-});
-
-test('stageSecrets strips export and quotes from the env-file token', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    const config = { root: dir, auth: { claudeEnvFile: '.env', codexAuthJson: path.join(dir, 'm1.json'), opencodeCredentials: path.join(dir, 'm2.json') } };
-    for (const line of ['export CLAUDE_CODE_OAUTH_TOKEN="tok-q"', "CLAUDE_CODE_OAUTH_TOKEN='tok-q'", 'export CLAUDE_CODE_OAUTH_TOKEN=tok-q']) {
-      writeFileSync(path.join(dir, '.env'), `${line}\n`);
-      const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-      assert.equal(s.env.CLAUDE_CODE_OAUTH_TOKEN, 'tok-q', line);
-      s.cleanup();
-    }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('stageSecrets falls back to the process env when the env file lacks the key', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  const prev = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-  try {
-    writeFileSync(path.join(dir, '.env'), 'OTHER=1\n');
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'tok-env';
-    const config = { root: dir, auth: { claudeEnvFile: '.env', codexAuthJson: path.join(dir, 'm1.json'), opencodeCredentials: path.join(dir, 'm2.json') } };
-    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-    assert.equal(s.env.CLAUDE_CODE_OAUTH_TOKEN, 'tok-env');
-    s.cleanup();
-  } finally {
-    if (prev === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN; else process.env.CLAUDE_CODE_OAUTH_TOKEN = prev;
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('stageSecrets does not treat auth_mode labels as secrets', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    writeFileSync(path.join(dir, 'cx.json'), '{"auth_mode":"chatgpt","tokens":{"access_token":"cx-9"}}');
-    const config = { root: dir, auth: { claudeEnvFile: '.env', codexAuthJson: path.join(dir, 'cx.json'), opencodeCredentials: path.join(dir, 'm.json') } };
-    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-    assert.ok(s.values.includes('cx-9'));
-    assert.ok(!s.values.includes('chatgpt'));
-    s.cleanup();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('scrubSecretsInTree redacts text files, never rewrites binary/db files, honors skip', () => {
@@ -198,56 +84,32 @@ test('secretLeaves of an `opencode auth export` file skips ids and labels', () =
   assert.deepEqual(secretLeaves(exported), ['mk-7']);
 });
 
-test('stageSecrets does not treat account ids or last_refresh as secrets', () => {
+test('secretLeaves takes every token of a login file, but no type, account id or refresh time', () => {
+  assert.deepEqual(secretLeaves({ auth_mode: 'chatgpt', last_refresh: '2026-10-10T10:00:00Z', tokens: { access_token: 'cx-9', account_id: 'acct-123' } }), ['cx-9']);
+  const oauth = { type: 'oauth', methodID: 'oauth', access: 'acc-token-111', refresh: 'ref-token-222', expires: 1790000000000 };
+  assert.deepEqual(secretLeaves([{ id: 'cred_2', integrationID: 'anthropic', label: 'OAuth', active: true, value: oauth }]), ['acc-token-111', 'ref-token-222']);
+});
+
+test('claudeToken strips export and quotes from the env-file line, and falls back to the environment', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
   try {
-    writeFileSync(path.join(dir, 'codex.json'), JSON.stringify({ last_refresh: '2026-10-10T10:00:00Z', tokens: { access_token: 'cx-9', account_id: 'acct-123' } }));
-    writeFileSync(path.join(dir, 'oc.json'), JSON.stringify([{ id: 'c', integrationID: 'openai', label: 'L', active: true, value: { type: 'oauth', access: 'oc-acc' } }]));
-    const config = { root: dir, auth: { claudeEnvFile: 'none.env', codexAuthJson: path.join(dir, 'codex.json'), opencodeCredentials: path.join(dir, 'oc.json') } };
-    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-    assert.deepEqual(s.values.sort(), ['cx-9', 'oc-acc']);
-    s.cleanup();
+    const config = { root: dir, auth: { claudeEnvFile: '.env' } };
+    const env = { CLAUDE_CODE_OAUTH_TOKEN: 'tok-env' };
+    assert.equal(claudeToken(config, env), 'tok-env', 'no file');
+    for (const line of ['export CLAUDE_CODE_OAUTH_TOKEN="tok-q"', "CLAUDE_CODE_OAUTH_TOKEN='tok-q'", 'export CLAUDE_CODE_OAUTH_TOKEN=tok-q']) {
+      writeFileSync(path.join(dir, '.env'), `${line}\n`);
+      assert.equal(claudeToken(config, env), 'tok-q', line);
+    }
+    writeFileSync(path.join(dir, '.env'), 'OTHER=1\n');
+    assert.equal(claudeToken(config, env), 'tok-env', 'a file without the key');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('openCodeExport rejects an OpenCode 1 auth.json, naming the command', () => {
+  assert.throws(() => openCodeExport('{"openrouter":{"type":"api","key":"k"}}', 'oc.json'), /not an `opencode auth export`.*\(umask 077; opencode auth export > oc\.json\)/);
 });
 
 test('openCodeExport rejects an empty export and names the source and the command', () => {
   assert.throws(() => openCodeExport('[]', 'oc.json'), /oc\.json has no logins.*\(umask 077; opencode auth export > oc\.json\)/);
   assert.equal(openCodeExport('[{"id":"c"}]', 'oc.json').length, 1);
-});
-
-test('stageSecrets stages the Mistral key of the OpenCode export as MISTRAL_API_KEY, a secret value', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    const entries = [{ id: 'cred_1', integrationID: 'openrouter', label: 'API key', active: true, value: { type: 'key', key: 'sk-or-9' } },
-      { id: 'cred_2', integrationID: 'mistral', label: 'Mistral', active: true, value: { type: 'key', key: 'mk-mistral-5' } }];
-    writeFileSync(path.join(dir, 'oc.json'), JSON.stringify(entries));
-    const config = { root: dir, auth: { claudeEnvFile: 'none.env', codexAuthJson: path.join(dir, 'missing.json'), opencodeCredentials: path.join(dir, 'oc.json') } };
-    const s = stageSecrets({ config, invocationDir: path.join(dir, 'inv') });
-    assert.equal(s.env.MISTRAL_API_KEY, 'mk-mistral-5');
-    assert.ok(s.values.includes('mk-mistral-5'));
-    s.cleanup();
-    writeFileSync(path.join(dir, 'oc.json'), JSON.stringify(entries.slice(0, 1)));
-    const without = stageSecrets({ config, invocationDir: path.join(dir, 'inv2') });
-    assert.equal(Object.hasOwn(without.env, 'MISTRAL_API_KEY'), false);
-    without.cleanup();
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('trialEnv hands the Mistral key to Harbor for a vibe trial only', () => {
-  const staged = { CLAUDE_CODE_OAUTH_TOKEN: 't', OPENCODE_CREDENTIALS_PATH: '/s/oc.json', MISTRAL_API_KEY: 'mk' };
-  assert.equal(trialEnv(staged, 'vibe').MISTRAL_API_KEY, 'mk');
-  for (const harness of ['claude-code', 'codex', 'opencode']) {
-    assert.deepEqual(trialEnv(staged, harness), { CLAUDE_CODE_OAUTH_TOKEN: 't', OPENCODE_CREDENTIALS_PATH: '/s/oc.json' }, harness);
-  }
-  assert.equal(Object.hasOwn(staged, 'MISTRAL_API_KEY'), true, 'the staged env is left as is');
-});
-
-test('removeVibeEnvFiles deletes the .env of every vibe-home and nothing else', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
-  try {
-    const files = ['t1/agent/vibe-home/.env', 't2/agent/vibe-home/.env', 't1/agent/vibe-home/config.toml', 't1/agent/.env', 't1/verifier/.env'];
-    for (const f of files) { mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); writeFileSync(path.join(dir, f), 'MISTRAL_API_KEY=mk'); }
-    assert.deepEqual(removeVibeEnvFiles(dir).sort(), [path.join(dir, files[0]), path.join(dir, files[1])]);
-    assert.deepEqual(files.map((f) => existsSync(path.join(dir, f))), [false, false, true, true, true]);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

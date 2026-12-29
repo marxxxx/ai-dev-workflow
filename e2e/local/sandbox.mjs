@@ -70,7 +70,7 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   git(['init', '-q', '--bare', '--template=', host]);
   git(['-C', work, 'remote', 'add', 'host', host]);
   // The trial's dev container shares no home with the user's (its state volumes are its own), so it has no git
-  // identity; Harbor's seed sets the same one.
+  // identity.
   git(['-C', work, 'config', 'user.name', 'ADW E2E Agent']);
   git(['-C', work, 'config', 'user.email', 'agent@e2e.local']);
   git(['-C', work, 'checkout', '-q', '-B', 'main']);

@@ -45,7 +45,7 @@ export function summarizeTrials(trials) {
     mcp: mcpUsage(trials),
     reviewMedian: Object.fromEntries(criteria.map((c) => [c, median(trials.map((t) => t.review?.[c]))])),
     errorClasses: [...new Set([
-      ...trials.flatMap((t) => ['harbor', 'bridge', 'timeout', 'quota', 'no-branch'].filter((k) => t.errors?.[k])),
+      ...trials.flatMap((t) => ['bridge', 'timeout', 'quota', 'no-branch'].filter((k) => t.errors?.[k])),
       ...(trials.some((t) => failed(t.verifierError)) ? ['verifier'] : []),
       ...(trials.some((t) => failed(t.reviewError)) ? ['judge'] : []),
     ])].sort(),

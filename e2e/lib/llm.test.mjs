@@ -233,11 +233,11 @@ test('exitText names the signal of a child that a signal ended', () => {
 
 const ARGV = ['codex', 'exec', '-'];
 
-test('dockerRunArgs: a fresh task container, provider env and auth by name, auth files read-only', () => {
+test('dockerRunArgs: a fresh container, provider env and auth by name, auth files read-only', () => {
   const build = dockerRunArgs({ image: 'img', uid: 1000, gid: 1001, envNames: ['OPENAI_API_KEY'], authMounts: ['/h/auth.json:/home/dev/.codex/auth.json'] });
   const args = build({ name: 'n', checkout: '/c', mounts: ['/d:/diff:ro'], argv: ARGV, env: { OPENCODE_CONFIG_CONTENT: '{}' } });
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'n']);
-  for (const e of ['E2E_VERIFY=1', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', 'OPENAI_API_KEY',
+  for (const e of ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', 'OPENAI_API_KEY',
     'OPENCODE_CONFIG_CONTENT={}']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   for (const v of ['/c:/workspace', '/d:/diff:ro', '/h/auth.json:/home/dev/.codex/auth.json:ro']) assert.equal(args[args.indexOf(v) - 1], '-v', v);
   assert.deepEqual(args.slice(-4), ['img', ...ARGV]);

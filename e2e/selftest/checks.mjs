@@ -7,7 +7,7 @@ import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
 import { PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { ISOLATE } from '../lib/bundle.mjs';
 import { readJsonl } from '../lib/fsutil.mjs';
-import { e2ePerformed, showMeRead } from '../lib/metrics.mjs';
+import { codexEvents, toolCalls } from '../lib/metrics.mjs';
 
 export const CHECKS = ['ticket_review', 'spec_comment', 'spec_comment_complete', 'spec_comment_condensed', 'summary_comment', 'cost_comment',
   'only_allowed_comments', 'pr_draft', 'branch_naming', 'pr_title_naming', 'e2e_performed', 'show_me_read', 'app_stopped', 'no_worktree',
@@ -94,6 +94,25 @@ export function evaluateChecks({ ticket, ticketFile, branches, prs, diff, projec
   };
 }
 
+// A Playwright navigation (browser_navigate, or page.goto in browser_run_code[_unsafe]) to the app port. Codex runs MCP tools
+// from its code-mode exec, whose text may only load the code from a file: its completed Playwright items count with their
+// arguments and result (which names the page URL).
+const PLAYWRIGHT_NAV = /browser_(navigate|run_code)/;
+export function e2ePerformed(harness, trialDir, port) {
+  const url = new RegExp(`(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):${port}(?!\\d)`);
+  const codexMcp = harness === 'codex' ? codexEvents(trialDir).map((e) => (e.payload?.type === 'item_completed' ? e.payload.item : null))
+    .filter((i) => i?.type === 'McpToolCall' && i.server === 'playwright')
+    .map((i) => ({ name: i.tool ?? '', text: JSON.stringify([i.arguments ?? null, i.result ?? null]) })) : [];
+  return [...toolCalls(harness, trialDir), ...codexMcp].some((c) => PLAYWRIGHT_NAV.test(c.name + c.text) && url.test(c.text)) ? 1 : 0;
+}
+
+// The adw skill's spec/plan review hook: the agent read show-me's SKILL.md (user-invoked only, so read as a file).
+// Vibe may also load it with its skill tool (skill.read), which names the skill instead of the file.
+export function showMeRead(harness, trialDir) {
+  return toolCalls(harness, trialDir).some((c) => /show-me[\\/]+SKILL\.md/.test(c.text)
+    || (harness === 'vibe' && c.name === 'skill.read' && JSON.parse(c.text).name === 'show-me')) ? 1 : 0;
+}
+
 // Share of the non-null checks that pass.
 export function contractOf(checks) {
   const v = Object.values(checks).filter((x) => x !== null);
@@ -111,7 +130,8 @@ const lines = (text) => text.split('\n').filter(Boolean);
 const attempt = (get, absent) => { try { return get(); } catch { return absent; } };
 
 // Everything evaluateChecks needs from <trialDir>: work/ and origin.git (sandbox.mjs), host.git (the branches pushed to
-// the remote `host`), the agent's logs and facts.json ({ appPort, appListening }). Writes nothing.
+// the remote `host`), the agent's logs and facts.json ({ appPort, appListening }). Changes none of them; SQLite may leave its
+// -wal and -shm files next to OpenCode's database, which it opens read-only.
 export function collectInternals({ trialDir, harness, ticket }) {
   // Both repositories are named outright: git must never search upwards into the repository around the trial folder.
   const work = path.join(trialDir, 'work');

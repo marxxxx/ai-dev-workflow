@@ -1,5 +1,5 @@
 // Trial records, run.json, report.md and the baseline compare for local runs (adw e2e).
-// Same record and run shape as the Harbor self-test, so summary, report and compare are shared.
+// The self-test adds its checks to this record, so summary, report and compare are shared.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -33,8 +33,8 @@ export function buildLocalTrialRecord({ id, harness, trialDir, config, criteria,
   const ccusage = deps.ccusageUsage(harness, trialDir, tokens, { version: config.ccusage?.version });
   const record = {
     id, reward: 0, ownTests, ...emptyOutcome(criteria),
-    durations: { agent: agentSeconds }, tokens, cost: ccusage.cost, ccusage, userTokens: null,
-    errors: { ...deps.errors(harness, trialDir, {}), harbor: null, bridge: conversation.error,
+    durations: { agent: agentSeconds }, tokens, cost: ccusage.cost, ccusage,
+    errors: { tool: deps.toolErrors(harness, trialDir), bridge: conversation.error,
       timeout: conversation.error === 'agent-timeout', quota: conversation.error === 'quota', 'no-branch': noBranch(branches) },
     soft: deps.softSignals(harness, trialDir), tools: deps.toolUsage(harness, trialDir, config.mcpServers ?? []),
     humanAsked: conversation.humanAsked, nudged: conversation.nudged ?? 0,

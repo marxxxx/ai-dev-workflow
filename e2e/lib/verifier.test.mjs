@@ -35,13 +35,12 @@ test('answer validation demands every criterion exactly once with a boolean verd
   assert.throws(() => validateVerifierAnswer({}, ids), /no criteria array/);
 });
 
-test('docker args pass auth by name only, skip the Gitea seed and mount the checkout at /workspace', () => {
+test('docker args pass auth by name only and mount the checkout at /workspace', () => {
   let args;
   runVerifier({ config, checkout: '/tmp/co', criteria, image: 'adw-e2e-demo-todo', name: 'v1', uid: 1000, gid: 1000,
     run: (cmd, a) => { if (a[0] === 'run') args = a; return { status: 0, stdout: answer(both) }; } });
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'v1']);
   assert.equal(args[args.indexOf('CLAUDE_CODE_OAUTH_TOKEN') - 1], '-e');
-  assert.ok(args.includes('E2E_VERIFY=1'));
   assert.equal(args[args.indexOf('/tmp/co:/workspace') - 1], '-v', 'the verifier runs the app in a writable checkout');
   assert.ok(!args.includes('/tmp/co:/workspace:ro'));
   assert.equal(args[args.indexOf('claude') - 1], 'adw-e2e-demo-todo');

@@ -131,8 +131,9 @@ pipeline: **config → tokens → units → renderers → outputs**.
   its pins derive from `inventory.json` `e2eNpmPackages`). Trials keep binding their throwaway checkout (the label's host git and outbox mounts are masked in image mode). Each trial and judge gets its own dev container
   (`devcontainer up` with an override config, no published ports; `devcontainer.mjs`), driven by `docker exec` and removed
   with its volumes and `vsc-…-uid` image. The ticket is read once, never written.
+  The result holds outcomes only (acceptance, own tests, review, tokens, cost, time), no internal check of the skill.
   Vibe runs only as the agent under test (connectors and telemetry off); the other roles fall back to the first other selected harness. The layer fakes the PR CLIs (`gh`, `tea`, `az` in `e2e/local/image/pr-cli.mjs`): opening a draft PR is recorded for the
-  `pr_draft`/`pr_title_naming` checks, never sent. **A new ticketing backend whose PR command uses another CLI needs a
+  self-test's `pr_draft`/`pr_title_naming` checks, never sent. **A new ticketing backend whose PR command uses another CLI needs a
   fake there too**; `e2e/local/pr-fake.test.mjs` fails for any PR command an `includes/ticketing-*.md` documents unfaked. It ships
   in the package together with the `e2e/lib` modules it imports, each listed in `files`
   (`e2e/local/package.test.mjs` fails if the import closure of `cli.mjs` is not).
@@ -199,17 +200,24 @@ or docker ecosystems there, because `inventory.mjs` owns those pins. Maintainer 
 
 ## E2E self-test (`e2e/`)
 
-Hand-maintained, not generated. The Harbor tasks build `FROM` the local test images (`node docker/build.mjs` first). The Harbor parts (`run.mjs`, `harbor.mjs`, tasks, agents) are not shipped in the npm package; `e2e/local/` and the shared `e2e/lib` modules it imports are. `node e2e/run.mjs run` runs the full
-`adw` workflow through Harbor (pinned in `e2e/config.json`) in all four harnesses (`vibe` runs `mistral-large-4-0` with the Mistral key from the OpenCode credentials; cost is `null`; each trial in a single-harness seed project, so the contract check `only_own_harness` can verify only that harness has the adw skill) and on
-every task in `config.tasks` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) with a
-simulated user and a throwaway Gitea; results land in
-`docs/adw-e2e/<ts>/<task>/<harness>/`. Stack-neutral task files live once in `e2e/tasks/_shared/` and
-are mirrored into each task (git-ignored copies). An agentic verifier judges each trial's PR head
-against `acceptance-criteria.md`, and a review judge with read access scores the code;
-`node e2e/run.mjs calibrate` checks both on known variants. Runs use subscription logins and are
-triggered locally, never in CI; the `e2e/lib` and verifier unit tests run in `npm test`. Checks cover
-only the `adw` skill's own contract and observable outcomes — never superpowers internals. Python is
-allowed only in `e2e/agents/` (Harbor custom agents). See `docs/adw-e2e/README.md`.
+Hand-maintained, not generated. `node e2e/run.mjs run` runs `adw e2e` (`e2e/local/`) like a customer does, on every
+task in `e2e/config.json` (`demo-todo` in Node, `demo-todo-dotnet` in Blazor Server) in all four harnesses, one trial after the
+other. `e2e/selftest/` (never in the npm package) is what it adds:
+
+- `project.mjs` builds the demo project of a run in `e2e/jobs/<ts>/<harness>/<task>/`: the task's seed repo set up with
+  `adw init` (file backend; the harness under test plus claude-code for the judges), its dev container built from this
+  checkout's Features on the local base image (`node docker/build.mjs base` first).
+- `persona.mjs` is the simulated user: it answers what the stored answers (`e2e/tasks/_shared/answers.json`) do not cover.
+- `checks.mjs` holds the internal checks of the `adw` skill's contract, read from the run folder afterwards. They and the
+  strict reward are in the self-test's results only; **the core knows no internal checks, has no branch for the self-test and
+  imports nothing from `e2e/selftest/`** (`e2e/local/package.test.mjs`).
+
+Results land in `docs/adw-e2e/<ts>/<task>/<harness>/`. An agentic verifier judges each trial's PR head against
+`acceptance-criteria.md`, and a review judge with read access scores the code; `node e2e/run.mjs calibrate` checks both on
+known variants. Stack-neutral task files live once in `e2e/tasks/_shared/`. `vibe` runs `mistral-large-4-0` with the Mistral key
+from the OpenCode credentials; its cost is `null`. Runs use subscription logins and are triggered locally, never in CI; the
+unit tests run in `npm test`. Checks cover only the `adw` skill's own contract and observable outcomes — never superpowers
+internals. See `docs/adw-e2e/README.md`.
 
 ## Conventions
 
@@ -217,7 +225,7 @@ allowed only in `e2e/agents/` (Harbor custom agents). See `docs/adw-e2e/README.m
   two questions in its spec and plan. How does an existing project get it with one
   `npx @strobl_dev/adw@<new> upgrade`, without reading release notes? Extend `upgrade.mjs` /
   `skills.mjs` and the notes in `docs/updating.md`. And how does `e2e/` show that it works? Add or
-  adjust a contract check in `e2e/lib/trial.mjs` / `e2e/tasks/_shared/` and run it with the
+  adjust an internal check in `e2e/selftest/checks.mjs` or the task in `e2e/tasks/_shared/` and run it with the
   `e2e-run` skill. If a feature needs neither, say why.
 
 - **The README is a landing page** for users of the workflow: what the three areas (workflow, Dev Container, E2E

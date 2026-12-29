@@ -209,17 +209,16 @@ export const exitText = (r) => (r.status === null && r.signal ? `signal ${r.sign
 // Named only: docker copies their values from its own environment, so they never reach argv.
 const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
 
-// E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh).
 // `env` is the command's own non-secret settings (ADW_OPENCODE_CONFIG); `authMounts` are `host:container` login files.
 // `readOnly` mounts the checkout read-only (the review judge).
 // HOST_UID/HOST_GID map dev to the host's ids, so the host-owned checkout stays writable (the image's entrypoint).
 function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }) {
-  return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1',
+  return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`,
     ...[...AUTH_ENV, ...envNames].flatMap((k) => ['-e', k]), ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     '-v', `${checkout}:${WORKSPACE}${readOnly ? ':ro' : ''}`, '-w', WORKSPACE, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
 }
 
-// `docker run` of a prebuilt image (the Harbor task images, adw e2e's layer image).
+// `docker run` of a prebuilt image (adw e2e's layer image).
 export const dockerRunArgs = ({ image, uid, gid, envNames = [], authMounts = [] }) => ({ name, checkout, readOnly = false, mounts = [], argv, env = {} }) =>
   ['run', '--rm', '-i', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }), image, ...argv];
 

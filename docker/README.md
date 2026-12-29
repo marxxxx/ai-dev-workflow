@@ -32,8 +32,8 @@ local image store. That needs the buildx `docker` driver (Docker's default build
 `docker-container` builder the build tries to pull `ai-dev-workflow-base` from Docker Hub and fails.
 Switch with `docker buildx use default`.
 
-The test images are what `verify-runtime.sh`, the scan and the Harbor E2E tasks run; nothing is
-pushed from them. Project dependency installation remains the consuming project's responsibility.
+The test images are what `verify-runtime.sh` and the scan run; nothing is pushed from them. The E2E
+self-test needs only the base image. Project dependency installation remains the consuming project's responsibility.
 
 ### Published artifacts (GHCR)
 

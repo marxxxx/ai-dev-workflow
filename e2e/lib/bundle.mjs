@@ -1,5 +1,5 @@
-// The PR head as a git bundle: refs/heads/main plus exactly one PR branch. Written by the task's
-// verifier in the container (tests/verify.mjs) and by calibration; read by post-verification.
+// The PR head as a git bundle: refs/heads/main plus exactly one PR branch. Written by
+// adw e2e after a trial (local/sandbox.mjs) and by calibration; read by post-verification.
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +32,7 @@ export function checkoutBundle(bundle, dir, git = defaultGit) {
   return { branch, diff: git(['-C', target, 'diff', ...DIFF, 'origin/main...HEAD']) };
 }
 
-// A task's seed repo without the files generated into it: only what `root` tracks below `from`.
+// Copies only what `root` tracks below `from`.
 export function copyTracked({ root, from, to, git = defaultGit }) {
   const repo = path.resolve(root);
   const seed = path.resolve(from);

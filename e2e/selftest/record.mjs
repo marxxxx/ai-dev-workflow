@@ -36,7 +36,7 @@ export function strictRecord({ run, runDir, task, harness, config, calibration, 
   };
 }
 
-// The task's own and the shared files as tracked: copies the old runner mirrors and generates there do not count.
+// The task's own and the shared files as tracked: anything else lying there does not count.
 function taskHash(config, task) {
   const dir = mkdtempSync(path.join(tmpdir(), 'adw-task-'));
   try {

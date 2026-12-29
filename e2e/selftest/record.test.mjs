@@ -24,7 +24,7 @@ const CORE_FINGERPRINT = { adw: { version: '0.50.0', sha: null }, baseCommit: 'c
   ticket: 't', answers: 'an', acceptance: 'ac', verifierHash: 'vh', language: 'de', e2eSection: 's', config: 'c' };
 const trial = (n, over = {}) => ({ id: `claude-code-${n}`, reward: 1, ownTests: 1, acceptance: 1, acceptanceCriteria: { AC1: 'pass' }, verifierError: null,
   review: { scope: 5 }, reviewReasons: {}, reviewError: null, durations: { agent: 10 }, tokens: { total: 100 }, cost: 1,
-  errors: { harbor: null, bridge: null, tool: 0, timeout: false, quota: false, 'no-branch': null }, humanAsked: 0, nudged: 0, ...over });
+  errors: { bridge: null, tool: 0, timeout: false, quota: false, 'no-branch': null }, humanAsked: 0, nudged: 0, ...over });
 const failedCheck = TICKET.replace('## Cost Summary', '## Notes');
 
 const tmp = (t) => {
@@ -111,7 +111,6 @@ test('selftestFingerprint: the core\'s without the base commit, plus this checko
   assert.deepEqual(fp.models, { ...CORE_FINGERPRINT.models, subagents: config.harnesses['claude-code'].subagentModel, reasoningEffort: null });
   assert.equal(fingerprint('codex').models.reasoningEffort, 'high');
   assert.notEqual(fp.task, fingerprint('claude-code', 'demo-todo-dotnet').task);
-  assert.equal('harbor' in fp, false);
 });
 
 test('selftestFingerprint: two runs of one checkout from different project paths do not differ', (t) => {
@@ -133,7 +132,7 @@ test('selftestFingerprint: two runs of one checkout from different project paths
 
 test('selftestFingerprint: the code hash covers the core and the self-test, not tests and fixtures; the task hash only tracked files', (t) => {
   const root = tmp(t);
-  const seed = 'e2e/tasks/demo-todo/environment/seed/repo';
+  const seed = 'e2e/tasks/demo-todo/repo';
   for (const f of ['e2e/lib/a.mjs', 'e2e/local/b.mjs', 'e2e/selftest/c.mjs', `${seed}/app.mjs`, 'e2e/tasks/_shared/ticket.md']) put(root, f, 'x');
   put(root, 'package.json', '{"version":"1.0.0"}');
   put(root, 'docker/tools/inventory.json', '{"sourceRevisions":{"superpowers":"s"},"e2eNpmPackages":{}}');
@@ -153,8 +152,8 @@ test('selftestFingerprint: the code hash covers the core and the self-test, not 
   for (const f of ['e2e/lib/a.mjs', 'e2e/local/b.mjs', 'e2e/selftest/c.mjs']) step(f, [true, false]);
   for (const f of ['e2e/selftest/c.test.mjs', 'e2e/lib/fixtures/f.mjs']) step(f, [false, false]);
   for (const f of [`${seed}/app.mjs`, 'e2e/tasks/_shared/ticket.md']) step(f, [false, true]);
-  // Copies and generated files the old runner leaves behind.
-  step('e2e/tasks/demo-todo/ticket.md', [false, false]);
+  // Untracked.
+  step('e2e/tasks/demo-todo/notes.md', [false, false]);
 });
 
 // The results writer of run.mjs, without its redaction: writeEvidence redacts on its own.

@@ -7,7 +7,7 @@ const trial = { id: 'codex-1', reward: 0, contract: 1, checks: { spec_comment: 1
   acceptanceCriteria: { AC1: 'pass', AC4: 'fail' }, acceptance: 0.5, verifierError: null,
   review: { conventions: 4 }, reviewReasons: { conventions: 'follows AGENTS.md' }, reviewError: null,
   durations: { agent: 225, total: 287 }, tokens: { total: 916414 }, cost: 1.2345,
-  ccusage: { models: { 'gpt-6.1-sol': { input: 140697, output: 35620, cacheRead: 2992000, cacheWrite: 0, total: 3168317, cost: 0.9368 } } }, errors: { harbor: null, bridge: null, tool: 1, timeout: false },
+  ccusage: { models: { 'gpt-6.1-sol': { input: 140697, output: 35620, cacheRead: 2992000, cacheWrite: 0, total: 3168317, cost: 0.9368 } } }, errors: { bridge: null, tool: 1, timeout: false },
   soft: { superpowersActive: true },
   tools: { builtin: { CommandExecution: 30, FileChange: 4 }, mcp: { serena: {}, playwright: { browser_navigate: 2, browser_click: 1 } } } };
 const run = { schema: 2, task: 'demo-todo', harness: 'codex', calibration: '2026-10-12T0900Z', config: { model: 'openai/gpt-6.1-sol' },

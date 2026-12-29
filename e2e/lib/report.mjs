@@ -55,7 +55,7 @@ export function renderRunReport(run) {
     ...Object.entries(s.checkRates).map(([k, v]) => `| ${k} | ${n(v)} |`), '', ...mcpSection(run), '## Trials', ''];
   for (const t of run.trials) {
     lines.push(`### ${t.id}`, '',
-      `reward ${n(t.reward)}${t.contract === undefined ? '' : ` · contract ${t.contract}`} · acceptance ${n(t.acceptance)} · own tests ${t.ownTests === null ? '—' : t.ownTests} · tokens ${n(t.tokens?.total)} · cost ${usd(t.cost)} · agent ${n(t.durations?.agent)} s · tool errors ${t.errors?.tool ?? 0}${t.errors?.bridge ? ` · ${t.errors.bridge}` : ''}${t.errors?.harbor ? ` · harbor: ${t.errors.harbor}` : ''}${t.errors?.['no-branch'] ? ` · ${t.errors['no-branch']}` : ''}`,
+      `reward ${n(t.reward)}${t.contract === undefined ? '' : ` · contract ${t.contract}`} · acceptance ${n(t.acceptance)} · own tests ${t.ownTests === null ? '—' : t.ownTests} · tokens ${n(t.tokens?.total)} · cost ${usd(t.cost)} · agent ${n(t.durations?.agent)} s · tool errors ${t.errors?.tool ?? 0}${t.errors?.bridge ? ` · ${t.errors.bridge}` : ''}${t.errors?.['no-branch'] ? ` · ${t.errors['no-branch']}` : ''}`,
       `superpowers active: ${t.soft?.superpowersActive ? 'yes' : 'no'}`,
       ...(t.tools ? [`MCP: ${mcpLine(t.tools.mcp) || 'none configured'}`,
         `built-in: ${byCount(t.tools.builtin).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`] : []), '',
