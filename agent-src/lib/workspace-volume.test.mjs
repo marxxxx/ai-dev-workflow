@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  COMMIT_NOTE, LOGIN_NOTE, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE, dockerVolumeNote,
+  COMMIT_NOTE, LOGIN_NOTE, README_DOCKER, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE, dockerVolumeNote,
   migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume,
 } from './workspace-volume.mjs';
 import { volumeSlug } from './identity.mjs';
@@ -281,6 +281,15 @@ test('readme: the sentence on moved folders is brought up to date, also when ref
   const { text, changes } = migrateReadmeText(old);
   assert.equal(changes.length, 1);
   assert.ok(text.includes(README_MOVED) && !text.includes('fresh clone'));
+});
+
+test('readme: the warning about two containers with docker-in-docker goes, also when reflowed', () => {
+  assert.ok(TEMPLATE_README.replace(/\s+/g, ' ').includes(README_DOCKER), 'the template has the sentence');
+  const old = 'With the docker-in-docker Feature, run only one of\nthe two containers at a time: two Docker daemons on one volume can corrupt it.';
+  const { text, changes, manual } = migrateReadmeText(`# x\n\n## Your code in the container\n\n${old}\n`);
+  assert.deepEqual([changes.length, manual], [1, []]);
+  assert.ok(text.includes(README_DOCKER) && !text.includes('only one of'));
+  assert.deepEqual(migrateReadmeText(text).changes, []);
 });
 
 test('readme: CRLF stays CRLF; a reflowed node_modules sentence is still removed', () => {

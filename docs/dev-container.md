@@ -63,13 +63,13 @@ Work in your favorite IDE and in the terminal on the same code, with the same lo
 - **VS Code:** install the *Dev Containers* extension, open the project folder and run **Dev Containers: Reopen in
   Container**.
 - **JetBrains IDEs** (IntelliJ IDEA, Rider and others): open the project's `.devcontainer/devcontainer.json` as a Dev
-  Container. The IDE starts a container of its own on the same volumes.
+  Container. The IDE starts a container of its own, which can run next to the one of `./adw.sh`.
 
 The project in the container is a clone, so edits in your host folder do not appear there. Edit through the IDE's container
 window, and exchange commits as described below.
 
-> With [Docker inside the container](#docker-inside-the-container), do not run the container of a JetBrains IDE at the same
-> time as the one of `./adw.sh` or VS Code. Two Docker daemons on one volume can corrupt it.
+> With [Docker inside the container](#docker-inside-the-container), do not run two JetBrains IDEs on one project at the same
+> time. They may use the same Docker volume, and two Docker daemons on one volume can corrupt it.
 
 ## Move code between host and container
 
@@ -94,8 +94,8 @@ remove a volume: work that was not pushed is lost with it.
 - **Parallel sessions:** open several terminals in one container and give each session its own Git worktree below
   `/workspace`, for example `git worktree add .worktrees/<name> -b <branch>`. Run `echo '.worktrees/' >> .git/info/exclude`
   once, so Git does not list them as new files. Ports and databases are shared.
-- **A second checkout** of the same project shares the volumes of the first, because they are named after the project. To
-  separate them, change the volume names in the `devcontainer.json` of one of them.
+- **A second checkout** of the same project shares the code, logins and caches of the first, because their volumes are
+  named after the project. To separate them, change the volume names in the `devcontainer.json` of one of them.
 
 ## Keep it up to date
 
@@ -143,6 +143,9 @@ You can add any other Feature, mounts, environment variables, and ports to publi
 
 By default there is no Docker daemon in the container. If the agents need to build images or run Docker Compose or
 Testcontainers, `init` can add the `docker-in-docker` Feature.
+
+Each container has its own images, containers and databases there: those of a JetBrains IDE are not the ones of `./adw.sh` and
+VS Code. They survive a restart and a rebuild. After you move the project folder, Docker in the container starts empty.
 
 **This is equivalent to root access:** an agent in the container can then become root on a Linux host, or in the Docker
 Desktop virtual machine, which can reach your drives. Add it only where that is acceptable.

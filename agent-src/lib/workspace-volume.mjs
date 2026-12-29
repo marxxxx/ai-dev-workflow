@@ -363,6 +363,9 @@ const OLD_KEEP = new RegExp(`${words('Keep the `/workspace` mount, the `dev` use
 // What "Your code in the container" said from v0.46 to v0.48.
 const OLD_MOVED = new RegExp(words('A moved project folder gets a fresh volume (and a fresh clone).'));
 export const README_MOVED = 'A moved project folder keeps its volume.';
+// What "Several tools, checkouts and sessions" said in v0.49.
+const OLD_DOCKER = new RegExp(words('With the docker-in-docker Feature, run only one of the two containers at a time: two Docker daemons on one volume can corrupt it.'));
+export const README_DOCKER = 'With the docker-in-docker Feature, each container has Docker data of its own (images, databases). Do not run two JetBrains IDEs on this project at once: they may use the same Docker volume, which can corrupt it.';
 const NEW_KEEP = 'Keep the `/workspace` volume, the two git mounts, the `dev` user and the$1`ghcr.io/marxxxx/ai-dev-workflow/*` Features: the runtime depends on them.$2';
 
 /**
@@ -382,7 +385,7 @@ function readmeSection() {
 /**
  * Bring an old `.adw/README.md` `text` to the workspace volume: add the "Your code in the container" section
  * (and the paragraph before it) before the login section, and drop the sentence on node_modules volumes from
- * "Customize", and correct the one on moved project folders. Text the user changed so that an anchor is gone is reported in `manual`. Idempotent.
+ * "Customize", and correct the ones on moved project folders and on two containers with docker-in-docker. Text the user changed so that an anchor is gone is reported in `manual`. Idempotent.
  */
 export function migrateReadmeText(text) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
@@ -402,6 +405,10 @@ export function migrateReadmeText(text) {
   if (OLD_MOVED.test(out)) {
     out = out.replace(OLD_MOVED, README_MOVED);
     changes.push('a moved project folder keeps its volume');
+  }
+  if (OLD_DOCKER.test(out)) {
+    out = out.replace(OLD_DOCKER, README_DOCKER);
+    changes.push('each container has its own Docker data');
   }
   if (OLD_KEEP.test(out)) {
     out = out.replace(OLD_KEEP, NEW_KEEP);

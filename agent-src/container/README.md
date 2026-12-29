@@ -77,11 +77,12 @@ Removing the volume loses work you have not pushed. A moved project folder keeps
 
 The volumes are named after the project (`adw-workspace-<name>`, `adw-state-<name>`, ...) in
 `.devcontainer/devcontainer.json`, so `./adw.sh`, VS Code and JetBrains IDEs share the code, the logins and the
-caches. A JetBrains IDE starts a container of its own on them. With the docker-in-docker Feature, run only one of
-the two containers at a time: two Docker daemons on one volume can corrupt it.
+caches. A JetBrains IDE starts a container of its own on them. With the docker-in-docker Feature, each
+container has Docker data of its own (images, databases). Do not run two JetBrains IDEs on this project at once: they
+may use the same Docker volume, which can corrupt it.
 
-A second host checkout of this project, or another project with the same name, gets the same volumes. Give it other
-names in its `devcontainer.json` if it needs its own.
+A second host checkout of this project, or another project with the same name, gets the same volumes, except the one
+for Docker data. Give them other names in its `devcontainer.json` if it needs its own.
 
 For parallel sessions, use one container with several terminals and a git worktree for each session:
 
