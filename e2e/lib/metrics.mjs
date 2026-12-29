@@ -302,6 +302,10 @@ export function softSignals(harness, trialDir) {
     return { superpowersActive: vibeTools(trialDir).some((t) => t.name === 'skill.read' && t.status === 'completed'
       && SUPERPOWERS_ENTRY_SKILLS.includes(String(t.input.name ?? '').replace(/^superpowers:/, ''))) };
   }
-  const events = harness === 'codex' ? codexEvents(trialDir) : claudeEvents(trialDir);
-  return { superpowersActive: JSON.stringify(events).includes('using-superpowers') };
+  if (harness === 'claude-code') {
+    // The skills Claude Code offers the session; a plugin's are namespaced. The name alone also occurs in files the agent reads.
+    return { superpowersActive: claudeEvents(trialDir).some((e) => e.attachment?.type === 'skill_listing'
+      && (e.attachment.names ?? []).some((n) => n.startsWith('superpowers:'))) };
+  }
+  return { superpowersActive: JSON.stringify(codexEvents(trialDir)).includes('using-superpowers') };
 }

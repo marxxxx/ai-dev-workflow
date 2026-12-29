@@ -119,12 +119,19 @@ test('showMeRead detects a read of the show-me SKILL.md in every harness', () =>
   } finally { for (const d of dirs) rmSync(d, { recursive: true, force: true }); }
 });
 
-test('softSignals reports the superpowers bootstrap', () => {
+test('claude superpowersActive needs the plugin\'s skills in the session\'s skill listing, not text about them', () => {
   const dir = makeClaudeTrial(tmp());
+  const add = (event) => appendFileSync(path.join(dir, 'agent/sessions/projects/-workspace/abc.jsonl'), `${JSON.stringify(event)}\n`);
+  const listing = (names) => ({ type: 'attachment', attachment: { type: 'skill_listing', isInitial: true, skillCount: names.length, names,
+    content: names.map((n) => `- ${n}: Use it with superpowers:brainstorming.`).join('\n') } });
   try {
     assert.deepEqual(softSignals('claude-code', dir), { superpowersActive: false });
-    appendFileSync(path.join(dir, 'agent/sessions/projects/-workspace/abc.jsonl'),
-      `${JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'skills/using-superpowers/SKILL.md' }] } })}\n`);
+    // The project's own skills name superpowers' ones, and the agent finds the plugin's files on disk.
+    add(listing(['adw', 'code-review']));
+    add({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1',
+      content: '/opt/superpowers/skills/using-superpowers/SKILL.md\nYou have superpowers.\n- superpowers:using-superpowers: Use when …' }] } });
+    assert.deepEqual(softSignals('claude-code', dir), { superpowersActive: false });
+    add(listing(['adw', 'superpowers:brainstorming', 'superpowers:using-superpowers']));
     assert.deepEqual(softSignals('claude-code', dir), { superpowersActive: true });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
