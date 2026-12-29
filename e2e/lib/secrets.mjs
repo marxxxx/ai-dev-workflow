@@ -4,7 +4,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { walk } from './fsutil.mjs';
 
-const expand = (p, root) => (p.startsWith('~/') ? path.join(homedir(), p.slice(2)) : path.resolve(root, p));
+// A path of `config.auth`: absolute, below the home directory (~/) or relative to `root`.
+export const authFile = (p, root) => (p.startsWith('~/') ? path.join(homedir(), p.slice(2)) : path.resolve(root, p));
 
 // Every non-empty string leaf of an auth file is a secret except labels under a `type` or `auth_mode` key
 // (e.g. "type":"api" or "type":"oauth"), account identifiers and refresh timestamps; those are not
@@ -20,6 +21,15 @@ export function secretLeaves(value, key = '') {
   return [];
 }
 
+// The Claude token of the maintainer's env file, else of `env`.
+export function claudeToken(config, env = process.env) {
+  const file = authFile(config.auth.claudeEnvFile, config.root);
+  const fromFile = existsSync(file)
+    ? readFileSync(file, 'utf8').match(/^(?:export\s+)?CLAUDE_CODE_OAUTH_TOKEN=(.+)$/m)?.[1].trim().replace(/^(["'])(.*)\1$/, '$2')
+    : undefined;
+  return fromFile || env.CLAUDE_CODE_OAUTH_TOKEN;
+}
+
 export function stageSecrets({ config, invocationDir }) {
   const dir = path.join(invocationDir, '.secrets');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -27,17 +37,13 @@ export function stageSecrets({ config, invocationDir }) {
   try {
     const env = { CLAUDE_FORCE_OAUTH: '1' };
     const values = [];
-    const envFile = expand(config.auth.claudeEnvFile, config.root);
-    const fromFile = existsSync(envFile)
-      ? readFileSync(envFile, 'utf8').match(/^(?:export\s+)?CLAUDE_CODE_OAUTH_TOKEN=(.+)$/m)?.[1].trim().replace(/^(["'])(.*)\1$/, '$2')
-      : undefined;
-    const token = fromFile || process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    const token = claudeToken(config);
     if (token) { env.CLAUDE_CODE_OAUTH_TOKEN = token; values.push(token); }
     for (const [key, src, name] of [
       ['CODEX_AUTH_JSON_PATH', config.auth.codexAuthJson, 'codex-auth.json'],
       ['OPENCODE_CREDENTIALS_PATH', config.auth.opencodeCredentials, 'opencode-credentials.json'],
     ]) {
-      const from = expand(src, config.root);
+      const from = authFile(src, config.root);
       if (!existsSync(from)) continue;
       const to = path.join(dir, name);
       const text = readFileSync(from, 'utf8');
@@ -58,7 +64,7 @@ export function stageSecrets({ config, invocationDir }) {
 }
 
 // The API key of the `mistral` login in an `opencode auth export` (entries { integrationID, value: { type: 'key', key } }).
-function mistralKey(entries) {
+export function mistralKey(entries) {
   const key = entries.find((e) => e?.integrationID === 'mistral' && typeof e.value?.key === 'string' && e.value.key)?.value.key;
   return key || undefined;
 }

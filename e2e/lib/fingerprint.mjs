@@ -10,22 +10,28 @@ export const ACP_VERSIONS = { acpx: '0.11.2', claudeCodeAcp: '0.16.2', codexAcp:
 // Generated agent files and local build output are no part of the task.
 export const TASK_EXCLUDE = /(^|\/)(\.claude|\.agents|\.opencode|\.codex|bin|obj|artifacts|TestResults)\/|\.mcp\.json$/;
 
+// The version, commit and dirty state of the adw checkout `root`.
+export const adwState = (root, exec) => ({ version: JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version,
+  sha: exec('git', ['rev-parse', 'HEAD']).trim(), dirty: exec('git', ['status', '--porcelain']).trim() !== '' });
+
+// The adw skill of a project per harness. The harnesses it does not have stay null, so fingerprints remain comparable.
+// Vibe reads the .agents skill Codex does: a vibe run records it as skill.vibe, and only a vibe run has that key.
+export function skillHashes(project, harness) {
+  const skill = (p) => { const f = path.join(project, p, 'skills/adw/SKILL.md'); return existsSync(f) ? sha256File(f) : null; };
+  const vibe = harness === 'vibe';
+  return { claude: skill('.claude'), codex: vibe ? null : skill('.agents'), opencode: skill('.opencode'),
+    ...(vibe ? { vibe: skill('.agents') } : {}), includes: walk(path.join(project, '.agents/includes')).sort().map(sha256File).join(':') };
+}
+
 export function buildFingerprint({ config, harness, task, verifierHash, seed = seedRepo(config, task),
   exec = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', cwd: config.root }) }) {
   const root = config.root;
   const inventory = path.join(root, 'docker/tools/inventory.json');
   const inv = JSON.parse(readFileSync(inventory, 'utf8'));
   const baseImage = config.tasks[task].baseImage;
-  // A single-harness seed holds one harness; the others stay null so fingerprints remain comparable. Vibe reads the
-  // .agents skill Codex does: a vibe run records it as skill.vibe, and only a vibe run has that key.
-  const skill = (p) => { const f = path.join(seed, p, 'skills/adw/SKILL.md'); return existsSync(f) ? sha256File(f) : null; };
-  const vibe = harness === 'vibe';
-  const includes = walk(path.join(seed, '.agents/includes')).sort().map(sha256File).join(':');
   return {
-    adw: { version: JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version,
-      sha: exec('git', ['rev-parse', 'HEAD']).trim(), dirty: exec('git', ['status', '--porcelain']).trim() !== '' },
-    skill: { claude: skill('.claude'), codex: vibe ? null : skill('.agents'), opencode: skill('.opencode'),
-      ...(vibe ? { vibe: skill('.agents') } : {}), includes },
+    adw: adwState(root, exec),
+    skill: skillHashes(seed, harness),
     image: { ref: baseImage, id: exec('docker', ['image', 'inspect', '--format', '{{.Id}}', baseImage]).trim(),
       inventory: sha256File(inventory), harnessVersion: harnessVersion(config, harness, inventory),
       superpowers: inv.sourceRevisions.superpowers },

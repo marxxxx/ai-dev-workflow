@@ -26,7 +26,7 @@ const LOGS = {
 };
 
 // Env names a harness may log in with; only the agent's own go into its container.
-const AUTH_ENV = {
+export const AUTH_ENV = {
   'claude-code': ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'],
   codex: ['OPENAI_API_KEY'],
   opencode: [],

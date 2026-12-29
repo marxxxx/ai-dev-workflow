@@ -23,6 +23,14 @@ function localLines(run) {
     `Answerer \`${run.fingerprint.models?.answerer}\` · base commit \`${String(run.fingerprint.baseCommit).slice(0, 7)}\`${run.fingerprint.worktree ? ' + working tree' : ''} · Human asked: ${run.humanAsked} · nudged: ${run.nudged ?? 0} · comparable: ${run.comparable ? 'yes' : 'no'}`];
 }
 
+// Only a run that records them: a trial without a PR leaves the PR checks unscored, and a persona answered for the human.
+function openedAndAsked(run) {
+  const known = run.trials.filter((t) => t.prOpened !== undefined);
+  const parts = [...(known.length ? [`Pull request opened in ${known.filter((t) => t.prOpened).length} of ${known.length} trials`] : []),
+    ...(run.personaAnswers === undefined ? [] : [`questions the persona answered: ${run.personaAnswers}`])];
+  return parts.length ? ['', parts.join(' · ')] : [];
+}
+
 function calibrationLine(run) {
   const hash = String(run.fingerprint?.verifierHash ?? '').slice(0, 7);
   return run.calibration
@@ -38,7 +46,7 @@ export function renderRunReport(run) {
     `Model: \`${run.config.model}\` · verifier \`${m.verifier}\` · review \`${m.review}\` · adw ${run.fingerprint.adw.version}${run.fingerprint.adw.sha === null ? '' : ` (${String(run.fingerprint.adw.sha).slice(0, 7)})`} · trials: ${run.trials.length}`, '',
     ...(run.aborted ? [`> **Aborted (${run.aborted})** — incomplete run, never used as a baseline.`, ''] : []),
     ...(unjudged.length ? [`> **Not comparable** — a judge failed in ${unjudged.join(', ')} (reason listed with the trial), never used as a baseline.`, ''] : []),
-    ...(run.local ? localLines(run) : [calibrationLine(run)]), '',
+    ...(run.local ? localLines(run) : [calibrationLine(run)]), ...openedAndAsked(run), '',
     '## Summary', '', '| Signal | Value |', '|---|---|',
     `| reward rate | ${n(s.rewardRate)} |`, `| median tokens | ${n(s.median.tokens)} |`, `| median cost (USD) | ${usd(s.median.cost)} |`, `| median agent time (s) | ${n(s.median.agent)} |`,
     ...Object.entries(s.reviewMedian).map(([k, v]) => `| review ${k} (median) | ${n(v)} |`),

@@ -77,6 +77,21 @@ test('findBaseline picks the newest earlier run whose sha is on main', () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('findBaseline never picks a Harbor result, nor one with an unjudged trial; an explicit compare with Harbor works', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
+  const harbor = { ...run([trial()], 'old'), fingerprint: { adw: { sha: 'old' }, harbor: { version: '0.24.0' } } };
+  const stored = { '2026-10-01T0900Z': run([trial()], 'old'), '2026-10-02T0900Z': harbor, '2026-10-03T0900Z': run([trial(), trial({ judgeFailed: true })], 'old') };
+  try {
+    for (const [ts, r] of Object.entries(stored)) {
+      mkdirSync(path.join(dir, ts, 'demo-todo', 'codex'), { recursive: true });
+      writeFileSync(path.join(dir, ts, 'demo-todo', 'codex', 'run.json'), JSON.stringify(r));
+    }
+    const find = (before) => findBaseline({ resultsDir: dir, task: 'demo-todo', harness: 'codex', before, isAncestor: () => true });
+    assert.equal(find('2026-10-04T0900Z'), path.join(dir, '2026-10-01T0900Z', 'demo-todo', 'codex'));
+    assert.equal(compareRuns(harbor, run([trial()]), TH).verdict, 'same');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a candidate whose judge always fails is worse, not same', () => {
   const failed = trial({ review: null, reviewError: 'review exited 1' });
   const r = compareRuns(run([trial()]), run([failed, failed]), TH);

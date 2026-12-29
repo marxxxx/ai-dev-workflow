@@ -15,7 +15,7 @@ import { readDevcontainer } from '../local/devcontainer.mjs';
 import { writeProjectE2e } from '../local/setup.mjs';
 import { ticketDir } from '../local/store.mjs';
 
-const TICKET = 1;
+export const TICKET = 1;
 // The simulated user and the judges run on Claude, whatever the harness under test.
 const JUDGE = 'claude-code';
 const defaultExec = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts });

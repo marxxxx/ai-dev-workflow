@@ -39,6 +39,12 @@ test('contract and failed checks show only for trials that have them', () => {
   assert.match(renderRunReport(run), /reward 0 · contract 1 · acceptance 0\.5[\s\S]*Failed checks: none/);
 });
 
+test('opened pull requests and persona answers show only for a run that has them', () => {
+  assert.doesNotMatch(renderRunReport(run), /Pull request opened|persona/);
+  const md = renderRunReport({ ...run, personaAnswers: 2, trials: [{ ...trial, prOpened: true }, { ...trial, prOpened: false }] });
+  assert.match(md, /Pull request opened in 1 of 2 trials · questions the persona answered: 2/);
+});
+
 test('an aborted run is flagged as not a valid baseline in report and summary', () => {
   const aborted = { ...run, aborted: 'quota' };
   assert.match(renderRunReport(aborted), /Aborted \(quota\)/);

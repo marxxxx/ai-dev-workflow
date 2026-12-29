@@ -1,20 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { walk } from '../lib/fsutil.mjs';
 import { CHECKS, collectInternals, contractOf, evaluateChecks, harnessesInTree } from './checks.mjs';
+import { BRANCH, PR, TICKET, git, makeEmptyTrial, makeTrial, put } from './fixtures/trial.mjs';
 
-const TICKET = [
-  '---', 'title: "Due dates"', 'status: review', '---', '', 'Scope.',
-  '', '---', '## Approved Spec', 'x'.repeat(420),
-  '', '---', '## Implementation Summary', 'End-to-end: tested with Playwright',
-  '', '---', '## Cost Summary', '|a|', '',
-].join('\n');
-const BRANCH = '1_due_dates';
-const PR = { tool: 'gh', branch: BRANCH, draft: true, title: '1: Due dates', base: 'main', head: null };
 const addImage = (file) => `diff --git a/${file} b/${file}\nnew file mode 100644\nBinary files /dev/null and b/${file} differ\n`;
 const addFile = (file, text) => `diff --git a/${file} b/${file}\nnew file mode 100644\n--- /dev/null\n+++ b/${file}\n@@ -0,0 +1 @@\n+${text}\n`;
 
@@ -171,51 +163,19 @@ test('harnessesInTree tells Codex and Vibe apart by Codex\'s openai.yaml next to
     ['claude-code', 'vibe', 'opencode']);
 });
 
-const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args],
-  { encoding: 'utf8', stdio: 'pipe' });
-const put = (dir, file, text) => {
-  mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-  writeFileSync(path.join(dir, file), text);
-};
-
-// work/ and origin.git as createSandbox leaves them, before the agent does anything.
-function emptyTrial(t) {
+function trialDirIn(t) {
   const trialDir = mkdtempSync(path.join(tmpdir(), 'adw-checks-'));
   t.after(() => rmSync(trialDir, { recursive: true, force: true }));
-  const work = path.join(trialDir, 'work');
-  git('init', '-q', '--template=', '-b', 'main', work);
-  git('init', '-q', '--bare', '--template=', path.join(trialDir, 'origin.git'));
-  git('-C', work, 'remote', 'add', 'origin', path.join(trialDir, 'origin.git'));
-  return { trialDir, work };
+  return trialDir;
 }
+const emptyTrial = (t) => {
+  const trialDir = trialDirIn(t);
+  return { trialDir, work: makeEmptyTrial(trialDir) };
+};
 
 test('collectInternals reads a real sandbox: ticket, PR log, host branch, leftover plan, app fact', (t) => {
-  const { trialDir, work } = emptyTrial(t);
-  put(work, '.adw/project.json', JSON.stringify({ harnesses: ['codex', 'claude-code'] }));
-  put(work, '.claude/skills/adw/SKILL.md', 'adw');
-  put(work, '.agents/skills/adw/SKILL.md', 'adw');
-  put(work, '.agents/skills/adw/agents/openai.yaml', 'a: 1');
-  put(work, '.tickets/issues/1_due_dates.md', '---\nstatus: new\n---\n\nScope.\n');
-  git('-C', work, 'add', '-A');
-  git('-C', work, 'commit', '-qm', 'e2e setup');
-  git('-C', work, 'push', '-q', 'origin', 'main');
-  git('-C', work, 'checkout', '-qb', BRANCH);
-  put(work, '.tickets/issues/1_due_dates.md', TICKET);
-  put(work, 'src/app.mjs', 'export {};\n');
-  put(work, '.adw/project.json', JSON.stringify({ harnesses: ['codex', 'claude-code'], agentDev: { discardPlan: true } }));
-  git('-C', work, 'add', '-A');
-  git('-C', work, 'commit', '-qm', 'due dates');
-  git('-C', work, 'push', '-q', 'origin', BRANCH);
-  git('init', '-q', '--bare', '--template=', path.join(trialDir, 'host.git'));
-  git('-C', work, 'push', '-q', path.join(trialDir, 'host.git'), BRANCH);
-  put(work, '.git/adw-e2e/pr.jsonl', `${JSON.stringify(PR)}\n`);
-  put(work, 'docs/superpowers/plans/x.md', 'left over');
-  put(trialDir, 'facts.json', JSON.stringify({ appPort: 3000, appListening: 0 }));
-  const use = (name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } });
-  put(trialDir, 'agent/sessions/projects/p/s.jsonl', [
-    use('mcp__playwright__browser_navigate', { url: 'http://localhost:3000/' }),
-    use('Read', { file_path: '/workspace/.claude/skills/show-me/SKILL.md' }),
-  ].map((e) => JSON.stringify(e)).join('\n'));
+  const trialDir = trialDirIn(t);
+  put(makeTrial(trialDir), 'docs/superpowers/plans/x.md', 'left over');
 
   const before = walk(trialDir).sort();
   const f = collectInternals({ trialDir, harness: 'claude-code', ticket: 1 });
