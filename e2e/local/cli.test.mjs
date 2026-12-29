@@ -61,7 +61,7 @@ function stubs(root, over = {}) {
       mkdirSync(work, { recursive: true });
       writeFileSync(path.join(work, 'AGENTS.md'), E2E_SECTION);
       makeClaudeTrial(trialDir);
-      return { work, origin: path.join(trialDir, 'origin.git') };
+      return { work, origin: path.join(trialDir, 'origin.git'), host: path.join(trialDir, 'host.git') };
     }),
     startSession: rec('session', (a) => { seen.session = a; return session; }),
     ensureE2eImage: rec('image', (a) => { seen.image = a; return { image: 'img:1', imageId: 'sha256:1', tag: 'adw-e2e:abc', devcontainer: IMAGE_DEVCONTAINER(root), mountPoints: [{ path: 'n_m', file: false }] }; }),
@@ -793,6 +793,7 @@ test('the e2e layer is ensured once, before the first sandbox, and the session g
   assert.equal(seen.session.exec, deps.exec);
   assert.equal('overrideFile' in seen.session, false);
   assert.match(seen.session.origin, /origin\.git$/);
+  assert.match(seen.session.host, /host\.git$/);
   assert.deepEqual(Object.keys(seen.image).sort(), ['env', 'exec', 'log', 'root']);
   assert.equal(seen.image.root, root);
   assert.deepEqual(seen.image.env, deps.env);

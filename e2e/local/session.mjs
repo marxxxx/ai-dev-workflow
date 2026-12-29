@@ -151,9 +151,9 @@ export function listening(procNetTcp, port) {
 
 // `exec` has spawnSync's signature. Starts the trial's dev container on `work` (devcontainer up: its postStartCommand,
 // adw-configure, has run when it returns), stages the agent's auth and opens the acpx session. `devcontainer` and `tag`
-// are ensureE2eImage's; the override config goes below `containerDir`. `origin` (the sandbox's bare remote) is mounted
-// at its host path: the clone's remote URL then works in the container too.
-export function startSession({ root, work, origin = null, harness, model, project, creds, envNames = [], exec = defaultExec, env = process.env,
+// are ensureE2eImage's; the override config goes below `containerDir`. `origin` and `host` (the sandbox's bare remotes) are
+// mounted at their host paths: the clone's remote URLs then work in the container too.
+export function startSession({ root, work, origin = null, host = null, harness, model, project, creds, envNames = [], exec = defaultExec, env = process.env,
   turnTimeoutSec = 1800, devcontainer, tag, containerDir, warn = (m) => console.warn(m) }) {
   const label = `agent (${harness})`;
   const idLabel = trialIdLabel(project);
@@ -176,7 +176,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
   const names = [...authEnvNames(creds, [harness]), ...envNames];
   try {
     const c = upDevcontainer({ dir, checkout: work, devcontainer, tag, idLabel, composeProject: project,
-      mounts: origin ? [`source=${origin},target=${origin},type=bind`] : [], env: lenv, exec });
+      mounts: [origin, host].filter(Boolean).map((r) => `source=${r},target=${r},type=bind`), env: lenv, exec });
     ({ containerId } = c);
     user = c.remoteUser;
     execArgs = dockerExecArgs({ containerId, user, workspace: c.remoteWorkspaceFolder, envNames: names });

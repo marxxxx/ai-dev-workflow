@@ -388,6 +388,17 @@ test('startSession mounts the sandbox origin at its host path, so the clone\'s r
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('startSession mounts origin and host at their host paths', () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    const { exec } = recorder();
+    startSession({ root, work, origin: '/trial/origin.git', host: '/trial/host.git', harness: 'opencode', model: null, project: 'p1', ...dc, creds, exec, env: {} });
+    const config = JSON.parse(readFileSync(path.join(dc.containerDir, 'p1', 'devcontainer.json'), 'utf8'));
+    assert.deepEqual(config.mounts, [`source=${work},target=/workspace,type=bind`, 'source=/trial/origin.git,target=/trial/origin.git,type=bind',
+      'source=/trial/host.git,target=/trial/host.git,type=bind']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('startSession tears down when ensure fails', () => {
   const { dir, root, work, creds, dc } = fixture();
   try {

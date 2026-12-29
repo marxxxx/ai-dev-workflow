@@ -42,7 +42,7 @@ test('sandbox switches to the file backend, generates, and isolates the remote',
     const ticket = readFileSync(path.join(work, '.tickets/issues/7_add_due_dates.md'), 'utf8');
     assert.match(ticket, /^---\ntitle: "Add Due Dates!"\nstatus: new\n---\n\nTodos get a due date\.\n$/);
     assert.ok(existsSync(path.join(work, '.claude/skills/adw/SKILL.md')));
-    assert.equal(g(['remote'], work), 'origin');
+    assert.equal(g(['remote'], work), 'host\norigin');
     assert.equal(g(['remote', 'get-url', 'origin'], work), origin);
     assert.equal(g(['rev-parse', 'main'], origin), g(['rev-parse', 'HEAD'], work));
     assert.equal(g(['status', '--porcelain'], work), '');
@@ -121,6 +121,23 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
     const one = collectSandbox({ ...sb, ticket: 7 });
     assert.deepEqual(one.branches, ['feat/7']);
     assert.equal(bundleBranch(one.bundle), 'feat/7');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the sandbox has an empty host remote next to origin, and a branch pushed there only is not delivered', () => {
+  const { dir, root, base } = makeRepo(AZURE);
+  try {
+    const trialDir = path.join(dir, 'trial');
+    const sb = createSandbox({ root, baseCommit: base, ticket: 7, ticketText: TICKET, trialDir });
+    assert.equal(sb.host, path.join(trialDir, 'host.git'));
+    assert.equal(g(['remote', 'get-url', 'host'], sb.work), sb.host);
+    assert.equal(g(['rev-parse', '--is-bare-repository'], sb.host), 'true');
+    assert.equal(g(['for-each-ref'], sb.host), '');
+
+    g(['checkout', '-qb', 'feat/7'], sb.work);
+    g([...COMMIT, 'commit', '-qm', 'feat', '--allow-empty'], sb.work);
+    g(['push', '-q', 'host', 'feat/7'], sb.work);
+    assert.deepEqual(collectSandbox({ ...sb, ticket: 7 }).branches, []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

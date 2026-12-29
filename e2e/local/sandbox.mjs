@@ -1,5 +1,5 @@
 // The throwaway clone an e2e trial runs in: the consumer project at a base commit, on the `file`
-// ticketing backend, regenerated with this package's generator, with a local bare repo as origin.
+// ticketing backend, regenerated with this package's generator, with local bare repos as its remotes origin and host.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,6 +57,7 @@ export function snapshotWorkingTree(root, git = defaultGit) {
 export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, agentHarness, e2eSection = null, git = defaultGit }) {
   const work = path.join(trialDir, 'work');
   const origin = path.join(trialDir, 'origin.git');
+  const host = path.join(trialDir, 'host.git');
   mkdirSync(trialDir, { recursive: true });
   // No template: the host's init.templateDir hooks would fire on the agent's commits in the container.
   git(['clone', '-q', '--no-hardlinks', '--no-checkout', '--template=', path.resolve(root), work]);
@@ -65,6 +66,9 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   for (const remote of git(['-C', work, 'remote']).split('\n').filter(Boolean)) git(['-C', work, 'remote', 'remove', remote]);
   git(['init', '-q', '--bare', '--template=', origin]);
   git(['-C', work, 'remote', 'add', 'origin', origin]);
+  // A real dev container has a `host` remote the skill pushes the branch to. It starts empty.
+  git(['init', '-q', '--bare', '--template=', host]);
+  git(['-C', work, 'remote', 'add', 'host', host]);
   // The trial's dev container shares no home with the user's (its state volumes are its own), so it has no git
   // identity; Harbor's seed sets the same one.
   git(['-C', work, 'config', 'user.name', 'ADW E2E Agent']);
@@ -107,7 +111,7 @@ export function createSandbox({ root, baseCommit, ticket, ticketText, trialDir, 
   git(['-C', work, 'push', '-q', 'origin', 'main']);
   mkdirSync(path.join(work, '.git', 'info'), { recursive: true });
   appendFileSync(path.join(work, '.git', 'info', 'exclude'), '.acpxrc.json\n');
-  return { work, origin, e2eOverlay };
+  return { work, origin, host, e2eOverlay };
 }
 
 export function collectSandbox({ work, origin, ticket, git = defaultGit }) {

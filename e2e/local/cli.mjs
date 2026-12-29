@@ -290,7 +290,7 @@ async function runPrepared({ opts, d, root, setup }) {
       // The container names of the trial's judge-side calls.
       const judgeName = composeProject(root, `${opts.ticket}-${ts}-${i}-judge`);
       d.log(`trial ${id}`);
-      const { work, origin, e2eOverlay } = d.createSandbox({ root, baseCommit: sha, ticket: opts.ticket, ticketText, trialDir, agentHarness: config.agent.harness,
+      const { work, origin, host, e2eOverlay } = d.createSandbox({ root, baseCommit: sha, ticket: opts.ticket, ticketText, trialDir, agentHarness: config.agent.harness,
         e2eSection: e2eSectionOf(readIf(path.join(root, 'AGENTS.md'))) });
       if (e2eOverlay) d.log(`  AGENTS.md at ${sha} has no E2E section: using the working tree's`);
       e2eSectionUsed = e2eSectionOf(readIf(path.join(work, 'AGENTS.md')));
@@ -308,7 +308,7 @@ async function runPrepared({ opts, d, root, setup }) {
         dir: path.join(containerDir, project) });
       try {
         let conversation; let agentSeconds = null;
-        const session = d.startSession({ root, work, origin, harness, model: config.agent.model, project, creds, envNames: config.env,
+        const session = d.startSession({ root, work, origin, host, harness, model: config.agent.model, project, creds, envNames: config.env,
           exec: d.exec, env: d.env, turnTimeoutSec: config.turnTimeoutSec, devcontainer: layer.devcontainer, tag: layer.tag, containerDir, warn: d.log });
         try {
           for (const h of new Set(ROLES.map((r) => config[r].harness))) {
