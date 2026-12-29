@@ -13,11 +13,11 @@ import { runCli, runCliViaSymlink, canSymlink, tmpProject, makeTmpRoot, MINIMAL_
 
 // A representative sample of the files each backend/platform emits.
 const SPOT_CHECK = [
-  path.join('.claude', 'skills', 'adw', 'SKILL.md'),
-  path.join('.agents', 'skills', 'adw', 'SKILL.md'),
-  path.join('.opencode', 'skills', 'adw', 'SKILL.md'),
-  path.join('.agents', 'includes', 'cost.md'),
-  path.join('.agents', 'includes', 'ticketing.md'),
+  path.posix.join('.claude', 'skills', 'adw', 'SKILL.md'),
+  path.posix.join('.agents', 'skills', 'adw', 'SKILL.md'),
+  path.posix.join('.opencode', 'skills', 'adw', 'SKILL.md'),
+  path.posix.join('.agents', 'includes', 'cost.md'),
+  path.posix.join('.agents', 'includes', 'ticketing.md'),
 ];
 
 test('generate writes all platform files with no leftover placeholders', () => {

@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (Kalendertag `YYYY-MM-DD` oder `null`), setzbar per POST/PATCH; ungültige Werte ergeben 400. Jede Todo-Antwort enthält ein berechnetes, nur lesbares Feld `overdue`: Datum vor heute (UTC) und nicht erledigt – heute fällig ist noch nicht überfällig. `GET /todos?overdue=true|false` filtert danach, andere Werte ergeben 400. Die Liste zeigt das Datum, markiert überfällige Todos mit dem Wort „überfällig“ (ohne Farbe) und hat eine Checkbox „nur überfällige“. Nicht dabei: Uhrzeiten, Sortieren, weitere Filter, Datumseingabe in der Liste, Erinnerungen; kein ADR, keine Architekturänderung. Der Agent testet end to end im Browser.\n\n```text\noverdue(todo)\n  if todo.dueDate is null  → false\n  if todo.done             → false\n  return todo.dueDate < heute (UTC)\n```\n\n```diff\n GET  /todos\n+GET  /todos?overdue=true    → nur überfällige\n+GET  /todos?overdue=false   → alle anderen\n+     ?overdue=<sonstwas>    → 400\n\n Todo:\n   { \"id\": 1, \"title\": \"Steuer\", \"done\": false,\n+    \"dueDate\": \"2026-12-20\",      # \"YYYY-MM-DD\" oder null; null löscht\n+    \"overdue\": true }             # berechnet, nur lesbar\n```\n\n```text\nTodos                 [ ] nur überfällige\n• Steuer        2026-12-20  überfällig\n• Geschenke     2026-12-28              ← heute fällig\n• Urlaub        2027-01-10\n• Milch kaufen\n• Rechnung ✓    2026-12-01              ← erledigt, nie überfällig\n```",
+      "created_at": "2026-12-28T17:59:18Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Store validates and stores `dueDate` (`YYYY-MM-DD` or `null`) and returns copies with a computed `overdue` against an injectable UTC \"today\".\n- `GET /todos?overdue=true|false` filters via `store.list({ overdue })`; other values → 400.\n- List page shows the date, the word „überfällig“ and a checkbox „nur überfällige“ that reloads with the filter.\n\n**Consequences**\n- Every todo in API responses now carries `dueDate` and `overdue`; `overdue` in request bodies is ignored.\n- PATCH validates all fields before applying any, so a 400 never leaves a half-applied change.\n\n**Possible side effects**\n- API clients doing strict equality on todo objects see two new fields.\n- \"Today\" switches at UTC midnight, not local midnight.\n\n**Watch when testing**\n- A todo due today is not overdue; done todos never are.\n- Toggling „nur überfällige“ very quickly can show a stale list (known, accepted minor).\n- End to end tested by the agent with Playwright: list with past/today/future/no-date/done todos, filter on and off, `?overdue=true` and `?overdue=x` (400). Screenshots in `docs/screenshots/1_faelligkeitsdatum_fuer_todos/`.\n\n**Decisions**\n- No ADR added or superseded (agreed: extension of the existing API by conventions).\n- Candidate to backfill: in-memory store without persistence.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-28T18:05:02Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-28T17:57:20Z → 2026-12-28T18:04:53Z · Models: claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 12 | 1,137 | 118,187 | 8,620 | 127,956 | 0.06 |\n\nSessions counted: claude:ac1d25a9-cb56-4966-a71c-95faa1a08d74\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones. ccusage found only one session in the window; the main session and the review subagent may be missing, so the numbers are likely too low.",
+      "created_at": "2026-12-28T18:05:03Z"
+    }
+  ]
+}

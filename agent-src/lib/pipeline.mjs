@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { KNOWN_PLATFORMS } from './constants.mjs';
-import { loadConfig, buildGlobalTokens } from './config.mjs';
+import { loadConfig, buildGlobalTokens, screenshotsDir } from './config.mjs';
 import { loadUnits } from './units.mjs';
 import { substituteManifestStrings, resolveBody } from './tokens.mjs';
 import { renderTicketingInclude, renderMcpJson, renderCodexAdoMcpToml, renderVibeAdoMcpToml, CODEX_ADO_BEGIN, VIBE_ADO_BEGIN } from './ticketing.mjs';
@@ -37,6 +37,7 @@ export function renderAll(projectRoot) {
   if (config.ticketing?.backend === 'gitea' && !config.ticketing?.gitea?.login) {
     throw new Error('ticketing.gitea.login is required for the gitea backend (the `tea login add` profile name)');
   }
+  screenshotsDir(config); // throws on an invalid agentDev.screenshots
   const globalTokens = buildGlobalTokens(config);
   const units = loadUnits();
   for (const unit of units) substituteManifestStrings(unit, globalTokens);

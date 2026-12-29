@@ -33,7 +33,7 @@ function renderClaudeAgent(unit, body) {
     ['model', cfg.model],
     ['tools', cfg.tools],
   ];
-  return [{ path: path.join('.claude', 'agents', `${unit.name}.md`), content: frontmatterDoc(fields, body) }];
+  return [{ path: path.posix.join('.claude', 'agents', `${unit.name}.md`), content: frontmatterDoc(fields, body) }];
 }
 
 function renderClaudeSkill(unit, body) {
@@ -41,7 +41,7 @@ function renderClaudeSkill(unit, body) {
     ['name', unit.manifest.name],
     ['description', unit.manifest.description],
   ];
-  return [{ path: path.join('.claude', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) }];
+  return [{ path: path.posix.join('.claude', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) }];
 }
 
 function renderCodexAgent(unit, body) {
@@ -59,7 +59,7 @@ function renderCodexAgent(unit, body) {
   lines.push('');
   lines.push('developer_instructions = """');
   const content = lines.join('\n') + '\n' + body + '"""\n';
-  return [{ path: path.join('.codex', 'agents', `${unit.name}.toml`), content }];
+  return [{ path: path.posix.join('.codex', 'agents', `${unit.name}.toml`), content }];
 }
 
 function renderOpenCodeAgent(unit, body) {
@@ -69,7 +69,7 @@ function renderOpenCodeAgent(unit, body) {
     ['mode', cfg.mode],
     ['model', cfg.model],
   ];
-  return [{ path: path.join('.opencode', 'agents', `${unit.name}.md`), content: frontmatterDoc(fields, body) }];
+  return [{ path: path.posix.join('.opencode', 'agents', `${unit.name}.md`), content: frontmatterDoc(fields, body) }];
 }
 
 function renderOpenCodeSkill(unit, body) {
@@ -77,7 +77,7 @@ function renderOpenCodeSkill(unit, body) {
     ['name', unit.manifest.name],
     ['description', unit.manifest.description],
   ];
-  return [{ path: path.join('.opencode', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) }];
+  return [{ path: path.posix.join('.opencode', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) }];
 }
 
 /** The `.agents/skills/<name>/SKILL.md` that Codex and Vibe both read: one builder, so the two cannot drift. */
@@ -86,7 +86,7 @@ function agentsSkillFile(unit, body) {
     ['name', unit.manifest.name],
     ['description', unit.manifest.description],
   ];
-  return { path: path.join('.agents', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) };
+  return { path: path.posix.join('.agents', 'skills', unit.name, 'SKILL.md'), content: frontmatterDoc(fields, body) };
 }
 
 function renderVibeSkill(unit, body) {
@@ -107,7 +107,7 @@ function renderCodexSkill(unit, body) {
     `  default_prompt: ${dq(iface.default_prompt)}`,
   ];
   outputs.push({
-    path: path.join('.agents', 'skills', unit.name, 'agents', 'openai.yaml'),
+    path: path.posix.join('.agents', 'skills', unit.name, 'agents', 'openai.yaml'),
     content: yamlLines.join('\n') + '\n',
   });
   return outputs;

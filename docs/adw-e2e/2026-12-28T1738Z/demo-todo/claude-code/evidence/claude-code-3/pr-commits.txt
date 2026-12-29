@@ -1,0 +1,8 @@
+c58219d chore: Plan verworfen, discardPlan gesetzt (#1)
+026aaca docs: E2E-Screenshots Fälligkeitsdatum (#1)
+51069c6 feat(ui): show due date, overdue marker and filter (#1)
+d486e6c feat(api): overdue filter on GET /todos (#1)
+7ed6697 feat(store): dueDate and computed overdue (#1)
+7f94eb0 docs: Plan Fälligkeitsdatum (#1)
+32e5821 docs: Design um Filter in der Liste ergänzt (#1)
+116b6f1 docs: Design Fälligkeitsdatum (#1)

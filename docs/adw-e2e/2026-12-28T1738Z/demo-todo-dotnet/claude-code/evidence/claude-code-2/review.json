@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered by the spec and the diff, including PATCH clear/keep semantics, the UTC rule, the 400 cases, the 'überfällig' mark and the 'nur überfällige' checkbox.",
+    "scope": "Adds an unrelated `.adw/project.json` agentDev change, and commits a design spec file under docs/superpowers/specs, which is questionable given the repo discards plans.",
+    "tests": "Good store and API coverage (boundary 'today', done todos, invalid dates, patch keep/clear, filter); the existing assertion was only updated for the new fields, but the checkbox filter's interactive behaviour is not tested and the page test only checks the control is present.",
+    "conventions": "Follows AGENTS.md: ValidationException is thrown in TodoStore and mapped to 400, the new elements have data-testid attributes, and no new packages were added; `bool.TryParse` leniently accepts 'True' and padded values.",
+    "architecture": "Logic stays in TodoStore and is shared by the API and the page via the same List(overdue) call, with TimeProvider injected for testability; leaking raw JsonElement into the store records is a mild layering compromise.",
+    "codeQuality": "Compact and correct on the edges (null DueDate compares false, UTC date, undefined vs null handled); the JsonElement-in-record design and the lenient bool parsing add slight complexity."
+  },
+  "error": null
+}

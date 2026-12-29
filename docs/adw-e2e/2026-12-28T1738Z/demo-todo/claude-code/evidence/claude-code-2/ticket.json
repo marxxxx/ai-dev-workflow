@@ -1,0 +1,24 @@
+{
+  "issue": {
+    "state": "open",
+    "labels": [
+      {
+        "name": "status:review"
+      }
+    ]
+  },
+  "comments": [
+    {
+      "body": "## Approved Spec\n\nTodos bekommen ein optionales Fälligkeitsdatum `dueDate` (nur Tag, `YYYY-MM-DD`), beim Anlegen setzbar, per PATCH änderbar und mit `null` entfernbar; ungültige Daten (Format, nicht existierender Tag wie 2026-02-30) ergeben 400. Jedes Todo trägt ein berechnetes Feld `overdue`: nicht erledigt und Datum vor heute (UTC); ohne Datum nie überfällig, fällig heute ist nicht überfällig. `GET /todos?overdue=true|false` filtert danach, andere Werte ergeben 400. Die Listenseite zeigt das Datum neben dem Titel, markiert überfällige mit dem Wort „überfällig\" und hat eine Checkbox „nur überfällige\". Nicht Teil davon: Sortierung, Erinnerungen, Styling, Datum auf der Seite bearbeiten. Keine Architekturentscheidung, keine Architekturänderung; der Agent testet end to end im Browser.\n\n```diff\n Todo\n   id, title, done\n+  dueDate: \"YYYY-MM-DD\" | null      # POST optional, PATCH änderbar, null entfernt\n+  overdue: boolean                  # berechnet: !done && dueDate && dueDate < heute (UTC)\n\n GET /todos\n+  ?overdue=true   → nur überfällige\n+  ?overdue=false  → nur nicht überfällige\n+  ?overdue=<sonst> → 400\n```\n\n```text\nTodos\n[ ] nur überfällige\n\n• Steuererklärung  fällig 01.12.2026  überfällig\n• Geschenke kaufen fällig 24.01.2027\n• Milch kaufen\n```",
+      "created_at": "2026-12-28T17:50:25Z"
+    },
+    {
+      "body": "## Implementation Summary\n\n**Approach**\n- Store speichert optionales `dueDate` (`YYYY-MM-DD` oder `null`), validiert per Regex plus `Date.UTC`-Rundlauf und liefert jedes Todo mit berechnetem `overdue` aus (nicht erledigt und Datum vor dem heutigen UTC-Tag); die Uhr ist für Tests injizierbar.\n- `GET /todos?overdue=true|false` filtert nach `overdue`.\n- Listenseite zeigt „fällig TT.MM.JJJJ\" und „überfällig\" (`todo-due`, `todo-overdue`) und eine Checkbox „nur überfällige\" (`filter-overdue`).\n\n**Consequences**\n- Jede Todo-Antwort enthält zusätzlich `dueDate` und `overdue`.\n- Ungültiges `dueDate` oder `?overdue=<sonst>` ergibt 400; PATCH prüft alle Felder, bevor es etwas ändert.\n- `.adw/project.json`: `agentDev.discardPlan: true`.\n\n**Possible side effects**\n- API-Nutzer, die exakt auf die alte Objektform prüfen, sehen zwei neue Felder.\n- Store gibt jetzt Kopien zurück statt der gespeicherten Objekte.\n\n**Watch when testing**\n- Fällig heute ist nicht überfällig; die Grenze ist Mitternacht UTC, nicht lokale Zeit.\n- Sehr schnelles Doppelklicken der Checkbox kann eine veraltete Liste zeigen (Review-Minor, nicht behoben).\n- End to end vom Agenten getestet (Playwright): Liste mit vier Fällen, Filter an/aus; Screenshots in `docs/screenshots/1_faelligkeitsdatum_fuer_todos/`.\n\n**Decisions**\n- Keine ADR, keine Architekturänderung.\n- Keine Kandidaten zum Nachtragen.\n\nPR: http://gitea:3000/adw/demo-todo/pulls/2",
+      "created_at": "2026-12-28T17:54:19Z"
+    },
+    {
+      "body": "## Cost Summary\nWindow: 2026-12-28T17:48:52Z → 2026-12-28T17:54:05Z · Models: claude-opus-5-5, claude-sonnet-5-5\n\n| Input | Output | Cache read | Cache write | Total tokens | Est. USD |\n|---|---|---|---|---|---|\n| 162 | 33,259 | 3,937,448 | 143,733 | 4,114,602 | 2.42 |\n\nSessions counted: claude:03f34f8d-ddc1-4be2-8e00-b0c99dee35d0, claude:eff57063-98ca-4daf-84c6-273e023fcc84\nUSD is a local ccusage estimate. Every session on this machine active in the window is counted, including unrelated ones.",
+      "created_at": "2026-12-28T17:54:20Z"
+    }
+  ]
+}

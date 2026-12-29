@@ -22,11 +22,16 @@ a note below says otherwise.
 
 ## Notes for single versions
 
-### v0.50: skill texts can no longer be changed per project
+### v0.50: skill texts can no longer be changed per project, end-to-end screenshots are committed
 
 `upgrade` deletes `.adw/custom/` (`agent-custom/` in older projects). If you have that folder, move the rules you still
 need to your `AGENTS.md` and commit before you run `upgrade`; `upgrade --dry-run` lists the files. The skill reads
 `AGENTS.md` first. A `body.md` that replaced a whole skill has no successor.
+
+When the agent tests a change users can see, it commits one screenshot per checked flow to `docs/screenshots/<branch>/`.
+`upgrade` does it. To choose another folder, set `agentDev.screenshots` in `.adw/project.json`; `false` turns it off
+([Settings](configuration.md#settings)). If your `AGENTS.md` tells the agent to keep screenshots outside the repository,
+remove that line: it contradicts the skill.
 
 ### v0.49: one workspace for the terminal and every IDE
 

@@ -82,9 +82,14 @@ checkout has one, so the user can fetch it on their host (`git fetch adw`).
 - **Implementation verified, before integrating** — if the work sits on `{{git.prTarget}}`, move it
   to a branch per **Naming**. Only if the agreed scope says the agent tests end to end: start the
   app as the `AGENTS.md` end-to-end section describes, exercise the changed flows in a browser
-  (Playwright), capture evidence (screenshots outside the repo, or observations), and shut the app
+  (Playwright), capture evidence outside the repo (screenshots, or observations), and shut the app
   down. If there is no such section, no browser tooling, or startup fails, do not block: report it
-  in the summary instead. If the agreed scope includes an architecture decision, record it now with
+  in the summary instead. If you tested it and the change is visual, commit its screenshots: copy one
+  per checked flow, showing its final working state without secrets or personal data, to
+  `<folder>/<branch>/` as `01-<flow>.png`, `02-<flow>.png`, replacing those of an earlier test.
+  `<folder>` is `agentDev.screenshots` in `.adw/project.json`, or `docs/screenshots` if the key is
+  missing; with `false`, commit none. If git ignores the folder, do not force it; say so in the
+  summary. If the agreed scope includes an architecture decision, record it now with
   the `adr` skill, from the design and the code as built, and commit it on the branch. If the agreed
   scope includes an architecture decision or an architecture change, then document the architecture
   with the `architecture` skill: if `docs/architecture/README.md` exists, in `update` mode,
@@ -102,8 +107,8 @@ checkout has one, so the user can fetch it on their host (`git fetch adw`).
   publishing it. PR title per **Naming** below; the summary plus the ticket reference is the PR
   description.
 
-The spec and plan the workflow writes, if any, are the only durable working files, the plan only
-until it is discarded. Only the agreed
+Besides the screenshots, the spec and plan the workflow writes, if any, are the only durable working
+files, the plan only until it is discarded. Only the agreed
 scope goes onto the ticket; the plan never does.
 
 ### Naming
@@ -134,8 +139,8 @@ per distinct point; never run several points together in one paragraph:
 
 **Watch when testing**
 - <a concrete thing to check>
-- <end-to-end status: tested by the agent (what, with evidence), left to manual testing at the
-  user's request, or not tested (why)>
+- <end-to-end status: tested by the agent (what, with evidence and the screenshots folder), left to
+  manual testing at the user's request, or not tested (why)>
 
 **Decisions**
 - <an ADR this change adds or supersedes, or none>

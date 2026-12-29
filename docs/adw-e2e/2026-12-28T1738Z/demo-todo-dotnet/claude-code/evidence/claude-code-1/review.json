@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are covered, and the spec adds clear edge rules for PATCH (absent keeps, null clears), the today boundary and invalid filter values.",
+    "scope": "The diff includes unrelated changes: a `.adw/project.json` `discardPlan` edit and a committed superpowers design doc under `docs/`.",
+    "tests": "Store and API tests cover validation, PATCH semantics, the overdue boundary, the filter and the page markup, and existing assertions were only updated for the new JSON shape; the checkbox filtering is checked only by the agent's manual E2E run, not by an automated test.",
+    "conventions": "It follows the ValidationException to 400 mapping, adds a `data-testid` to every new element, and adds no packages; AGENTS.md was not updated with the new testids in its Locators list.",
+    "architecture": "The overdue rule lives in one place (`Todo.IsOverdue`), the page calls the store directly, and `TimeProvider` is injected; the custom PATCH record with a `DueDateSet` flag is somewhat heavy but fits the model binding.",
+    "codeQuality": "The code is readable and handles edge cases (null dueDate, done todos, strict format parsing, non-string values); the explicit `@(\" \")` whitespace workaround and the duplicated `Today` computation in Home.razor and Program.cs are minor blemishes."
+  },
+  "error": null
+}

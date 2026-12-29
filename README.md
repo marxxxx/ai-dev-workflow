@@ -24,7 +24,8 @@ One command, `/adw 42`, takes a ticket to a draft pull request. It builds on
 - **Stay in touch with the system.** Decisions and C4 diagrams are updated with the change and reviewed like code.
 - **The same quality gates as hand-written code.** Test-driven development, code review and your approval.
 - **Tested the way a user would.** In addition to the automated test suites, the agent can start your app and go through the
-  changed flows in a real browser with Playwright. You choose per ticket: the agent does it, or you test by hand.
+  changed flows in a real browser with Playwright. For visual changes it commits a screenshot of each flow, so you see the
+  result in the pull request. You choose per ticket: the agent does it, or you test by hand.
 - **Know what it cost.** Each run ends with a summary of tokens and estimated cost (not yet for Mistral Vibe).
 - **No lock-in.** Four coding agents, and tickets in GitHub, Gitea, Azure DevOps or plain files (where opening
   the pull request may be left to you).

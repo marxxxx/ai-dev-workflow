@@ -439,7 +439,9 @@ test('writeContainerFiles with certs keeps a .gitkeep and copies AGENT_CA_DIR; a
   } finally { cleanup(); }
 });
 
-test('writeContainerFiles with certs propagates a sync failure that is not an invalid directory', { skip: process.getuid?.() === 0 }, () => {
+test('writeContainerFiles with certs propagates a sync failure that is not an invalid directory', {
+  skip: process.platform === 'win32' || process.getuid() === 0 ? 'needs POSIX permissions and a non-root user' : false,
+}, () => {
   const { root, cleanup } = makeTmpRoot();
   const ca = fs.mkdtempSync(path.join(root, 'ca-'));
   try {

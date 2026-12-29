@@ -286,7 +286,7 @@ test('startSession: compose mode, the trial\'s compose project is its own', () =
     const { calls, exec } = recorder();
     startSession({ root, work, harness: 'opencode', model: null, project: 'p1', ...dc, devcontainer, creds: { ...creds, authFiles: [] }, exec, env: {} });
     assert.equal(calls[0].opts.env.COMPOSE_PROJECT_NAME, 'p1');
-    assert.match(readFileSync(path.join(dc.containerDir, 'p1', 'compose.adw-e2e.yml'), 'utf8'), new RegExp(`- ${work}:/workspace`));
+    assert.ok(readFileSync(path.join(dc.containerDir, 'p1', 'compose.adw-e2e.yml'), 'utf8').includes(`- ${work}:/workspace\n`));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

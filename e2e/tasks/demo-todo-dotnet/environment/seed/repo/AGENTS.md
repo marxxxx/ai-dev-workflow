@@ -37,5 +37,5 @@ dotnet run --project src/DemoTodo --urls http://localhost:3000  # list page at h
 - Locators: existing `data-testid`s are `todo-list`, `todo-item`, `todo-title`.
 - The page is prerendered and becomes interactive once its Blazor circuit has connected, about a
   second after loading; wait for that before clicking.
-- Drive the UI with the Playwright MCP tools; save screenshots outside the repository.
+- Drive the UI with the Playwright MCP tools.
 - Stop: kill the background `dotnet run` process.

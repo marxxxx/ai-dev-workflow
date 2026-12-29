@@ -28,6 +28,7 @@ Commit all of them, except where noted.
 | `AGENTS.md` | yes | Your project's rules and commands; every run reads it first |
 | `docs/adr/`, `docs/architecture/` | yes | [Decision records and diagrams](architecture-docs.md) |
 | `docs/superpowers/` | yes | Specs and plans of the runs |
+| `docs/screenshots/` | yes | Screenshots of the [end-to-end tests](workflow.md#end-to-end-testing), one folder per ticket. Delete old ones whenever you like |
 | `.devcontainer/`, `.adw/README.md` | yes | The [dev container](dev-container.md) and its guide. adw only changes the versions, or on an upgrade what that version needs |
 | `.adw/.env` | yes, **not committed** | Settings of your machine, such as proxy variables |
 | `.adw/e2e/` | yes | Ticket, answers and acceptance criteria of [E2E testing](e2e-testing.md). Its `runs/` and `local.json` are **not committed** |
@@ -65,6 +66,7 @@ A complete `.adw/project.json` for a project on GitHub:
 | `harnesses` | The coding agents you use | all except `vibe` |
 | `skills.show-me` | `false` opts out of the [show-me](workflow.md#reviewing-specs-and-plans) skill | `true` |
 | `agentDev.discardPlan` | `true` discards the plan before each pull request without asking; remove the key to be asked again | ask |
+| `agentDev.screenshots` | Folder for the screenshots of the [end-to-end tests](workflow.md#end-to-end-testing); `false` commits none | `docs/screenshots` |
 | `container.updates` | `latest` or `pinned`, see [Keep it up to date](dev-container.md#keep-it-up-to-date) | `latest` |
 | `container.harnessMinAgeDays` | Days a coding agent's release must be out before the container takes it | `2` |
 | `e2e` | Settings of [E2E testing](e2e-testing.md#models-and-roles) | asked by the first run |

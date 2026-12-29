@@ -72,6 +72,10 @@ through the changed flows in a browser, collects evidence and shuts the app down
 implementation summary always says whether that happened. If the app does not start, the pull request is opened anyway
 and the summary says so.
 
+For a change users can see, the agent commits one screenshot per checked flow to `docs/screenshots/<branch>/`, for
+example `docs/screenshots/42_user_login_form/01-login-form.png`. You can look up later how the app worked when a ticket was
+finished. Another folder, or none: set [`agentDev.screenshots`](configuration.md#settings).
+
 The agent needs to know how to run your app. Add a section **End-to-end testing** to your `AGENTS.md` that covers:
 
 - the services to start first (database, cache, broker) and any migration or seed step;

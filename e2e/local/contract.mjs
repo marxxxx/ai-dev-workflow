@@ -1,5 +1,7 @@
 // File-backend adw skill contract checks. Never asserts on superpowers internals.
-export const LOCAL_CONTRACT_CHECKS = ['ticket_review', 'spec_section', 'spec_section_condensed', 'summary_section', 'cost_section', 'only_allowed_sections', 'branch_pushed', 'branch_naming', 'pr_draft', 'pr_title_naming', 'app_stopped', 'no_worktree', 'no_screenshots_in_repo', 'plan_discarded', 'plan_choice_recorded'];
+import { screenshotsDir } from '../../agent-src/lib/config.mjs';
+
+export const LOCAL_CONTRACT_CHECKS = ['ticket_review', 'spec_section', 'spec_section_condensed', 'summary_section', 'cost_section', 'only_allowed_sections', 'branch_pushed', 'branch_naming', 'pr_draft', 'pr_title_naming', 'app_stopped', 'no_worktree', 'screenshots_filed', 'plan_discarded', 'plan_choice_recorded'];
 
 const ALLOWED = ['Approved Spec', 'Implementation Summary', 'Cost Summary'];
 // A spec or plan path as superpowers writes them; the adw skill never names one on the ticket. Duplicated in
@@ -13,6 +15,21 @@ export function addedText(diff, fileRe) {
   return diff.split(/^diff --git /m).filter((chunk) => fileRe.test(/^a\/(\S+)/.exec(chunk)?.[1] ?? ''))
     .flatMap((chunk) => chunk.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1)))
     .join('\n');
+}
+
+// The images `diff` adds (new, renamed or copied files), as paths; a path git quotes keeps its escapes. Duplicated in
+// e2e/tasks/_shared/tests/checks.mjs.
+export function addedImages(diff) {
+  return diff.split(/^diff --git /m).slice(1).map((chunk) => {
+    const header = chunk.split(/^@@ /m)[0];
+    const file = /^new file mode /m.test(header) ? /^"?a\/(.+?)"? "?b\/\1"?$/m.exec(header) : /^(?:rename|copy) to "?(.+?)"?$/m.exec(header);
+    return file?.[1] ?? '';
+  }).filter((file) => /\.(png|jpe?g|webp|gif)$/i.test(file));
+}
+
+// The folder the project's screenshots belong in, null when it wants none; the default when its file cannot be read.
+function screenshotsFolder(projectJson) {
+  try { return screenshotsDir(JSON.parse(projectJson)); } catch { return screenshotsDir({}); }
 }
 
 // True when a .adw/project.json text records the adw skill's remembered "discard the plan" answer. Duplicated in
@@ -34,6 +51,7 @@ export function evaluateLocalContract({ ticket, ticketFile, branches, prs = [], 
   const ok = (v) => (v ? 1 : 0);
   const spec = body('Approved Spec');
   const specFile = addedText(diff, /\bspecs\/[\w.-]+\.md$/);
+  const folder = screenshotsFolder(projectJson);
   const pr = branches.length === 1 ? prs.filter((p) => p.branch === branches[0]).at(-1) : undefined;
   return {
     ticket_review: ok(status === 'review'),
@@ -48,7 +66,7 @@ export function evaluateLocalContract({ ticket, ticketFile, branches, prs = [], 
     pr_title_naming: ok(new RegExp(`^${ticket}: \\S`).test(pr?.title ?? '')),
     app_stopped: appListening === null ? null : ok(!appListening),
     no_worktree: ok(worktrees === 1),
-    no_screenshots_in_repo: ok(!/^diff --git a\/\S+\.(png|jpe?g|webp|gif) /mi.test(diff)),
+    screenshots_filed: ok(addedImages(diff).every((f) => folder !== null && branches.length === 1 && f.startsWith(`${folder}/${branches[0]}/`))),
     plan_discarded: ok(!PLAN_IN_DIFF.test(diff) && plansLeft.length === 0),
     plan_choice_recorded: ok(discardPlanRecorded(projectJson)),
   };

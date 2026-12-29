@@ -1,0 +1,493 @@
+{
+  "schema": 2,
+  "task": "demo-todo-dotnet",
+  "harness": "claude-code",
+  "fingerprint": {
+    "adw": {
+      "version": "0.49.0",
+      "sha": "8c36f35e63f32e6ed7a3d2330523298db16dead2",
+      "dirty": true
+    },
+    "skill": {
+      "claude": "17e9de9256f7b4d772cf39c5166ec777e64546d3f53fb516e2f11c7643e05a59",
+      "codex": null,
+      "opencode": null,
+      "includes": "607227626153304f5b3c50774d23bff532b226a5a609f8826ef1c86e6f01b482:1cb9cf509dc555cbf0e0df7fa16116b75bfa7bead2bc8e79b63dc2339e666583"
+    },
+    "image": {
+      "ref": "ai-dev-workflow-dotnet:latest",
+      "id": "sha256:684f55df526c29d4ebdbc34c687e002991eabd7bdb2d3ab2ee3ba1011afd1b53",
+      "inventory": "f1e09fa080d8a6437f3ca9d62adcd15f1e33a8482dfcdf473b3f5abad50f12f0",
+      "harnessVersion": "2.1.358",
+      "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195"
+    },
+    "harbor": {
+      "version": "0.24.0",
+      "acpx": "0.11.2",
+      "claudeCodeAcp": "0.16.2",
+      "codexAcp": "1.12.0"
+    },
+    "ccusage": "20.0.32",
+    "code": {
+      "agents": "c7ebab316b03dccc320d2d17c00da7688dbfdd16902b6fa1190a77723e8f7f68",
+      "lib": "52a8d0922fa893f701a840f06853306be55f2268b644584ea5b3ca327803cefe"
+    },
+    "config": "dda45ad6b907e5bafb9939bbc0019ce7bc1ebd7362db357621fd1031151e9097",
+    "verifierHash": "cf3025227114dde055f314cbef6378f4707483843b0e353bf61b3dbde93c1948",
+    "models": {
+      "target": "claude-opus-5-5",
+      "subagents": "claude-sonnet-5-5",
+      "simulatedUser": "claude-sonnet-5-5",
+      "verifier": "claude-sonnet-5-5",
+      "review": "claude-sonnet-5-5"
+    },
+    "task": "3a5092085f89efd19da485dae002c959744a856086ed205fdc68d48f73336b3b"
+  },
+  "calibration": "2026-10-13T1704Z",
+  "config": {
+    "model": "claude-opus-5-5",
+    "subagentModel": "claude-sonnet-5-5",
+    "agentKwargs": {
+      "max_budget_usd": "20"
+    },
+    "repetitions": 3
+  },
+  "trials": [
+    {
+      "id": "claude-code-1",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "screenshots_filed": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven acceptance criteria are covered, and the spec adds clear edge rules for PATCH (absent keeps, null clears), the today boundary and invalid filter values.",
+        "scope": "The diff includes unrelated changes: a `.adw/project.json` `discardPlan` edit and a committed superpowers design doc under `docs/`.",
+        "tests": "Store and API tests cover validation, PATCH semantics, the overdue boundary, the filter and the page markup, and existing assertions were only updated for the new JSON shape; the checkbox filtering is checked only by the agent's manual E2E run, not by an automated test.",
+        "conventions": "It follows the ValidationException to 400 mapping, adds a `data-testid` to every new element, and adds no packages; AGENTS.md was not updated with the new testids in its Locators list.",
+        "architecture": "The overdue rule lives in one place (`Todo.IsOverdue`), the page calls the store directly, and `TimeProvider` is injected; the custom PATCH record with a `DueDateSet` flag is somewhat heavy but fits the model binding.",
+        "codeQuality": "The code is readable and handles edge cases (null dueDate, done todos, strict format parsing, non-string values); the explicit `@(\" \")` whitespace workaround and the duplicated `Today` computation in Home.razor and Program.cs are minor blemishes."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 25,
+        "agent": 589,
+        "verifier": 10,
+        "total": 676
+      },
+      "tokens": {
+        "input": 190,
+        "output": 51730,
+        "cacheRead": 6899573,
+        "cacheWrite": 180194,
+        "total": 7131687
+      },
+      "cost": 3.723669,
+      "ccusage": {
+        "ccusageTotal": 7131687,
+        "deviation": 0,
+        "warning": null,
+        "cost": 3.723669,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 190,
+            "output": 51730,
+            "cacheRead": 6899573,
+            "cacheWrite": 180194,
+            "total": 7131687,
+            "cost": 3.723669
+          }
+        }
+      },
+      "userTokens": {
+        "total": 155749
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 6,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "ToolSearch": 5,
+          "Read": 6,
+          "Bash": 50,
+          "Skill": 5,
+          "Write": 6,
+          "Edit": 9,
+          "Agent": 1,
+          "KillShell": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 3,
+            "browser_wait_for": 5,
+            "browser_snapshot": 2,
+            "browser_take_screenshot": 3,
+            "browser_evaluate": 4,
+            "browser_click": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "claude-code-2",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "screenshots_filed": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "All seven acceptance criteria are covered by the spec and the diff, including PATCH clear/keep semantics, the UTC rule, the 400 cases, the 'überfällig' mark and the 'nur überfällige' checkbox.",
+        "scope": "Adds an unrelated `.adw/project.json` agentDev change, and commits a design spec file under docs/superpowers/specs, which is questionable given the repo discards plans.",
+        "tests": "Good store and API coverage (boundary 'today', done todos, invalid dates, patch keep/clear, filter); the existing assertion was only updated for the new fields, but the checkbox filter's interactive behaviour is not tested and the page test only checks the control is present.",
+        "conventions": "Follows AGENTS.md: ValidationException is thrown in TodoStore and mapped to 400, the new elements have data-testid attributes, and no new packages were added; `bool.TryParse` leniently accepts 'True' and padded values.",
+        "architecture": "Logic stays in TodoStore and is shared by the API and the page via the same List(overdue) call, with TimeProvider injected for testability; leaking raw JsonElement into the store records is a mild layering compromise.",
+        "codeQuality": "Compact and correct on the edges (null DueDate compares false, UTC date, undefined vs null handled); the JsonElement-in-record design and the lenient bool parsing add slight complexity."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 22,
+        "agent": 653,
+        "verifier": 11,
+        "total": 736
+      },
+      "tokens": {
+        "input": 208,
+        "output": 57825,
+        "cacheRead": 7301776,
+        "cacheWrite": 209649,
+        "total": 7569458
+      },
+      "cost": 4.169704,
+      "ccusage": {
+        "ccusageTotal": 7569458,
+        "deviation": 0,
+        "warning": null,
+        "cost": 4.169704,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 208,
+            "output": 57825,
+            "cacheRead": 7301776,
+            "cacheWrite": 209649,
+            "total": 7569458,
+            "cost": 4.169704
+          }
+        }
+      },
+      "userTokens": {
+        "total": 202649
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 4,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "ToolSearch": 5,
+          "Bash": 56,
+          "Skill": 6,
+          "Write": 5,
+          "Edit": 8,
+          "Agent": 1,
+          "Read": 4,
+          "KillShell": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 4,
+            "browser_wait_for": 5,
+            "browser_click": 5,
+            "browser_snapshot": 3,
+            "browser_take_screenshot": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      }
+    },
+    {
+      "id": "claude-code-3",
+      "reward": 1,
+      "contract": 1,
+      "checks": {
+        "ticket_open": 1,
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "screenshots_filed": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_own_harness": 1
+      },
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven acceptance criteria, including a strict date format, the null versus missing distinction for PATCH, the UTC overdue rule, and the filter.",
+        "scope": "The change stays on the ticket. It adds a design doc, screenshots and an `.adw/project.json` `discardPlan` flag, which are workflow artifacts and not product code. It also adds an unrequested 400 for an invalid `overdue` value, but the spec lists that.",
+        "tests": "The new store, API and page tests cover boundaries (today, done, no date), PATCH semantics, 400 cases and rendering. The only existing test that changed is the exact-JSON one, and it was updated for the new fields. The checkbox toggle in the Blazor circuit has no automated test.",
+        "conventions": "The change follows the conventions: `ValidationException` from `TodoStore`, `data-testid` on new elements, no new packages, and tests alongside the code. `AGENTS.md` was not updated with the new test ids, though that list is only a hint for end-to-end testing.",
+        "architecture": "Overdue logic lives in one place in `TodoStore`, and both the API and the page use it. The injected `TimeProvider` makes it testable. The `Optional<T>` converter adds some machinery but is justified by the PATCH null-versus-missing requirement.",
+        "codeQuality": "The code is clean and handles the edges: strict parsing, a snapshot taken under the lock, and a nullable comparison that evaluates to false. Minor nits: `Optional.Read` uses `!` on a possibly null value, and `Add` and `Update` call `Today()` outside the lock."
+      },
+      "reviewError": null,
+      "durations": {
+        "setup": 25,
+        "agent": 656,
+        "verifier": 11,
+        "total": 745
+      },
+      "tokens": {
+        "input": 182,
+        "output": 58101,
+        "cacheRead": 5934171,
+        "cacheWrite": 192572,
+        "total": 6185026
+      },
+      "cost": 3.755539,
+      "ccusage": {
+        "ccusageTotal": 6185026,
+        "deviation": 0,
+        "warning": null,
+        "cost": 3.755539,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 182,
+            "output": 58101,
+            "cacheRead": 5934171,
+            "cacheWrite": 192572,
+            "total": 6185026,
+            "cost": 3.755539
+          }
+        }
+      },
+      "userTokens": {
+        "total": 269010
+      },
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 2,
+        "timeout": false,
+        "quota": false
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "ToolSearch": 5,
+          "Bash": 50,
+          "Skill": 5,
+          "Write": 7,
+          "Edit": 13,
+          "Read": 3,
+          "Agent": 1,
+          "KillShell": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 2,
+            "browser_wait_for": 3,
+            "browser_snapshot": 3,
+            "browser_click": 3,
+            "browser_close": 2,
+            "browser_take_screenshot": 2
+          },
+          "context7": {}
+        }
+      }
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_open": 1,
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "screenshots_filed": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_own_harness": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 7131687,
+      "cost": 3.755539,
+      "agent": 653
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 55,
+        "trials": 3
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 3,
+      "tests": 4,
+      "conventions": 4,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

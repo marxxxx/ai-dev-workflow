@@ -124,14 +124,14 @@ export function renderCodexAdoMcpToml(config, projectRoot) {
   }
   const configPath = path.join(projectRoot, '.codex', 'config.toml');
   const existing = fs.existsSync(configPath) ? fs.readFileSync(configPath, 'utf8') : '';
-  const out = { path: path.join('.codex', 'config.toml'), content: mergeCodexAdoMcpBlock(existing, org), merged: true };
+  const out = { path: path.posix.join('.codex', 'config.toml'), content: mergeCodexAdoMcpBlock(existing, org), merged: true };
   if (unterminatedBlock(existing, CODEX_ADO_BEGIN, CODEX_ADO_END)) out.note = unterminatedNote('.codex/config.toml');
   return out;
 }
 
 export const VIBE_ADO_BEGIN = '# BEGIN ai-dev-workflow managed mcp_servers ado';
 const VIBE_ADO_END = '# END ai-dev-workflow managed mcp_servers ado';
-const VIBE_CONFIG = path.join('.vibe', 'config.toml');
+const VIBE_CONFIG = path.posix.join('.vibe', 'config.toml');
 
 export function renderVibeAdoMcpBlock(org) {
   return [
