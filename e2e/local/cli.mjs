@@ -374,6 +374,8 @@ async function runPrepared({ opts, d, root, setup }) {
           d.log('  hint: add an "## End-to-end testing" section to AGENTS.md so the verifier can run the app');
           skipVerifier = 'verifier skipped: AGENTS.md has no "## End-to-end testing" section';
         }
+        // Whether the verifier error is only the reason it was skipped for.
+        let skipped = false;
         if (!collected.bundle) outcome = emptyOutcome(criteria ?? []);
         else {
           d.log(skipVerifier ? '  post-verifying (review)' : '  post-verifying (E2E verifier, review)');
@@ -388,6 +390,8 @@ async function runPrepared({ opts, d, root, setup }) {
             judges.remove(work);
           }
           await tick();
+          // Before the redaction, which may rewrite the skip message itself.
+          skipped = outcome.verifierError === skipVerifier;
           // A judge's error quotes its CLI output, and lands in every result file.
           for (const k of ['verifierError', 'reviewError']) outcome[k] &&= redactSecrets(outcome[k], creds.secrets);
           writeFileSync(path.join(trialDir, 'acceptance.json'),
@@ -397,7 +401,7 @@ async function runPrepared({ opts, d, root, setup }) {
         }
         trial = applyPostVerification(trial, outcome);
         // A judge that failed (unlike a skipped verifier) leaves its part of the trial unscored.
-        const judgeError = [outcome.verifierError === skipVerifier ? null : outcome.verifierError, outcome.reviewError].find(Boolean);
+        const judgeError = [skipped ? null : outcome.verifierError, outcome.reviewError].find(Boolean);
         if (judgeError) {
           trial.judgeFailed = true;
           d.error(`! judge failed in ${id}: ${judgeError}`);

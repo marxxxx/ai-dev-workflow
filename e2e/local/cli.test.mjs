@@ -713,6 +713,37 @@ test('runE2e: a skipped verifier is no judge failure', async () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+// A postVerify result with a passing verifier and review, `over` what differs.
+const judged = (a, over = {}) => ({ acceptanceCriteria: Object.fromEntries(a.criteria.map((c) => [c.id, 'pass'])), acceptanceEvidence: null, acceptance: 1,
+  verifierError: null, review: { scope: 5 }, reviewReasons: {}, reviewError: null, ...over });
+const reviewFailed = { review: { scope: null }, reviewError: 'review (claude-code): exit 1' };
+
+test('runE2e: a secret inside the skip message leaves a skipped verifier no judge failure', async () => {
+  const root = project({ secretEnv: ['API_KEY'], env: ['API_KEY'] });
+  try {
+    const s = stubs(root, { confirmAcceptance: async () => null,
+      postVerify: (a) => judged(a, { acceptance: null, verifierError: a.skipVerifier }) });
+    s.deps.env = { ...s.deps.env, API_KEY: 'acceptance criteria' };
+    assert.equal(await runE2e(opts(root), s.deps), 0, s.out.join('\n'));
+    const t = runJson(root).trials[0];
+    assert.equal(t.judgeFailed, undefined);
+    assert.match(t.verifierError, /verifier skipped: no \*\*\*/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runE2e: a failed review alone leaves the trial unjudged, also after a skipped verifier', async () => {
+  for (const [over, outcome] of [[{}, () => reviewFailed],
+    [{ confirmAcceptance: async () => null }, (a) => ({ ...reviewFailed, acceptance: null, verifierError: a.skipVerifier })]]) {
+    const root = project();
+    try {
+      const s = stubs(root, { ...over, postVerify: (a) => judged(a, outcome(a)) });
+      assert.equal(await runE2e(opts(root), s.deps), 1);
+      assert.equal(runJson(root).trials[0].judgeFailed, true);
+      assert.match(s.out.join('\n'), /! judge failed in claude-code-1: review \(claude-code\): exit 1/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+});
+
 test('runE2e: every distinct answerer/judge harness and model is probed once, before the first sandbox', async () => {
   const root = project({ verifier: { model: 'opus-x' }, review: { model: 'opus-x' } });
   try {
