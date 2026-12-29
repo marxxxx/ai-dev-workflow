@@ -1,13 +1,13 @@
 // The self-test's internal contract checks, read from a trial folder of `adw e2e` (e2e/local). Never shipped.
 // Never asserts on superpowers internals.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { selectedHarnesses } from '../../agent-src/lib/harnesses.mjs';
 import { PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { ISOLATE } from '../lib/bundle.mjs';
+import { readJsonl } from '../lib/fsutil.mjs';
 import { e2ePerformed, showMeRead } from '../lib/metrics.mjs';
-import { collectSandbox } from '../local/sandbox.mjs';
 
 export const CHECKS = ['ticket_review', 'spec_comment', 'spec_comment_complete', 'spec_comment_condensed', 'summary_comment', 'cost_comment',
   'only_allowed_comments', 'pr_draft', 'branch_naming', 'pr_title_naming', 'e2e_performed', 'show_me_read', 'app_stopped', 'no_worktree',
@@ -107,25 +107,43 @@ function read(args) {
   } catch { return ''; }
 }
 const lines = (text) => text.split('\n').filter(Boolean);
+// A trial that was killed leaves files missing or cut off: what cannot be read counts as absent.
+const attempt = (get, absent) => { try { return get(); } catch { return absent; } };
 
 // Everything evaluateChecks needs from <trialDir>: work/ and origin.git (sandbox.mjs), host.git (the branches pushed to
-// the remote `host`), the agent's logs and facts.json ({ appPort, appListening }). What a dead trial left out is empty.
+// the remote `host`), the agent's logs and facts.json ({ appPort, appListening }). Writes nothing.
 export function collectInternals({ trialDir, harness, ticket }) {
-  const origin = path.join(trialDir, 'origin.git');
-  const { ticketFile, branches, prs, diff, projectJson, worktrees, plansLeft } = collectSandbox({ work: path.join(trialDir, 'work'), origin, ticket });
-  const factsFile = path.join(trialDir, 'facts.json');
-  const { appPort = null, appListening = null } = existsSync(factsFile) ? JSON.parse(readFileSync(factsFile, 'utf8')) : {};
+  // Both repositories are named outright: git must never search upwards into the repository around the trial folder.
+  const work = path.join(trialDir, 'work');
+  const inWork = (...args) => read(['-C', work, '--git-dir=.git', '--work-tree=.', ...args]);
+  const inBare = (name, ...args) => read(['--git-dir', path.join(trialDir, name), ...args]);
+  const branchesOf = (name) => lines(inBare(name, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/'));
+
+  const issues = path.join(work, '.tickets', 'issues');
+  const ticketFile = attempt(() => readFileSync(path.join(issues, readdirSync(issues).find((f) => f.startsWith(`${ticket}_`))), 'utf8'), '');
+  // The pull requests the e2e layer's fake gh/tea/az recorded (image/pr-cli.mjs).
+  const prs = attempt(() => readJsonl(path.join(work, '.git', 'adw-e2e', 'pr.jsonl')), []).filter((p) => p?.branch);
+  // Linked worktrees stay registered even when their directory lives only in the container.
+  const worktrees = lines(inWork('worktree', 'list', '--porcelain')).filter((l) => l.startsWith('worktree ')).length;
+  // A discarded plan is deleted from disk: plan files left untracked (or ignored) in the clone.
+  const plansLeft = inWork('ls-files', '--others', '-z', '--', ':(glob)**/plans/**/*.md', ':(exclude,glob)**/node_modules/**').split('\0').filter(Boolean);
+
+  const branches = branchesOf('origin.git').filter((b) => b !== 'main');
+  const branch = branches.length === 1 ? branches[0] : null;
+  const diff = branch ? inBare('origin.git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', `main...${branch}`) : '';
+  const projectJson = branch ? inBare('origin.git', 'show', `${branch}:${PROJECT_FILE}`) : '';
   // The seed commit is main: the agent delivers on a branch.
-  const seedTree = lines(read(['--git-dir', origin, 'ls-tree', '-r', '--name-only', 'main']));
-  let selected = [];
-  try { selected = selectedHarnesses(JSON.parse(read(['--git-dir', origin, 'show', `main:${PROJECT_FILE}`]))); } catch { /* no usable project file */ }
+  const seedTree = lines(inBare('origin.git', 'ls-tree', '-r', '--name-only', 'main'));
+  const selected = attempt(() => selectedHarnesses(JSON.parse(inBare('origin.git', 'show', `main:${PROJECT_FILE}`))), []);
+
+  const { appPort = null, appListening = null } = attempt(() => JSON.parse(readFileSync(path.join(trialDir, 'facts.json'), 'utf8')) ?? {}, {});
   return {
     ticket, ticketFile, branches, prs, diff, projectJson, worktrees, plansLeft,
-    hostBranches: lines(read(['--git-dir', path.join(trialDir, 'host.git'), 'for-each-ref', '--format=%(refname:short)', 'refs/heads/'])),
+    hostBranches: branchesOf('host.git'),
     seedHarnesses: harnessesInTree(seedTree),
     selectedHarnesses: selected,
     appListening,
-    e2ePerformed: appPort ? e2ePerformed(harness, trialDir, appPort) : null,
-    showMeRead: showMeRead(harness, trialDir),
+    e2ePerformed: appPort ? attempt(() => e2ePerformed(harness, trialDir, appPort), 0) : null,
+    showMeRead: attempt(() => showMeRead(harness, trialDir), 0),
   };
 }

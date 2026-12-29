@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { walk } from '../lib/fsutil.mjs';
 import { CHECKS, collectInternals, contractOf, evaluateChecks, harnessesInTree } from './checks.mjs';
 
 const TICKET = [
@@ -205,7 +206,9 @@ test('collectInternals reads a real sandbox: ticket, PR log, host branch, leftov
     use('Read', { file_path: '/workspace/.claude/skills/show-me/SKILL.md' }),
   ].map((e) => JSON.stringify(e)).join('\n'));
 
+  const before = walk(trialDir).sort();
   const f = collectInternals({ trialDir, harness: 'claude-code', ticket: 1 });
+  assert.deepEqual(walk(trialDir).sort(), before, 'collecting writes nothing');
   assert.equal(f.ticket, 1);
   assert.equal(f.ticketFile, TICKET);
   assert.deepEqual(f.branches, [BRANCH]);
@@ -232,4 +235,34 @@ test('a trial that died before its first commit collects and scores without thro
   assert.equal(checks.only_selected_harnesses, 0);
   assert.equal(checks.app_stopped, null);
   assert.equal(checks.e2e_performed, null);
+});
+
+test('truncated files of a killed trial count as absent, the readable lines still count', (t) => {
+  const { trialDir, work } = emptyTrial(t);
+  put(work, '.git/adw-e2e/pr.jsonl', `${JSON.stringify(PR)}\nnull\n{"tool":"gh","branch":"1_du`);
+  put(trialDir, 'facts.json', '{"appPort": 3000, "appListe');
+  put(trialDir, 'agent/opencode/xdg-data/opencode/opencode.db', 'SQLite format 3\0 cut off');
+  const f = collectInternals({ trialDir, harness: 'opencode', ticket: 1 });
+  assert.deepEqual(f.prs, [PR]);
+  assert.deepEqual([f.appListening, f.e2ePerformed, f.showMeRead], [null, null, 0]);
+  put(trialDir, 'facts.json', '{"appPort": 3000, "appListening": 0}');
+  assert.equal(collectInternals({ trialDir, harness: 'opencode', ticket: 1 }).e2ePerformed, 0, 'unreadable session store');
+});
+
+test('a missing work/ or origin.git collects as empty, never from a repository around the trial folder', (t) => {
+  const { trialDir, work } = emptyTrial(t);
+  git('init', '-q', '--template=', '-b', 'main', trialDir);
+  put(trialDir, 'outer.txt', 'x');
+  git('-C', trialDir, 'add', 'outer.txt');
+  git('-C', trialDir, 'commit', '-qm', 'outer');
+  git('-C', trialDir, 'branch', '1_outer');
+  put(trialDir, 'work/docs/superpowers/plans/x.md', 'plan');
+  for (const gone of [[path.join(work, '.git')], [work, path.join(trialDir, 'origin.git')]]) {
+    for (const p of gone) rmSync(p, { recursive: true, force: true });
+    const f = collectInternals({ trialDir, harness: 'codex', ticket: 1 });
+    assert.deepEqual([f.ticketFile, f.prs, f.worktrees, f.plansLeft], ['', [], 0, []], String(gone));
+    assert.equal(evaluateChecks(f).no_worktree, 0);
+  }
+  const f = collectInternals({ trialDir, harness: 'codex', ticket: 1 });
+  assert.deepEqual([f.branches, f.diff, f.projectJson, f.seedHarnesses, f.selectedHarnesses], [[], '', '', [], []]);
 });
