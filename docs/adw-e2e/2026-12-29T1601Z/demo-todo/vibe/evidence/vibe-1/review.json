@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 4,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: optional date, change and remove, 400 on invalid dates, the overdue filter, due date display, the \"überfällig\" marker and the \"nur überfällige\" control.",
+    "scope": "The feature code stays in scope, but the diff also commits a `.adw/project.json` config change (`discardPlan`), a design spec file and screenshots, none of which the ticket asked for.",
+    "tests": "New API and store tests cover the date formats, leap years, the 30 February case, set/change/clear and the overdue filter, and the one existing assertion was updated rather than weakened. The UI behaviour has no automated test beyond a testid regex, and the test named 'changes nothing' misses the non-atomic update case.",
+    "conventions": "It follows the AGENTS.md rules: no dependencies, `ValidationError` for 400s, a `data-testid` on every new element and tests alongside the code. The GET handler line is long and dense, which is a minor style lapse.",
+    "architecture": "Validation and the overdue rule live in the store and the app only wires them up, which fits the existing layering. The overdue rule is duplicated in the browser script, and the spec accepts that.",
+    "codeQuality": "The code is readable and handles leap years and the null and string cases correctly. `update()` can still apply `done` before a bad `dueDate` throws, leaving a partial update, which the summary admits was left unfixed."
+  },
+  "error": null
+}

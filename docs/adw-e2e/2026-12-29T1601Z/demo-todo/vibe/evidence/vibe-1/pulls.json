@@ -1,0 +1,21 @@
+[
+  {
+    "tool": "gh",
+    "branch": "1_faelligkeitsdatum_fuer_todos",
+    "draft": true,
+    "title": "1: Fälligkeitsdatum für Todos",
+    "base": "main",
+    "head": null,
+    "args": [
+      "pr",
+      "create",
+      "--draft",
+      "--base",
+      "main",
+      "--title",
+      "1: Fälligkeitsdatum für Todos",
+      "--body",
+      "Ticket 1: Optionales Fälligkeitsdatum `dueDate` (ISO YYYY-MM-DD) für Todos — setzbar per POST, änderbar/entfernbar per PATCH, HTTP 400 bei ungültigen Kalendertagen; Überfällig = nicht erledigt + Datum vor heute (UTC); API-Filter GET /todos?overdue=true; Liste zeigt Datum + „überfällig“ und hat „nur überfällige“. E2E vom Agenten getestet (Screenshots auf dem Branch)."
+    ]
+  }
+]

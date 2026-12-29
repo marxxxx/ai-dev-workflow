@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria: set, change and clear the date, 400 on invalid dates, the overdue filter, and the list display, marker and control.",
+    "scope": "The diff adds a docs/superpowers/specs design document and screenshots that the ticket did not request, and an .adw/project.json change; the feature code itself stays within scope.",
+    "tests": "Store, API and page tests cover set, clear, invalid dates, overdue edge cases and the filter, but no test exercises the checkbox filtering behaviour in the UI, and the one existing assertion that changed was only updated for the new JSON fields.",
+    "conventions": "It follows AGENTS.md: ValidationException from the store, data-testid on new elements, German UI texts, camelCase fields, no new packages, and tests written alongside the code.",
+    "architecture": "Logic sits in TodoStore and the page calls the store directly. The overdue filter is duplicated in Program.cs and Home.razor, and the POST date parsing relies on implicit model binding instead of the store's own validation.",
+    "codeQuality": "The JsonElement approach cleanly separates an absent field from an explicit null, and Overdue is computed on read. DateTime.UtcNow is called directly, which makes it untestable at midnight, and the POST error message is not store-controlled."
+  },
+  "error": null
+}

@@ -1,0 +1,76 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (44.435975ms)
+✔ rejects an empty title (10.818941ms)
+✔ marks a todo done (9.937652ms)
+✔ serves the list page (7.629728ms)
+✔ date lifecycle is reflected in every todo response (22.93551ms)
+✔ HTTP 400 for invalid date "1900-02-29" in POST and PATCH (16.122506ms)
+✔ HTTP 400 for invalid date "2026-02-30" in POST and PATCH (9.147318ms)
+✔ HTTP 400 for invalid date "2026-13-01" in POST and PATCH (8.682431ms)
+✔ HTTP 400 for invalid date "2026-2-01" in POST and PATCH (7.652496ms)
+✔ HTTP 400 for invalid date "2026-12-29T12:00:00Z" in POST and PATCH (9.263528ms)
+✔ HTTP 400 for invalid date "" in POST and PATCH (7.836997ms)
+✔ HTTP 400 for invalid date 42 in POST and PATCH (8.272652ms)
+✔ HTTP 400 for invalid date true in POST and PATCH (6.172447ms)
+✔ HTTP 400 for invalid date [] in POST and PATCH (6.208689ms)
+✔ HTTP 400 for invalid date {} in POST and PATCH (8.096797ms)
+✔ overdue=true returns only open todos before today in UTC (12.891881ms)
+✔ filtered reads reflect the UTC date changing without writes (6.281693ms)
+✔ HTTP 400 for unsupported filter overdue=false (2.264524ms)
+✔ HTTP 400 for unsupported filter overdue= (2.032599ms)
+✔ HTTP 400 for unsupported filter overdue (2.252873ms)
+✔ HTTP 400 for unsupported filter overdue=1 (2.463044ms)
+✔ HTTP 400 for unsupported filter overdue=TRUE (2.187385ms)
+✔ HTTP 400 for unsupported filter overdue=true&overdue=false (2.049263ms)
+✔ HTTP 400 for unsupported filter overdue=true&overdue=true (1.945424ms)
+✔ date support preserves missing-todo and delete behavior (5.371506ms)
+✔ list renders dates and server overdue flags while keeping titles as text (48.036668ms)
+✔ checkbox reloads via the API filter and replaces rather than appends results (3.687925ms)
+✔ empty overdue results show a useful message that clears on switching back (2.719979ms)
+✔ checkbox is disabled until a pending load has completed (2.002642ms)
+✔ HTTP failure preserves the previous list and checkbox selection and allows retry (2.044257ms)
+✔ network failure preserves the previous list and checkbox selection and allows retry (3.781537ms)
+✔ initial load failure is visible and the checkbox can trigger a successful retry (1.447297ms)
+✔ todos without a date expose explicit defaults (3.882423ms)
+✔ only dates before today in UTC are overdue (1.674693ms)
+✔ setting, omitting and clearing a due date preserve the intended value (0.573595ms)
+✔ done todos are excluded from overdue results and reopening restores them (0.727304ms)
+✔ get, list and filtered reads change after UTC midnight without writes (0.590307ms)
+✔ real leap dates and four-digit years remain exact (0.299443ms)
+✔ invalid dueDate "1900-02-29" is rejected on add and update (0.939795ms)
+✔ invalid dueDate "2026-02-29" is rejected on add and update (0.371658ms)
+✔ invalid dueDate "2026-02-30" is rejected on add and update (0.486539ms)
+✔ invalid dueDate "2026-04-31" is rejected on add and update (3.735724ms)
+✔ invalid dueDate "2026-00-01" is rejected on add and update (0.313988ms)
+✔ invalid dueDate "2026-13-01" is rejected on add and update (0.199733ms)
+✔ invalid dueDate "2026-01-00" is rejected on add and update (0.156685ms)
+✔ invalid dueDate "2026-01-32" is rejected on add and update (0.172699ms)
+✔ invalid dueDate "2026-2-01" is rejected on add and update (0.185723ms)
+✔ invalid dueDate "26-02-01" is rejected on add and update (0.162112ms)
+✔ invalid dueDate "2026-12-29T12:00:00Z" is rejected on add and update (0.151474ms)
+✔ invalid dueDate "2026-12-29\n" is rejected on add and update (1.404362ms)
+✔ invalid dueDate " 2026-12-29" is rejected on add and update (0.145376ms)
+✔ invalid dueDate "" is rejected on add and update (0.131502ms)
+✔ invalid dueDate 20261229 is rejected on add and update (0.131598ms)
+✔ invalid dueDate true is rejected on add and update (0.130632ms)
+✔ invalid dueDate false is rejected on add and update (0.133321ms)
+✔ invalid dueDate [] is rejected on add and update (0.142151ms)
+✔ invalid dueDate {} is rejected on add and update (0.140367ms)
+✔ invalid title or done leaves the entire patch unapplied (0.274454ms)
+✔ returned snapshots cannot bypass stored date or done validation (0.218365ms)
+ℹ tests 59
+ℹ suites 0
+ℹ pass 59
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 379.694883
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

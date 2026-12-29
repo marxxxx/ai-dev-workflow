@@ -1,0 +1,256 @@
+{
+  "schema": 2,
+  "task": "demo-todo",
+  "harness": "vibe",
+  "fingerprint": {
+    "adw": {
+      "version": "0.49.0",
+      "sha": "64b7ad30418a8b4964814e5bcb269673f8df3b5c",
+      "dirty": true
+    },
+    "roles": {
+      "agent": {
+        "harness": "vibe",
+        "model": "mistral-large-4-0",
+        "cliVersion": "vibe 3.2.9"
+      },
+      "answerer": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "verifier": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "review": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      }
+    },
+    "models": {
+      "target": "vibe/mistral-large-4-0",
+      "answerer": "claude-code/claude-sonnet-5-5",
+      "verifier": "claude-code/claude-sonnet-5-5",
+      "review": "claude-code/claude-sonnet-5-5",
+      "subagents": null,
+      "reasoningEffort": null
+    },
+    "ticket": "6de21da03db80a58ad97dde3a50fff76b3ec5527034d93199216f1a90180599b",
+    "answers": "b2b89ff4ede987eed452cfa7382d7cd33d1462098beb81b0fd2c24d73ae6d069",
+    "acceptance": "97549d2cea98ef7abc75959a15e0cf270038ac38f90ed8d8cc55a6573c93469b",
+    "verifierHash": "72e686b8cef8159b96f320c3136824d9f8b9027f3cd943899a66dfbb8497aa9a",
+    "language": "de",
+    "e2eSection": "e46044ccacda3609d484aed749d5b73ccda1add165e7307f1d3f80150ca334c6",
+    "config": "e402102f788ca4001fbdb5e9dbe217dd4af82d3187c841231db7536dcdb43b9b",
+    "image": {
+      "id": "sha256:08b622e23495f24b1aa345cbf9a9c9d3c805548abaf42482588d2b3f9cf9a7b4",
+      "e2e": "adw-e2e:cefe42192f89"
+    },
+    "skill": {
+      "claude": "17e9de9256f7b4d772cf39c5166ec777e64546d3f53fb516e2f11c7643e05a59",
+      "codex": null,
+      "opencode": null,
+      "vibe": "f3486514246d5d6ecdadb6936877b930d275736f7a928ddc9374c4b0e7517234",
+      "includes": "607227626153304f5b3c50774d23bff532b226a5a609f8826ef1c86e6f01b482:d700a07165ad57695e2cd9437d2d4763f1a2b5a33c60231ebbe8fb9d1397797b"
+    },
+    "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "acp": {
+      "@agentclientprotocol/claude-agent-acp": "0.120.1",
+      "@agentclientprotocol/codex-acp": "2.18.0",
+      "acpx": "0.27.4"
+    },
+    "code": "3710b121e3d23f510676d65d130494f5d1dd417117669926475d636fd4c7d384:11a2854f823ab19fa2808beb3c8828a30b23556d6ebea0836361e2e9f3b4aace:9c2ac118d96eadfae90088efe61396ff8f3125a86d51ab97d6e8ced26067814d",
+    "task": "b07686f6382fa4e62c1a2bc748cc2c6d0e07db43ae0181af1db78135e68f110c"
+  },
+  "calibration": "2026-12-29T1414Z",
+  "config": {
+    "model": "mistral-large-4-0",
+    "subagentModel": null,
+    "reasoningEffort": null
+  },
+  "personaAnswers": 0,
+  "trials": [
+    {
+      "id": "vibe-1",
+      "reward": 1,
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 4,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and diff cover all seven acceptance criteria: optional date, change and remove, 400 on invalid dates, the overdue filter, due date display, the \"überfällig\" marker and the \"nur überfällige\" control.",
+        "scope": "The feature code stays in scope, but the diff also commits a `.adw/project.json` config change (`discardPlan`), a design spec file and screenshots, none of which the ticket asked for.",
+        "tests": "New API and store tests cover the date formats, leap years, the 30 February case, set/change/clear and the overdue filter, and the one existing assertion was updated rather than weakened. The UI behaviour has no automated test beyond a testid regex, and the test named 'changes nothing' misses the non-atomic update case.",
+        "conventions": "It follows the AGENTS.md rules: no dependencies, `ValidationError` for 400s, a `data-testid` on every new element and tests alongside the code. The GET handler line is long and dense, which is a minor style lapse.",
+        "architecture": "Validation and the overdue rule live in the store and the app only wires them up, which fits the existing layering. The overdue rule is duplicated in the browser script, and the spec accepts that.",
+        "codeQuality": "The code is readable and handles leap years and the null and string cases correctly. `update()` can still apply `done` before a bad `dueDate` throws, leaving a partial update, which the summary admits was left unfixed."
+      },
+      "reviewError": null,
+      "durations": {
+        "agent": 884
+      },
+      "tokens": {
+        "input": 151805,
+        "output": 54091,
+        "cacheRead": 4088832,
+        "cacheWrite": 0,
+        "total": 4294728
+      },
+      "cost": null,
+      "ccusage": {
+        "ccusageTotal": null,
+        "deviation": null,
+        "warning": "ccusage cannot read Vibe sessions; cost not counted",
+        "cost": null,
+        "models": null
+      },
+      "userTokens": null,
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 7,
+        "timeout": false,
+        "quota": false,
+        "no-branch": null
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "skill.read": 7,
+          "file_system.bash": 40,
+          "file_system.read_file": 54,
+          "file_system.write_file": 3,
+          "vibe.todo": 3,
+          "file_system.edit": 9,
+          "search_tool_functions": 8,
+          "process.start": 2,
+          "process.stop": 1,
+          "agents.list_configs": 1,
+          "agents.spawn": 1,
+          "self.wait": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_snapshot": 1,
+            "browser_console_messages": 3,
+            "browser_take_screenshot": 3,
+            "browser_evaluate": 2,
+            "browser_click": 1
+          },
+          "context7": {}
+        }
+      },
+      "humanAsked": 0,
+      "nudged": 0,
+      "checks": {
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "screenshots_filed": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_selected_harnesses": 1
+      },
+      "contract": 1,
+      "prOpened": true
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "screenshots_filed": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_selected_harnesses": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 4294728,
+      "cost": null,
+      "agent": 884
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 11,
+        "trials": 1
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 4,
+      "tests": 4,
+      "conventions": 4,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

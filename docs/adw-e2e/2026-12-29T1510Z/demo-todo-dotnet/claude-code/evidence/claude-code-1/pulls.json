@@ -1,0 +1,23 @@
+[
+  {
+    "tool": "gh",
+    "branch": "1_faelligkeitsdatum_fuer_todos",
+    "draft": true,
+    "title": "1: Fälligkeitsdatum für Todos",
+    "base": "main",
+    "head": "1_faelligkeitsdatum_fuer_todos",
+    "args": [
+      "pr",
+      "create",
+      "--draft",
+      "--base",
+      "main",
+      "--head",
+      "1_faelligkeitsdatum_fuer_todos",
+      "--title",
+      "1: Fälligkeitsdatum für Todos",
+      "--body",
+      "## Implementation Summary\n\n**Approach**\n- `TodoStore` validates `dueDate` strictly as `YYYY-MM-DD` (`TryParseExact`, invariant culture) and throws `ValidationException` → 400 `{\"error\":\"dueDate must be a valid date (YYYY-MM-DD)\"}`.\n- `overdue` is computed on every read from an injected `TimeProvider` (UTC date); the API (`GET /todos?overdue=true|false`) and the list page share `List(bool? overdue)`.\n- `TodoPatch.DueDate` is a raw `JsonElement`, so PATCH distinguishes absent (keep), `null` (clear) and a string (set).\n- List page shows \"fällig YYYY-MM-DD\", \"überfällig\" and a checkbox \"nur überfällige\" (`todo-due`, `todo-overdue`, `overdue-filter`).\n\n**Consequences**\n- Every todo JSON now carries `dueDate` (or `null`) and `overdue`.\n- `TimeProvider.System` is registered in DI.\n\n**Possible side effects**\n- API clients comparing exact JSON see two new fields.\n- The list does not live-refresh after API changes (pre-existing).\n\n**Watch when testing**\n- A todo due today is not overdue; one due yesterday (UTC) is, unless done.\n- `?overdue=TRUE` is accepted and POST with a numeric `dueDate` returns a generic 400 message (deferred minors).\n- End to end tested by the agent: API calls via curl and list plus filter toggle in Playwright; screenshots in `docs/screenshots/1_faelligkeitsdatum_fuer_todos/`. Found and fixed missing spaces between title, date and marker.\n\n**Decisions**\n- No ADR added or superseded (confirmed with the user).\n- Candidate to backfill: in-memory singleton store shared directly by API and Blazor page.\n\nTicket: #1\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    ]
+  }
+]

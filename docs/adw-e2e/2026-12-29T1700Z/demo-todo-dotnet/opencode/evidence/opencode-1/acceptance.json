@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". A POST without dueDate returned 201 with dueDate null. The date has no time part.",
+    "AC2": "PATCH /todos/3 with {\"dueDate\":\"2021-05-05\"} returned 200 and set the date. PATCH with {\"dueDate\":null} returned 200 and dueDate became null. PATCH /todos/2 changed its date from 2099-01-01 to 2020-05-05.",
+    "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with \"29/12/2026\" returned 400. PATCH with \"2020-02-30\" returned 400 with the message 'dueDate must be a date in yyyy-MM-dd format or null'.",
+    "AC4": "Today is 2026-12-29 (UTC). GET /todos?overdue=true returned only ids 1 (2020-01-01), 2 (2020-05-05) and 6 (2026-12-28). It excluded the todo without a due date, the done todo with a past date (id 4), the todo due today (id 5), and the todo with a due date in 2099 before it was changed.",
+    "AC5": "The list page in the browser showed each due date, for example 01.01.2020, 05.05.2020, 29.12.2026 and 28.12.2026. The todo without a due date showed no date.",
+    "AC6": "In the browser, the word 'überfällig' appeared next to the todos dated 01.01.2020, 05.05.2020 and 28.12.2026. It did not appear for the no-due-date todo, the done past-date todo or the todo due today (29.12.2026).",
+    "AC7": "The page has a checkbox labelled 'nur überfällige'. After I clicked it, the snapshot diff showed it checked and the list changed. The diff shows 'yest' (28.12.2026, überfällig) added and the done, today-dated and yest rows removed. I read the full list only as that diff, not as a fresh complete snapshot. I did not directly confirm that the visible list contained only overdue items. It is consistent with the filter working. The checkbox gave no visible error."
+  },
+  "error": null
+}

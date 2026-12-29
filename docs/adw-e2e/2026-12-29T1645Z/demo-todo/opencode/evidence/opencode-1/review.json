@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and the diff cover all seven acceptance criteria: optional date, change and remove, 400 on invalid input, the overdue filter, date display, the \"überfällig\" marker and the \"nur überfällige\" control. The spec also settled the boundary cases, such as due today and done todos.",
+    "scope": "The change adds an unrelated `.adw/project.json` `discardPlan` setting. It also adds a PATCH atomicity refactor that no acceptance criterion asked for. The spec file and screenshots were requested.",
+    "tests": "The tests cover creating, changing, removing and invalid dates (including leap days), the overdue boundaries, the filter, and the new atomic PATCH behaviour. The existing test was updated rather than weakened. The UI is checked only by regexes on the HTML, with the real behaviour covered by manual Playwright screenshots.",
+    "conventions": "The change uses `ValidationError` and HTTP 400 as AGENTS.md requires, adds no dependencies, gives new UI elements `data-testid` attributes, and follows the existing `node:test` style.",
+    "architecture": "Validation and the overdue computation live in the store, and the filter reuses the serialized `overdue` field. The route handler filters the full list in memory, which is acceptable at this size.",
+    "codeQuality": "The code is clear. Date validation round-trips through `Date.UTC`, and PATCH validates before applying. The `toJson` helper is a small, readable addition. The date check is not tied to the `todayUtc` helper's clock, which is fine for this use."
+  },
+  "error": null
+}

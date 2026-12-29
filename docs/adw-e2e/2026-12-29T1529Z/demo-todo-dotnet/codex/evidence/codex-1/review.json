@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 4,
+    "scope": 3,
+    "tests": 5,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover AC1–AC7 plus strict validation, PATCH null/omit semantics and the empty state, but the marker is capitalised \"Überfällig\" where AC6 says \"überfällig\".",
+    "scope": "Mostly in scope, but the diff also includes an unrelated .adw/project.json change (discardPlan), a committed docs/superpowers design doc and a cost summary written into the ticket file.",
+    "tests": "Store, API and page tests use a controlled clock and cover the UTC midnight boundary, many invalid dates, PATCH omit versus null, filters and the empty result; the only edit to an existing test adds the new fields to the expected JSON.",
+    "conventions": "Follows the existing records, ValidationException, 400 JSON error and data-testid idioms, with an ADR and screenshots in the expected places, though the unrelated config and docs additions are noise.",
+    "architecture": "Validation and the overdue rule sit in the shared store, which both the API and the Blazor page use, and the clock is injected through TimeProvider, but TodoPatch carries a custom init-flag hack to tell an omitted field from null.",
+    "codeQuality": "The code is clear and handles the edges: validation runs before mutation, TryParseExact is strict, and invalid overdue and non-string values return 400. TodoPatch.HasDueDate is slightly fragile, and the store's optional TimeProvider constructor parameter is unneeded complexity."
+  },
+  "error": null
+}

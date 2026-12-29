@@ -1,0 +1,25 @@
+[
+  {
+    "tool": "gh",
+    "branch": "1_faelligkeitsdatum_todos",
+    "draft": true,
+    "title": "1: Fälligkeitsdatum für Todos",
+    "base": "main",
+    "head": "1_faelligkeitsdatum_todos",
+    "args": [
+      "pr",
+      "create",
+      "--repo",
+      "adw/demo-todo",
+      "--draft",
+      "--base",
+      "main",
+      "--head",
+      "1_faelligkeitsdatum_todos",
+      "--title",
+      "1: Fälligkeitsdatum für Todos",
+      "--body-file",
+      "/tmp/ticket-1-pr-body.md"
+    ]
+  }
+]

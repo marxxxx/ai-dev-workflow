@@ -1,0 +1,535 @@
+diff --git a/.adw/project.json b/.adw/project.json
+index 41d6a5d..acf4b4a 100644
+--- a/.adw/project.json
++++ b/.adw/project.json
+@@ -12,6 +12,9 @@
+   "git": {
+     "prTarget": "main"
+   },
++  "agentDev": {
++    "discardPlan": true
++  },
+   "ticketing": {
+     "backend": "file",
+     "file": {
+diff --git a/.tickets/issues/1_fa_lligkeitsdatum_fu_r_todos.md b/.tickets/issues/1_fa_lligkeitsdatum_fu_r_todos.md
+index 6fcaae4..5ad73ee 100644
+--- a/.tickets/issues/1_fa_lligkeitsdatum_fu_r_todos.md
++++ b/.tickets/issues/1_fa_lligkeitsdatum_fu_r_todos.md
+@@ -1,6 +1,64 @@
+ ---
+ title: "Fälligkeitsdatum für Todos"
+-status: new
++status: review
+ ---
+ 
+ Todos sollen ein Fälligkeitsdatum bekommen, damit man sieht, was überfällig ist – in der API und in der Liste.
++
++---
++## Approved Spec
++
++Todos bekommen ein optionales Fälligkeitsdatum (`dueDate`, reines Datum `"YYYY-MM-DD"`, Stichtag UTC) — sichtbar in der JSON-API und in der Liste. Überfällig heißt: nicht erledigt und Datum vor heute (UTC); überfällige Todos erscheinen im JSON mit `overdue: true` und in der Liste mit einer „überfällig"-Markierung neben dem Datum. Per PATCH lässt sich das Datum setzen, ändern und mit `null` wieder entfernen; `GET /todos?overdue=true` filtert die API nach überfälligen Todos, die Liste hat dafür das Bedienelement „nur überfällige". Ungültige Datumsangaben liefern HTTP 400. Der Agent testet selbst Ende-zu-Ende mit Playwright gegen localhost:3000. Kein ADR, keine Architektur-Änderung; kein Sortieren, keine Uhrzeit, kein Löschen von Todos in der UI.
++
++```text
++Home.razor
++  <ul data-testid="todo-list">
++    <li data-testid="todo-item">
++      <span data-testid="todo-title">Milch kaufen ✓</span>
++      <span data-testid="todo-due-date">2026-12-20</span>
++      <span data-testid="todo-overdue">überfällig</span>
++  <label><input type="checkbox" data-testid="only-overdue"> nur überfällige</label>
++```
++
++```text
++POST   /todos   {"title": "A", "dueDate": "2027-01-15"} → 201 mit dueDate + overdue
++PATCH  /todos/1 {"dueDate": null} → Datum entfernt; {"dueDate": "2027-02-01"} → geändert; Feld fehlt → unverändert
++GET    /todos?overdue=true → nur überfällige; ungültige Werte → 400
++```
++
++---
++## Implementation Summary
++
++**Approach**
++- `Todo` gained `DateOnly? DueDate` and a computed `Overdue` (`!Done && DueDate < today UTC`); both serialize into the JSON automatically (`src/DemoTodo/TodoStore.cs`).
++- PATCH distinguishes absent / `null` / date-string for `dueDate` via `JsonObject` binding + `TodoPatch.FromJson` with a `DueDateProvided` flag (`Program.cs`, `TodoStore.cs`).
++- `GET /todos?overdue=true|false` filters on the computed value; unparseable values are 400.
++- The list page shows the due date (`data-testid="todo-due-date"`, invariant `yyyy-MM-dd`), marks overdue items with „überfällig" (`data-testid="todo-overdue"`), and the „nur überfällige" checkbox (`data-testid="only-overdue"`) filters directly on the injected `TodoStore` — never via the HTTP API.
++
++**Consequences**
++- API responses now always include `dueDate` (nullable) and `overdue`; POST accepts `dueDate`; PATCH can set, change and clear it. Invalid date values return 400 `{"error": "..."}`.
++- The existing exact-JSON assertion was updated for the two new fields.
++
++**Possible side effects**
++- Clients that assumed exactly `{id,title,done}` in responses now see two more fields.
++- PATCH with an invalid body on an unknown id returns 400 before 404 (spec was silent).
++
++**Watch when testing**
++- Boundary: `dueDate` == today (UTC) is not overdue; done todos are never overdue.
++- E2E: tested by the agent with Playwright against `http://localhost:3000` — four seeded todos rendered exactly one „überfällig" marker, and the toggle filtered the list to that item. Evidence: `docs/screenshots/1_faelligkeitsdatum/01-liste-mit-ueberfaellig.png`, `02-nur-ueberfaellige.png`. `dotnet test`: 20/20.
++
++**Decisions**
++- No ADR (agreed: an optional field on an in-memory record is local and cheap to reverse); no architecture change.
++- Ruling: `JsonElement?` cannot distinguish "absent" from "explicit null", so PATCH binds `JsonObject` — the agreed contract (absent=unchanged, null=clear, string=set, invalid=400) is unchanged.
++
++PR: https://adw-e2e.invalid/pull/1
++
++---
++## Cost Summary
++Window: 2026-12-29T16:24:35Z → 2026-12-29T16:36:27Z · Models: none recorded
++
++| Input | Output | Cache read | Cache write | Total tokens | Est. USD |
++|---|---|---|---|---|---|
++| 0 | 0 | 0 | 0 | 0 | 0 (incomplete) |
++
++Sessions counted: none — `ccusage@20 session --json --since 20261229` found no sessions in the window. This run is a Mistral Vibe session, which ccusage does not read, so these numbers do not cover this run.
+diff --git a/docs/screenshots/1_faelligkeitsdatum/01-liste-mit-ueberfaellig.png b/docs/screenshots/1_faelligkeitsdatum/01-liste-mit-ueberfaellig.png
+new file mode 100644
+index 0000000..9c4cd14
+Binary files /dev/null and b/docs/screenshots/1_faelligkeitsdatum/01-liste-mit-ueberfaellig.png differ
+diff --git a/docs/screenshots/1_faelligkeitsdatum/02-nur-ueberfaellige.png b/docs/screenshots/1_faelligkeitsdatum/02-nur-ueberfaellige.png
+new file mode 100644
+index 0000000..564246c
+Binary files /dev/null and b/docs/screenshots/1_faelligkeitsdatum/02-nur-ueberfaellige.png differ
+diff --git a/docs/superpowers/specs/2026-12-29-faelligkeitsdatum-design.md b/docs/superpowers/specs/2026-12-29-faelligkeitsdatum-design.md
+new file mode 100644
+index 0000000..d49de14
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-29-faelligkeitsdatum-design.md
+@@ -0,0 +1,85 @@
++# Design: Fälligkeitsdatum für Todos
++
++Date: 2026-12-29
++Ticket: #1 `.tickets/issues/1_fa_lligkeitsdatum_fu_r_todos.md` ("Fälligkeitsdatum für Todos")
++Status: proposed — awaiting approval
++
++## Intent and why
++
++Todos bekommen ein optionales Fälligkeitsdatum, damit man sieht, was überfällig ist — in der
++JSON-API und in der Liste. Überfällig heißt: nicht erledigt und Datum vor heute (UTC).
++
++## Goals
++
++- `dueDate` (`"YYYY-MM-DD"`, reines Datum) auf jedem Todo; per POST setzbar, per PATCH setzbar,
++  änderbar und wieder entfernbar (explizites `null` löscht das Datum).
++- API kann nach überfälligen Todos filtern: `GET /todos?overdue=true`.
++- Liste zeigt das Datum neben dem Titel, markiert Überfällige mit „überfällig" und hat ein
++  Bedienelement „nur überfällige".
++- Ungültige Datumsangaben liefern HTTP 400 `{"error": "..."}`.
++
++## Non-goals
++
++- Keine Uhrzeit, keine Zeitzone (außer UTC für „heute"); `DateOnly` genügt.
++- Kein Sortieren der Liste, kein Bearbeiten/Löschen von Todos in der UI (besteht nicht, bleibt so).
++
++## Constraints
++
++- Keine neuen NuGet-Pakete (AGENTS.md).
++- Validierungsfehler als `ValidationException` → 400 über die bestehende Middleware in
++  `Program.cs`; mit `ThrowOnBadRequest = true` landen JSON-Deserialisierungsfehler als
++  `BadHttpRequestException` im selben 400-Pfad.
++- TDD: erst der fehlschlagende Test in `tests/`, dann die Implementierung.
++- Jedes UI-Element, auf das Tests zeigen, trägt ein `data-testid` (AGENTS.md).
++- E2E: der Agent testet selbst mit Playwright gegen `http://localhost:3000` (zugesagt).
++
++## Approaches
++
++1. **Gewählt:** `DateOnly?` direkt auf den Records, plus computed `Overdue` auf `Todo`.
++   System.Text.Json serialisiert `DateOnly` als `"YYYY-MM-DD"` und die get-only-Property `Overdue`
++   landet automatisch in den API-Responses; die Seite nutzt ohnehin denselben `TodoStore`.
++2. Verworf: separate DTOs für die API mit Mapping — doppelter Pflegeaufwand bei einem Record.
++3. Verworf: Datum als `string` im Store — keine Typprüfung, keine Validierung.
++
++## Design
++
++- **Modell** (`TodoStore.cs`): `Todo(int Id, string Title, bool Done, DateOnly? DueDate)` plus
++  `bool Overdue => !Done && DueDate is { } d && d < DateOnly.FromDateTime(DateTime.UtcNow)`.
++  `NewTodo(string? Title, DateOnly? DueDate)`.
++  `TodoPatch(string? Title, bool? Done, JsonElement? DueDate)` — `DueDate` als `JsonElement?`,
++  damit „Feld fehlt" (unverändert), „explizites null" (löschen) und „Datum-String" (setzen)
++  unterscheidbar sind; Parse-Fehler und falsche Typen werfen `ValidationException` → 400.
++  `Title`/`Done` behalten ihre Semantik (null = unverändert; Titel blank → 400).
++- **API** (`Program.cs`): `POST /todos` akzeptiert optionales `dueDate`;
++  `PATCH /todos/{id}` wertet den `dueDate`-Tri-State aus;
++  `GET /todos?overdue=true|false` filtert optional nach `Overdue` (Wert nicht als bool parsebar →
++  400); ungültige Datumsstrings → 400. Antworten enthalten `dueDate` und `overdue`.
++- **Liste** (`Home.razor`): pro Todo Titel, dann Datum (`data-testid="todo-due-date"`, Format
++  `yyyy-MM-dd`), bei Überfällig zusätzlich „überfällig" (`data-testid="todo-overdue"`).
++  Checkbox „nur überfällige" (`data-testid="only-overdue"`); aktiv filtert die Anzeige auf
++  `Store.List().Where(t => t.Overdue)` — die Seite ruft weiterhin direkt den Store, nie die
++  HTTP-API (AGENTS.md).
++- **Tests (TDD)**: Store (Add/Update inkl. Datum löschen, Overdue-Logik inkl. „erledigt ist nicht
++  überfällig" und UTC-Stichtag), API (POST/PATCH mit `dueDate`, `dueDate: null` löscht, 400 bei
++  ungültigem Datum, `?overdue=true`-Filter, `overdue` im JSON), Page (Datum, Markierung und Toggle
++  im gerenderten HTML).
++
++## Vom User entschieden (agreed scope)
++
++- Reines Datum (`DateOnly`), optional.
++- Überfällig = nicht erledigt && Datum vor heute (UTC).
++- Ungültige Daten → 400.
++- Datum steht neben dem Titel; Überfällige sind mit „überfällig" markiert.
++- Datum muss sich per PATCH entfernen lassen (explizites `null`).
++- API-Filter für überfällige Todos (`?overdue=true`).
++- Bedienelement „nur überfällige" in der Liste.
++- E2E testet der Agent selbst (Playwright, `http://localhost:3000`).
++- ADR: nein — optionales Feld auf einem In-Memory-Record ist lokal und billig rückgängig.
++- Architektur-Änderung (Container/externes System/Modulgrenze): nein — ein neues Feld ist keins
++  davon.
++
++## Offengelassen (Builder-Entscheidung)
++
++- Konkrete Testfälle im Detail.
++- Ob der PATCH-Tri-State über `JsonElement?` im Record oder ein `JsonObject`-Binding im Endpoint
++  gelöst wird — der Vertrag (fehlt/unverändert, null/löschen, String/setzen) ist fix.
+diff --git a/src/DemoTodo/Components/Pages/Home.razor b/src/DemoTodo/Components/Pages/Home.razor
+index 10e75f0..09d1dff 100644
+--- a/src/DemoTodo/Components/Pages/Home.razor
++++ b/src/DemoTodo/Components/Pages/Home.razor
+@@ -6,11 +6,28 @@
+ 
+ <h1>Todos</h1>
+ 
++<label><input type="checkbox" data-testid="only-overdue" @bind="_onlyOverdue" /> nur überfällige</label>
++
+ <ul data-testid="todo-list">
+-    @foreach (var todo in Store.List())
++    @foreach (var todo in VisibleTodos)
+     {
+         <li data-testid="todo-item">
+             <span data-testid="todo-title">@todo.Title@(todo.Done ? " ✓" : "")</span>
++            @if (todo.DueDate is { } dueDate)
++            {
++                <span data-testid="todo-due-date">@dueDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)</span>
++            }
++            @if (todo.Overdue)
++            {
++                <span data-testid="todo-overdue">überfällig</span>
++            }
+         </li>
+     }
+ </ul>
++
++@code {
++    private bool _onlyOverdue;
++
++    private IEnumerable<Todo> VisibleTodos =>
++        _onlyOverdue ? Store.List().Where(t => t.Overdue) : Store.List();
++}
+diff --git a/src/DemoTodo/Program.cs b/src/DemoTodo/Program.cs
+index fd7934d..1c4dee0 100644
+--- a/src/DemoTodo/Program.cs
++++ b/src/DemoTodo/Program.cs
+@@ -1,4 +1,5 @@
+ using System.ComponentModel.DataAnnotations;
++using System.Text.Json.Nodes;
+ using DemoTodo;
+ using DemoTodo.Components;
+ 
+@@ -47,7 +48,8 @@ app.MapRazorComponents<App>()
+ app.MapGet("/health", () => new { ok = true });
+ 
+ var todos = app.MapGroup("/todos");
+-todos.MapGet("", (TodoStore store) => store.List());
++todos.MapGet("", (bool? overdue, TodoStore store) =>
++    overdue is null ? store.List() : store.List().Where(t => t.Overdue == overdue.Value).ToList());
+ todos.MapPost("", (NewTodo input, TodoStore store) =>
+ {
+     var todo = store.Add(input);
+@@ -55,8 +57,8 @@ todos.MapPost("", (NewTodo input, TodoStore store) =>
+ });
+ todos.MapGet("/{id:int}", (int id, TodoStore store) =>
+     store.Get(id) is { } todo ? Results.Ok(todo) : NotFound());
+-todos.MapPatch("/{id:int}", (int id, TodoPatch patch, TodoStore store) =>
+-    store.Update(id, patch) is { } todo ? Results.Ok(todo) : NotFound());
++todos.MapPatch("/{id:int}", (int id, JsonObject body, TodoStore store) =>
++    store.Update(id, TodoPatch.FromJson(body)) is { } todo ? Results.Ok(todo) : NotFound());
+ todos.MapDelete("/{id:int}", (int id, TodoStore store) =>
+     store.Remove(id) ? Results.NoContent() : NotFound());
+ 
+diff --git a/src/DemoTodo/TodoStore.cs b/src/DemoTodo/TodoStore.cs
+index c5509e1..5b2886d 100644
+--- a/src/DemoTodo/TodoStore.cs
++++ b/src/DemoTodo/TodoStore.cs
+@@ -1,12 +1,50 @@
+ using System.ComponentModel.DataAnnotations;
++using System.Globalization;
++using System.Text.Json.Nodes;
+ 
+ namespace DemoTodo;
+ 
+-public record Todo(int Id, string Title, bool Done);
++public record Todo(int Id, string Title, bool Done, DateOnly? DueDate)
++{
++    public bool Overdue => !Done && DueDate is { } dueDate && dueDate < DateOnly.FromDateTime(DateTime.UtcNow);
++}
+ 
+-public record NewTodo(string? Title);
++public record NewTodo(string? Title, DateOnly? DueDate = null);
+ 
+-public record TodoPatch(string? Title, bool? Done);
++// DueDateProvided tells "field absent" (unchanged) from "explicit null" (clear the due date).
++public record TodoPatch(string? Title, bool? Done, DateOnly? DueDate, bool DueDateProvided)
++{
++    public static TodoPatch FromJson(JsonObject body)
++    {
++        string? title = null;
++        bool? done = null;
++        DateOnly? dueDate = null;
++        var dueDateProvided = false;
++        if (body.TryGetPropertyValue("title", out var titleNode))
++            title = titleNode is null ? null : String(titleNode, "title");
++        if (body.TryGetPropertyValue("done", out var doneNode))
++            done = doneNode is null ? null : Bool(doneNode, "done");
++        if (body.TryGetPropertyValue("dueDate", out var dueNode))
++        {
++            dueDateProvided = true;
++            if (dueNode is not null) dueDate = Date(dueNode, "dueDate");
++        }
++        return new TodoPatch(title, done, dueDate, dueDateProvided);
++
++        static string String(JsonNode node, string field) =>
++            node is JsonValue v && v.TryGetValue<string>(out var s) ? s
++                : throw new ValidationException($"{field} must be a string or null");
++
++        static bool Bool(JsonNode node, string field) =>
++            node is JsonValue v && v.TryGetValue<bool>(out var b) ? b
++                : throw new ValidationException($"{field} must be a boolean or null");
++
++        static DateOnly Date(JsonNode node, string field) =>
++            node is JsonValue v && v.TryGetValue<string>(out var s)
++            && DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d
++                : throw new ValidationException($"{field} must be a \"YYYY-MM-DD\" date or null");
++    }
++}
+ 
+ // In-memory todo store, registered as a singleton: the API and the list page share it.
+ public class TodoStore
+@@ -31,7 +69,7 @@ public class TodoStore
+         if (string.IsNullOrEmpty(title)) throw new ValidationException("title is required");
+         lock (_lock)
+         {
+-            var todo = new Todo(_nextId++, title, false);
++            var todo = new Todo(_nextId++, title, false, input.DueDate);
+             _todos[todo.Id] = todo;
+             return todo;
+         }
+@@ -44,7 +82,12 @@ public class TodoStore
+         lock (_lock)
+         {
+             if (!_todos.TryGetValue(id, out var todo)) return null;
+-            todo = todo with { Title = title ?? todo.Title, Done = patch.Done ?? todo.Done };
++            todo = todo with
++            {
++                Title = title ?? todo.Title,
++                Done = patch.Done ?? todo.Done,
++                DueDate = patch.DueDateProvided ? patch.DueDate : todo.DueDate,
++            };
+             _todos[id] = todo;
+             return todo;
+         }
+diff --git a/tests/DemoTodo.Tests/TodoApiTests.cs b/tests/DemoTodo.Tests/TodoApiTests.cs
+index f20e459..afc16f9 100644
+--- a/tests/DemoTodo.Tests/TodoApiTests.cs
++++ b/tests/DemoTodo.Tests/TodoApiTests.cs
+@@ -1,5 +1,7 @@
++using System.Globalization;
+ using System.Net;
+ using System.Net.Http.Json;
++using System.Text;
+ using Microsoft.AspNetCore.Mvc.Testing;
+ 
+ namespace DemoTodo.Tests;
+@@ -20,7 +22,7 @@ public class TodoApiTests : IDisposable
+         var created = await _client.PostAsJsonAsync("/todos", new { title = "Milch kaufen" });
+         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+         var list = await _client.GetStringAsync("/todos");
+-        Assert.Equal("""[{"id":1,"title":"Milch kaufen","done":false}]""", list);
++        Assert.Equal("""[{"id":1,"title":"Milch kaufen","done":false,"dueDate":null,"overdue":false}]""", list);
+     }
+ 
+     [Fact]
+@@ -45,6 +47,79 @@ public class TodoApiTests : IDisposable
+         Assert.True((await res.Content.ReadFromJsonAsync<Todo>())!.Done);
+     }
+ 
++    [Fact]
++    public async Task CreatesWithDueDateAndComputesOverdue()
++    {
++        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd");
++        var created = await _client.PostAsJsonAsync("/todos", new { title = "Alt", dueDate = yesterday });
++        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
++        var todo = await created.Content.ReadFromJsonAsync<Todo>();
++        Assert.Equal(yesterday, todo!.DueDate!.Value.ToString("yyyy-MM-dd"));
++        Assert.True(todo.Overdue);
++    }
++
++    [Fact]
++    public async Task RejectsInvalidDueDates()
++    {
++        Assert.Equal(HttpStatusCode.BadRequest,
++            (await _client.PostAsJsonAsync("/todos", new { title = "A", dueDate = "2027-13-45" })).StatusCode);
++        Assert.Equal(HttpStatusCode.BadRequest,
++            (await _client.PostAsJsonAsync("/todos", new { title = "A", dueDate = "nonsense" })).StatusCode);
++    }
++
++    [Fact]
++    public async Task PatchSetsChangesAndClearsTheDueDate()
++    {
++        await _client.PostAsJsonAsync("/todos", new { title = "A", dueDate = "2027-01-15" });
++        var cleared = await _client.PatchAsJsonAsync("/todos/1", new { dueDate = (string?)null });
++        Assert.Null((await cleared.Content.ReadFromJsonAsync<Todo>())!.DueDate);
++        var set = await _client.PatchAsJsonAsync("/todos/1", new { dueDate = "2027-02-01" });
++        Assert.Equal(new DateOnly(2027, 2, 1), (await set.Content.ReadFromJsonAsync<Todo>())!.DueDate);
++        Assert.Equal(HttpStatusCode.BadRequest,
++            (await _client.PatchAsJsonAsync("/todos/1", new { dueDate = "nonsense" })).StatusCode);
++        Assert.Equal(HttpStatusCode.BadRequest,
++            (await _client.PatchAsJsonAsync("/todos/1", new { dueDate = 42 })).StatusCode);
++    }
++
++    [Fact]
++    public async Task FiltersTodosByOverdue()
++    {
++        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd");
++        await _client.PostAsJsonAsync("/todos", new { title = "Alt", dueDate = yesterday });
++        await _client.PostAsJsonAsync("/todos", new { title = "Neu", dueDate = "2999-01-01" });
++        await _client.PostAsJsonAsync("/todos", new { title = "Ohne" });
++        var overdue = await _client.GetFromJsonAsync<List<Todo>>("/todos?overdue=true");
++        Assert.Equal(["Alt"], overdue!.Select(t => t.Title).ToArray());
++        var rest = await _client.GetFromJsonAsync<List<Todo>>("/todos?overdue=false");
++        Assert.Equal(["Neu", "Ohne"], rest!.Select(t => t.Title).ToArray());
++        Assert.Equal(HttpStatusCode.BadRequest, (await _client.GetAsync("/todos?overdue=foo")).StatusCode);
++    }
++
++    [Fact]
++    public async Task PatchWithNullBodyIsBadRequest()
++    {
++        var res = await _client.PatchAsync("/todos/1", new StringContent("null", Encoding.UTF8, "application/json"));
++        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
++    }
++
++    [Fact]
++    public async Task ListPageFormatsDueDatesInvariantlyRegardlessOfCulture()
++    {
++        var previous = CultureInfo.DefaultThreadCurrentCulture;
++        CultureInfo.DefaultThreadCurrentCulture = new CultureInfo("th-TH"); // Buddhist calendar: year 2569
++        try
++        {
++            var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
++            await _client.PostAsJsonAsync("/todos", new { title = "Alt", dueDate = yesterday });
++            var html = await (await _client.GetAsync("/")).Content.ReadAsStringAsync();
++            Assert.Contains($"data-testid=\"todo-due-date\">{yesterday}<", html);
++        }
++        finally
++        {
++            CultureInfo.DefaultThreadCurrentCulture = previous;
++        }
++    }
++
+     [Fact]
+     public async Task AnUnknownIdIsNotFound()
+     {
+@@ -62,4 +137,26 @@ public class TodoApiTests : IDisposable
+         Assert.Contains("data-testid=\"todo-list\"", html);
+         Assert.Contains("Milch kaufen", html);
+     }
++
++    [Fact]
++    public async Task ListPageShowsDueDateOverdueMarkerAndToggle()
++    {
++        var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd");
++        await _client.PostAsJsonAsync("/todos", new { title = "Alt", dueDate = yesterday });
++        await _client.PostAsJsonAsync("/todos", new { title = "Neu", dueDate = "2999-01-01" });
++        var html = await (await _client.GetAsync("/")).Content.ReadAsStringAsync();
++        Assert.Contains("data-testid=\"only-overdue\"", html);
++        Assert.Contains($"data-testid=\"todo-due-date\">{yesterday}<", html);
++        Assert.Contains("data-testid=\"todo-overdue\">überfällig<", html);
++        Assert.Contains("data-testid=\"todo-due-date\">2999-01-01<", html);
++        Assert.Equal(1, CountOccurrences(html, "data-testid=\"todo-overdue\""));
++    }
++
++    private static int CountOccurrences(string haystack, string needle)
++    {
++        var count = 0;
++        for (var i = haystack.IndexOf(needle, StringComparison.Ordinal); i >= 0; i = haystack.IndexOf(needle, i + needle.Length, StringComparison.Ordinal))
++            count++;
++        return count;
++    }
+ }
+diff --git a/tests/DemoTodo.Tests/TodoStoreTests.cs b/tests/DemoTodo.Tests/TodoStoreTests.cs
+index 25b31fb..ffd4062 100644
+--- a/tests/DemoTodo.Tests/TodoStoreTests.cs
++++ b/tests/DemoTodo.Tests/TodoStoreTests.cs
+@@ -1,4 +1,5 @@
+ using System.ComponentModel.DataAnnotations;
++using System.Text.Json.Nodes;
+ 
+ namespace DemoTodo.Tests;
+ 
+@@ -10,8 +11,30 @@ public class TodoStoreTests
+         var store = new TodoStore();
+         store.Add(new NewTodo("A"));
+         var todo = store.Add(new NewTodo("  B  "));
+-        Assert.Equal(new Todo(2, "B", false), todo);
+-        Assert.Equal([new Todo(1, "A", false), todo], store.List());
++        Assert.Equal(new Todo(2, "B", false, null), todo);
++        Assert.Equal([new Todo(1, "A", false, null), todo], store.List());
++    }
++
++    [Fact]
++    public void AddsTodosWithAnOptionalDueDate()
++    {
++        var store = new TodoStore();
++        var without = store.Add(new NewTodo("A"));
++        var withDue = store.Add(new NewTodo("B", new DateOnly(2027, 1, 15)));
++        Assert.Equal(new Todo(1, "A", false, null), without);
++        Assert.Equal(new Todo(2, "B", false, new DateOnly(2027, 1, 15)), withDue);
++    }
++
++    [Fact]
++    public void OverdueIsTrueOnlyForUnfinishedTodosWithADueDateBeforeTodayUtc()
++    {
++        var today = DateOnly.FromDateTime(DateTime.UtcNow);
++        var past = new Todo(1, "A", false, today.AddDays(-1));
++        Assert.True(past.Overdue);
++        Assert.False((past with { DueDate = today }).Overdue);
++        Assert.False((past with { DueDate = today.AddDays(1) }).Overdue);
++        Assert.False((past with { Done = true }).Overdue);
++        Assert.False(new Todo(2, "B", false, null).Overdue);
+     }
+ 
+     [Fact]
+@@ -25,7 +48,32 @@ public class TodoStoreTests
+     {
+         var store = new TodoStore();
+         var todo = store.Add(new NewTodo("A"));
+-        Assert.Equal(todo with { Done = true }, store.Update(todo.Id, new TodoPatch(null, true)));
+-        Assert.Null(store.Update(42, new TodoPatch("B", null)));
++        Assert.Equal(todo with { Done = true }, store.Update(todo.Id, new TodoPatch(null, true, null, false)));
++        Assert.Null(store.Update(42, new TodoPatch("B", null, null, false)));
++    }
++
++    [Fact]
++    public void PatchSetsChangesAndClearsTheDueDate()
++    {
++        var store = new TodoStore();
++        var todo = store.Add(new NewTodo("A", new DateOnly(2027, 1, 15)));
++        Assert.Equal(new DateOnly(2027, 1, 15), store.Update(todo.Id, new TodoPatch(null, null, null, false))!.DueDate);
++        Assert.Equal(new DateOnly(2027, 2, 1), store.Update(todo.Id, new TodoPatch(null, null, new DateOnly(2027, 2, 1), true))!.DueDate);
++        Assert.Null(store.Update(todo.Id, new TodoPatch(null, null, null, true))!.DueDate);
++        Assert.Null(store.Update(42, new TodoPatch(null, null, null, false)));
++    }
++
++    [Fact]
++    public void PatchFromJsonDistinguishesAbsentNullAndInvalidDueDate()
++    {
++        var absent = TodoPatch.FromJson(JsonNode.Parse("""{"done": true}""")!.AsObject());
++        Assert.False(absent.DueDateProvided);
++        var cleared = TodoPatch.FromJson(JsonNode.Parse("""{"dueDate": null}""")!.AsObject());
++        Assert.True(cleared.DueDateProvided);
++        Assert.Null(cleared.DueDate);
++        var set = TodoPatch.FromJson(JsonNode.Parse("""{"dueDate": "2027-02-01"}""")!.AsObject());
++        Assert.Equal(new DateOnly(2027, 2, 1), set.DueDate);
++        Assert.Throws<ValidationException>(() => TodoPatch.FromJson(JsonNode.Parse("""{"dueDate": "nonsense"}""")!.AsObject()));
++        Assert.Throws<ValidationException>(() => TodoPatch.FromJson(JsonNode.Parse("""{"dueDate": 42}""")!.AsObject()));
+     }
+ }

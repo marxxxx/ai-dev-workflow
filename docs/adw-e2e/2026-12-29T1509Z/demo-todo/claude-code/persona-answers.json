@@ -1,0 +1,6 @@
+[
+  {
+    "question": "Wie soll die Checkbox \"nur überfällige\" filtern: 1) über den API-Filter /todos?overdue=true (Empfehlung des Agenten), 2) in der Seite anhand des Feldes overdue, oder 3) die Seite rechnet selbst (vom Agenten verworfen)?",
+    "answer": "Variante 1, wie du empfohlen hast."
+  }
+]
