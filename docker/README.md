@@ -217,8 +217,8 @@ spaces work. No unrelated host path is mounted automatically.
 
 Without the launchers, any Dev Container client works on the project: `devcontainer up --workspace-folder .`
 (then `devcontainer exec`), or VS Code. The state volume `adw-state-<project>` keeps the logins;
-another project gets another one. A JetBrains IDE runs a container of its own on the same volumes: with
-docker-in-docker, run only one of the two at a time, as two daemons on one volume can corrupt it.
+another project gets another one. A JetBrains IDE runs a container of its own on the same volumes. Only the
+Docker data of docker-in-docker is per container (see below).
 
 ## Working on this repo in a container
 
@@ -462,8 +462,10 @@ remove the hardening from `runArgs` (`--cap-drop=ALL`, the `--cap-add=…` entri
 recreates the container. Remove it to turn the daemon off again.
 
 The daemon starts with the container (its entrypoint runs `dockerd` and waits up to 30 s until it answers).
-Its images, build cache and nested volumes persist in the volume `adw-dind-<project>` and survive
-rebuilds; `docker volume rm adw-dind-<project>` deletes them. The Feature works with Docker Desktop on Windows and with
+Its images, build cache and nested volumes persist in a volume of this container, `adw-dind-<id>`, and survive
+rebuilds. The id depends on the tool and the path of the checkout, so two containers of one project never run two daemons on
+one volume. Two JetBrains IDEs on one checkout are the exception: they probably compute the same id. `docker inspect <container>`
+shows the name; `docker volume rm <name>` deletes the data. The Feature works with Docker Desktop on Windows and with
 Docker Engine on Linux.
 
 **Security: this is root-equivalent.** The daemon runs in a *privileged* container, which also turns off the
@@ -566,7 +568,8 @@ docker unit tests, the Feature tests (`npm run test:features`), `verify-tools.sh
 (local executables, pinned versions, MCP and browser startup, with the network disabled), a
 `devcontainer up`/`exec` smoke on a fixture project (`docker/tests/devcontainer-smoke.mjs`: MCP server
 lists, Superpowers, logins kept in the state volume, a second start that changes no configuration,
-the seeded workspace volume, the read-only host `.git` and the outbox push) and the Serena C# check. In the .NET image curl and Chromium must load
+the seeded workspace volume, the read-only host `.git` and the outbox push), two containers of one project side by side,
+each with its own Docker (`docker/tests/dind-two-containers.mjs`), and the Serena C# check. In the .NET image curl and Chromium must load
 `https://localhost` with the trusted development certificate, and Serena must resolve cross-project
 C# references on an offline-restored fixture (`docker/tests/semantic-csharp.mjs`) in a fresh and then a reused
 home volume. The suites use disposable fixture projects and remove only their own volumes.

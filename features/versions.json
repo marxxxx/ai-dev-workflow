@@ -16,8 +16,8 @@
     "hash": "sha256:fa423abca407a1bc44caabc86e0c6625f3beefcd815d0f38261c6bc12eeff85c"
   },
   "docker-in-docker": {
-    "version": "1.0.2",
-    "hash": "sha256:0afc0391f3f5884ca93d634118b335d73732d96c6fe1790647b66345bd0adc62"
+    "version": "1.0.3",
+    "hash": "sha256:4b1bf1a2b30af63aa8b675925ac69f18b8d3c13d93bca40f6b487cb547de2fa9"
   },
   "dotnet-stack": {
     "version": "1.0.5",

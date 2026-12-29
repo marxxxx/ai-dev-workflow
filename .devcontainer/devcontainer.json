@@ -48,7 +48,6 @@
     "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
     "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind",
     "source=adw-state-ai-dev-workflow,target=/var/lib/adw/state,type=volume",
-    "source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly",
-    "source=adw-dind-ai-dev-workflow,target=/var/lib/docker,type=volume"
+    "source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly"
   ]
 }
