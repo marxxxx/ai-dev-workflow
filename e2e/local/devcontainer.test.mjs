@@ -421,6 +421,22 @@ test('removeDevcontainer repeats a step that Ctrl-C cut off, but not for ever', 
   }
 });
 
+test('removeDevcontainer repeats an inspect that Ctrl-C cut off: without it the volumes and the image would stay', () => {
+  // As Docker 29.8 ends it then: neither 130 nor a signal.
+  const cut = { status: 1, stdout: '[]\n', stderr: 'error during connect: Get "http://%2Fvar%2Frun%2Fdocker.sock/v1.56/containers/c1/json": context canceled' };
+  const idLabel = 'adw.e2e.trial=p1';
+  const volume = `adw-state-${devcontainerId(idLabel)}`;
+  let n = 1;
+  const r = recorder((cmd, args) => (args[0] !== 'inspect' ? null : n-- > 0 ? cut
+    : { status: 0, stdout: JSON.stringify([{ Config: { Image: 'vsc-work-0a1b-uid' }, Mounts: [{ Type: 'volume', Name: volume }] }]) }));
+  removeDevcontainer({ containerId: 'c1', idLabel, exec: r.exec, warn: () => assert.fail('no warning') });
+  assert.deepEqual(r.calls.map((c) => c.args.join(' ')).slice(1), ['inspect c1', 'inspect c1', 'rm -f -v c1', `volume rm ${volume}`, 'image rm vsc-work-0a1b-uid']);
+  // A container that is gone is no reason to ask again.
+  const none = recorder((cmd, args) => (args[0] === 'inspect' ? { status: 1, stdout: '[]\n', stderr: 'Error: No such object: c1' } : null));
+  removeDevcontainer({ containerId: 'c1', exec: none.exec, warn: () => assert.fail('no warning') });
+  assert.equal(none.calls.filter((c) => c.args[0] === 'inspect').length, 1);
+});
+
 test('removeDevcontainer repeats a compose down that Ctrl-C cut off while Docker looked for its plugins', () => {
   // As Docker 29.8 ends it then; a real failure is warned about once.
   for (const cut of [{ status: 125, stderr: "unknown shorthand flag: 'p' in -p" }, { status: 255, stderr: '' }]) {

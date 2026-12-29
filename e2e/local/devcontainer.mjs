@@ -274,7 +274,8 @@ export function removeDevcontainer({ containerId, composeProject, idLabel, check
   const id = idLabel ? devcontainerId(idLabel) : null;
   const volumes = new Set(); const images = new Set();
   for (const c of ids) {
-    const r = step(['inspect', c]);
+    // Cut off, it ends with 1 and `error during connect`; without its answer the volumes would stay.
+    const r = step(['inspect', c], (x) => x.status !== 0 && !gone(x));
     let info = [];
     try { info = r.status === 0 ? JSON.parse(String(r.stdout ?? '') || '[]') : []; } catch { /* nothing to collect */ }
     for (const i of info) {

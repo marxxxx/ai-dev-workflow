@@ -1,15 +1,16 @@
 // e2e/local/fixtures/interrupted-run.mjs <step> <report file>: `runE2e` with real signal handling, blocked in one step by a
 // child that ends on Ctrl-C the way Docker's client does in `docker exec`: status 0 and no output. Reports what ran at its exit.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { postVerify } from '../../lib/postverify.mjs';
+import { confirmAcceptance } from '../acceptance.mjs';
 import { runConversation } from '../answerer.mjs';
 import { runE2e } from '../cli.mjs';
 import { opts, project, stubs } from './run.mjs';
 
 const [step, report] = process.argv.slice(2);
-// The caller looks there for what the run left.
+// The caller looks there for what the run left, once the last exit hook ran; the project is there, too.
 process.env.TMPDIR = path.dirname(report);
 const root = project(step === 'own tests' ? { testCommand: 'npm test' } : {});
 const ran = [];
@@ -57,15 +58,22 @@ Object.assign(deps, {
 });
 // The own tests are a plain docker exec: the first with `bash -lc`.
 deps.exec = (cmd, args, o) => { if (args.includes('-lc')) { ran.push('own tests'); if (step === 'own tests') block(); } return exec(cmd, args, o); };
+// The real question on the terminal, which blocks nothing: it is asked when confirmAcceptance returns its promise.
+if (step === 'confirm') {
+  delete deps.prompt;
+  deps.confirmAcceptance = (a) => {
+    ran.push('confirm');
+    const confirmed = confirmAcceptance(a);
+    writeFileSync(`${report}.ready`, '');
+    return confirmed;
+  };
+}
 // The real ones: this is what the test is about.
 delete deps.onSignal;
 delete deps.exit;
 
-const files = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : []);
 process.on('exit', (code) => {
-  const written = files(path.join(root, '.adw/e2e')).map((f) => path.basename(f)).filter((f) => ['run.json', 'acceptance.json', 'review.json', 'own-tests.txt'].includes(f));
   const removed = s.exec.filter((c) => c.argv.includes('down')).length > 0;
-  rmSync(root, { recursive: true, force: true });
-  writeFileSync(report, JSON.stringify({ code, ran, written, removed, said: s.out.at(-1) }));
+  writeFileSync(report, JSON.stringify({ code, ran, root, removed, said: s.out.at(-1) }));
 });
 process.exit((await runE2e(opts(root, step === 'ticket' ? { ticketFile: null } : {}), deps)).code);

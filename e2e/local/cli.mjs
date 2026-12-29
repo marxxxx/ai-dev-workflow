@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { AGENT_HARNESSES, HARNESSES, callLlm, isInterrupt, InterruptError, settle, settled, throwIfInterrupted } from '../lib/llm.mjs';
+import { AGENT_HARNESSES, HARNESSES, callLlm, isInterrupt, settle, settled, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
 import { applyPostVerification, emptyOutcome } from '../lib/trial.mjs';
@@ -303,9 +303,7 @@ async function runPrepared({ opts, d, root, setup }) {
             const draft = await settled(() => d.draftAcceptance({ ticket: ticketText, answers: readAnswers(dir, texts.defaultAnswers), harness: config.answerer.harness,
               model: config.answerer.model, buildArgs: judges.buildArgs([config.answerer.harness]), name: `${judgeName}-acceptance`,
               checkout: work, timeoutMs: config.answerer.timeoutSec * 1000, run: runDocker }));
-            // A readline aborted by Ctrl-C rejects with an AbortError: that is an interrupt, not a failed draft.
-            const prompt = (q) => Promise.resolve(d.prompt(q)).catch((err) => { throw err?.code === 'ABORT_ERR' ? new InterruptError('SIGINT') : err; });
-            criteria = await d.confirmAcceptance({ draft: renderAcceptance(ticketText.title, draft), file: acceptanceFile, prompt });
+            criteria = await d.confirmAcceptance({ draft: renderAcceptance(ticketText.title, draft), file: acceptanceFile, prompt: d.prompt });
           } catch (err) {
             if (isInterrupt(err)) throw err;
             d.error(`! acceptance draft failed: ${err.message}`);

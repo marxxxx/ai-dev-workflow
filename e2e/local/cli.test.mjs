@@ -7,7 +7,6 @@ import path from 'node:path';
 import { COMPOSE_FILES, DEVCONTAINER_FILE, ENV_FILE, PROJECT_FILE } from '../../agent-src/lib/constants.mjs';
 import { fileURLToPath } from 'node:url';
 import { InterruptError } from '../lib/llm.mjs';
-import { confirmAcceptance } from './acceptance.mjs';
 import { USAGE, main, parseE2eArgs, runE2e, timestamp } from './cli.mjs';
 import { runSetup } from './setup.mjs';
 import { OPENCODE_LOGIN_HELP, composeProject, startSession } from './session.mjs';
@@ -407,17 +406,6 @@ test('runE2e: skipped acceptance criteria skip the verifier; the review runs wit
     const t = runJson(root).trials[0];
     assert.equal(t.acceptance, null);
     assert.deepEqual(t.review, { scope: 5 });
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('runE2e: Ctrl-C at the acceptance prompt (readline AbortError) aborts with 130 and leaves no draft', async () => {
-  const root = project();
-  try {
-    const s = stubs(root, { confirmAcceptance, prompt: async () => { throw Object.assign(new Error('Aborted with Ctrl+C'), { code: 'ABORT_ERR', name: 'AbortError' }); } });
-    assert.equal((await runE2e(opts(root), s.deps)).code, 130);
-    assert.equal(existsSync(path.join(root, '.adw/e2e/7/acceptance.md')), false);
-    assert.equal(s.calls.includes('postVerify'), false);
-    assert.doesNotMatch(s.out.join('\n'), /acceptance draft failed/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
