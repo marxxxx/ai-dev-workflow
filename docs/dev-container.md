@@ -64,6 +64,7 @@ Work in your favorite IDE and in the terminal on the same code, with the same lo
   Container**.
 - **JetBrains IDEs** (IntelliJ IDEA, Rider and others): open the project's `.devcontainer/devcontainer.json` as a Dev
   Container. The IDE starts a container of its own, which can run next to the one of `./adw.sh`.
+  If you publish ports with `appPort`, only one of the two can start, because a host port can be used once.
 
 The project in the container is a clone, so edits in your host folder do not appear there. Edit through the IDE's container
 window, and exchange commits as described below.

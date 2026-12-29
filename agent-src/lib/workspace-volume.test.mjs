@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  COMMIT_NOTE, LOGIN_NOTE, README_DOCKER, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE, dockerVolumeNote,
+  COMMIT_NOTE, LOGIN_NOTE, README_DOCKER, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE, dockerVolumeNote, fixedDockerNote,
   migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume,
 } from './workspace-volume.mjs';
 import { volumeSlug } from './identity.mjs';
@@ -69,7 +69,7 @@ test('devcontainer: a real file loses its masks and keeps every other byte', () 
 
 test('devcontainer: a file in the new shape stays, whatever its names are', () => {
   for (const text of [TARGET, TARGET.replaceAll('-x,', '-second-checkout,')]) {
-    assert.deepEqual(up(text), { text, changes: [], manual: [], reseed: false, hadVolume: false, relogin: false, dockerVolume: null });
+    assert.deepEqual(up(text), { text, changes: [], manual: [], reseed: false, hadVolume: false, relogin: false, dockerVolume: null, fixedDocker: null });
   }
 });
 
@@ -89,7 +89,7 @@ const DIND_FEATURE = '"ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:1.0.2": 
 const dindMount = (name) => `"source=adw-dind-${name},target=/var/lib/docker,type=volume"`;
 // What v0.49 wrote with docker-in-docker (here with a comment on the Docker volume).
 const v49 = (name = 'x', docker = dindMount(name)) => withFeatures(
-  dc(`\n    ${HOST},\n    ${OUTBOX},\n    ${STATE},\n    // docker\n    ${docker}\n  `, workspaceVolumeMount(name)), DIND_FEATURE);
+  dc(`\n    ${HOST},\n    ${OUTBOX},\n    ${STATE.replace('-x,', `-${name},`)},\n    // docker\n    ${docker}\n  `, workspaceVolumeMount(name)), DIND_FEATURE);
 
 test('devcontainer: the Docker volume of v0.49 goes, so each container has its own', () => {
   const r = up(v49());
@@ -105,6 +105,19 @@ test('devcontainer: a renamed project or checkout loses its Docker volume too', 
   for (const name of ['old-name', 'x-2']) assert.equal(up(v49(name)).dockerVolume, `adw-dind-${name}`);
   // The workspace is a volume of the user's: the project name still tells.
   assert.equal(up(v49().replace('adw-workspace-x', 'mine')).dockerVolume, 'adw-dind-x');
+  // Renamed as well: the name of the logins volume tells.
+  assert.equal(up(v49('old-name').replace('adw-workspace-old-name', 'mine')).dockerVolume, 'adw-dind-old-name');
+});
+
+test('devcontainer: the Docker volume goes also when the workspace stays as the user made it', () => {
+  const bind = 'source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached';
+  for (const text of [v49().replace(FIXED, bind), v49().replace(`  "workspaceMount": ${JSON.stringify(FIXED)},\n`, '')]) {
+    const r = up(text);
+    assert.deepEqual([r.dockerVolume, r.changes.length, r.manual.length], ['adw-dind-x', 1, 1], r.manual.join('\n'));
+    assert.deepEqual(parseJsonc(r.text, 'x').mounts, adwMounts('x', ['toolstack']));
+    assert.equal(parseJsonc(r.text, 'x').workspaceMount, parseJsonc(text, 'x').workspaceMount);
+    assert.deepEqual(up(r.text).changes, []);
+  }
 });
 
 test("devcontainer: the user's own Docker volume stays", () => {
@@ -113,7 +126,24 @@ test("devcontainer: the user's own Docker volume stays", () => {
     const text = v49('x', own);
     assert.deepEqual([up(text).text, up(text).dockerVolume], [text, null], own);
   }
+  // Only one that several containers would share is worth a warning.
+  assert.equal(up(v49('x', dindMount('shared'))).fixedDocker, 'adw-dind-shared');
+  const perContainer = v49('x', dindMount('${devcontainerId}')).replaceAll('adw-state-x', 'adw-state-${devcontainerId}');
+  assert.deepEqual([up(perContainer).text, up(perContainer).fixedDocker], [perContainer, null]);
 });
+
+test('migrateWorkspaceVolume: a Docker volume of the user that all containers share keeps its warning', () => withRepo((root) => {
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), v49('x', dindMount('shared')));
+  fs.mkdirSync(path.join(root, '.adw'));
+  const old = 'With the docker-in-docker Feature, run only one of the two containers at a time: two Docker daemons on one volume can corrupt it.';
+  const readme = `# x\n\n## Your code in the container\n\n${old}\n`;
+  fs.writeFileSync(path.join(root, README_FILE), readme);
+  assert.deepEqual(upgradeVolumes(root).notes, [fixedDockerNote('adw-dind-shared')]);
+  assert.equal(fs.readFileSync(path.join(root, README_FILE), 'utf8'), readme);
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), v49());
+  upgradeVolumes(root);
+  assert.ok(fs.readFileSync(path.join(root, README_FILE), 'utf8').includes(README_DOCKER));
+}));
 
 test('devcontainer: a volume of the user stays', () => {
   const ws = 'source=mine,target=/workspace,type=volume';

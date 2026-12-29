@@ -34,7 +34,8 @@ When the agent tests a change users can see, it commits one screenshot per check
 remove that line: it contradicts the skill.
 
 If you use Docker inside the container, `./adw.sh`, a JetBrains IDE and a second checkout of the project can now run at the same
-time: each container has its own Docker data. `upgrade` does it. Coming from v0.49, Docker starts with other data after that:
+time: each container has its own Docker data. (With ports published through `appPort`, still only one can run.) `upgrade` does it.
+Coming from v0.49, Docker starts with other data after that:
 images are pulled again, and you set up databases in it again. The old volume stays; `upgrade` prints how to remove it.
 
 ### v0.49: one workspace for the terminal and every IDE
