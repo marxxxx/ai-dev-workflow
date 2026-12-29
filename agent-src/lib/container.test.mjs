@@ -232,11 +232,10 @@ test('volumeSlug: names that lose letters stay apart, and come out the same on e
 test('devcontainerConfig: the workspace volume is the workspaceMount; mounts hold the git mounts and the Feature volumes', () => {
   const state = 'source=adw-state-demo,target=/var/lib/adw/state,type=volume';
   const dotnet = 'source=adw-dotnet-demo,target=/var/cache/adw/dotnet,type=volume';
-  const dind = 'source=adw-dind-demo,target=/var/lib/docker,type=volume';
   for (const [opts, volumes] of [
     [{ stack: 'node' }, [state]],
     [{ stack: 'dotnet' }, [state, dotnet]],
-    [{ stack: 'generic', dind: true }, [state, dind]],
+    [{ stack: 'generic', dind: true }, [state]], // the Feature's own volume, one per container
   ]) {
     const c = devcontainerConfig({ ...args, ...opts });
     assert.equal(c.workspaceMount, 'source=adw-workspace-demo,target=/workspace,type=volume');

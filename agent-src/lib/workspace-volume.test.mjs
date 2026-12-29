@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  COMMIT_NOTE, DIND_NOTE, LOGIN_NOTE, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE,
+  COMMIT_NOTE, LOGIN_NOTE, README_MOVED, UNPUSHED_NOTE, VOLUMES_NOTE, dockerVolumeNote,
   migrateDevcontainerText, migrateComposeText, migrateReadmeText, migrateWorkspaceVolume,
 } from './workspace-volume.mjs';
 import { volumeSlug } from './identity.mjs';
@@ -36,7 +36,7 @@ const dc = (mounts, workspaceMount = OLD_WORKSPACE_MOUNT) => `{
 const MASK = '{ "source": "adw-nm-${devcontainerId}-root", "target": "/workspace/node_modules", "type": "volume" }';
 
 const FIXED = workspaceVolumeMount('x');
-const [HOST, OUTBOX, STATE, DOTNET, DIND] = adwMounts('x', ['toolstack', 'dotnet-stack', 'docker-in-docker']).map((m) => JSON.stringify(m));
+const [HOST, OUTBOX, STATE, DOTNET] = adwMounts('x', ['toolstack', 'dotnet-stack']).map((m) => JSON.stringify(m));
 const OLD_WS = JSON.stringify(OLD_WORKSPACE_VOLUME_MOUNT);
 const up = (text) => migrateDevcontainerText(text, { volumeName: 'x' });
 // What v0.46 to v0.48 wrote (here with a comment on the host .git mount), and what it becomes.
@@ -69,20 +69,50 @@ test('devcontainer: a real file loses its masks and keeps every other byte', () 
 
 test('devcontainer: a file in the new shape stays, whatever its names are', () => {
   for (const text of [TARGET, TARGET.replaceAll('-x,', '-second-checkout,')]) {
-    assert.deepEqual(up(text), { text, changes: [], manual: [], reseed: false, hadVolume: false, relogin: false, sharesDocker: false });
+    assert.deepEqual(up(text), { text, changes: [], manual: [], reseed: false, hadVolume: false, relogin: false, dockerVolume: null });
   }
 });
 
 test('devcontainer: Feature volumes follow the installed Features', () => {
   const reg = 'ghcr.io/marxxxx/ai-dev-workflow';
   const mounts = (features) => parseJsonc(up(withFeatures(V48, features)).text, 'x').mounts.map((m) => JSON.stringify(m));
-  assert.deepEqual(mounts(`"${reg}/dotnet-stack:1.0.4": {}, "${reg}/docker-in-docker:1.0.1": {}`), [HOST, OUTBOX, STATE, DOTNET, DIND]);
+  assert.deepEqual(mounts(`"${reg}/dotnet-stack:1.0.4": {}, "${reg}/docker-in-docker:1.0.1": {}`), [HOST, OUTBOX, STATE, DOTNET]);
   assert.deepEqual(mounts(`"${reg}/dotnet-stack@sha256:${'a'.repeat(64)}": {}`), [HOST, OUTBOX, STATE, DOTNET]);
   assert.deepEqual(mounts(`\n // "${reg}/dotnet-stack:1.0.4": {}\n`), [HOST, OUTBOX, STATE]);
   // Added by hand after the upgrade: the next upgrade gives it the fixed volume, and asks for nothing else.
   const later = up(withFeatures(TARGET, `"${reg}/dotnet-stack:1.0.4": {}`));
   assert.ok(later.text.includes(DOTNET));
   assert.deepEqual([later.reseed, later.relogin], [false, false]);
+});
+
+const DIND_FEATURE = '"ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:1.0.2": {}';
+const dindMount = (name) => `"source=adw-dind-${name},target=/var/lib/docker,type=volume"`;
+// What v0.49 wrote with docker-in-docker (here with a comment on the Docker volume).
+const v49 = (name = 'x', docker = dindMount(name)) => withFeatures(
+  dc(`\n    ${HOST},\n    ${OUTBOX},\n    ${STATE},\n    // docker\n    ${docker}\n  `, workspaceVolumeMount(name)), DIND_FEATURE);
+
+test('devcontainer: the Docker volume of v0.49 goes, so each container has its own', () => {
+  const r = up(v49());
+  assert.deepEqual(parseJsonc(r.text, 'x').mounts, adwMounts('x', ['toolstack']));
+  assert.ok(r.text.includes('// docker'), 'the comment stays');
+  assert.deepEqual([r.dockerVolume, r.changes.length, r.reseed, r.relogin, r.manual], ['adw-dind-x', 1, false, false, []]);
+  assert.deepEqual(up(r.text).changes, []);
+  const crlf = up(v49().replace(/\n/g, '\r\n')).text;
+  assert.ok(!/(^|[^\r])\n/.test(crlf) && !crlf.includes('adw-dind-'), crlf);
+});
+
+test('devcontainer: a renamed project or checkout loses its Docker volume too', () => {
+  for (const name of ['old-name', 'x-2']) assert.equal(up(v49(name)).dockerVolume, `adw-dind-${name}`);
+  // The workspace is a volume of the user's: the project name still tells.
+  assert.equal(up(v49().replace('adw-workspace-x', 'mine')).dockerVolume, 'adw-dind-x');
+});
+
+test("devcontainer: the user's own Docker volume stays", () => {
+  for (const own of [dindMount('shared'), '"source=images,target=/var/lib/docker,type=volume"',
+    '{ "source": "images", "target": "/var/lib/docker", "type": "volume" }', '"source=adw-dind-x,target=/data,type=volume"']) {
+    const text = v49('x', own);
+    assert.deepEqual([up(text).text, up(text).dockerVolume], [text, null], own);
+  }
 });
 
 test('devcontainer: a volume of the user stays', () => {
@@ -340,13 +370,16 @@ test('migrateWorkspaceVolume: the cleanup note names the old volumes of this pro
   assert.ok(upgradeVolumes(root, { dockerRun: never }).files.length);
 }));
 
-test('migrateWorkspaceVolume: warns about two Docker daemons when the docker-in-docker volume becomes shared', () => withRepo((root) => {
-  const dind = '"ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:1.0.1": {}';
-  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), withFeatures(V48, dind));
-  assert.ok(upgradeVolumes(root).notes.includes(DIND_NOTE));
+test('migrateWorkspaceVolume: says once that Docker starts with other data, and names the old volume', () => withRepo((root) => {
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), v49());
+  assert.deepEqual(upgradeVolumes(root, { dryRun: true }).notes, [dockerVolumeNote('adw-dind-x')]);
+  assert.deepEqual(upgradeVolumes(root).notes, [dockerVolumeNote('adw-dind-x')]);
   assert.deepEqual(upgradeVolumes(root).notes, []);
-  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), V48);
-  assert.ok(!upgradeVolumes(root).notes.includes(DIND_NOTE));
+  assert.match(dockerVolumeNote('adw-dind-x'), /docker volume rm adw-dind-x(?![\w-])/);
+  // From v0.48 the Docker data stays where it is: nothing to say.
+  fs.writeFileSync(path.join(root, DEVCONTAINER_FILE), withFeatures(V48, DIND_FEATURE));
+  const { notes } = upgradeVolumes(root);
+  assert.ok(!notes.some((n) => n.includes('starts with other data')), notes.join('\n'));
 }));
 
 test('migrateWorkspaceVolume: updates an existing .adw/README.md, also when devcontainer.json is done; dryRun writes nothing', () => withRepo((root) => {

@@ -155,7 +155,8 @@ test('overrideConfig: image mode binds the trial checkout at /workspace and drop
 });
 
 test('overrideConfig: a trial gets none of the volumes the project shares', () => {
-  const base = { image: 'b', workspaceMount: workspaceVolumeMount('shop'), mounts: adwMounts('shop', ['toolstack', 'dotnet-stack', 'docker-in-docker']) };
+  const base = { image: 'b', workspaceMount: workspaceVolumeMount('shop'), mounts: [...adwMounts('shop', ['toolstack', 'dotnet-stack']),
+    'source=adw-dind-shop,target=/var/lib/docker,type=volume'] }; // the Docker volume as v0.49 wrote it
   const { config } = overrideConfig({ config: base, composeMode: false }, { tag: 't', checkout: '/runs/1/work' });
   assert.equal(config.workspaceMount, '');
   assert.deepEqual(config.mounts, [
