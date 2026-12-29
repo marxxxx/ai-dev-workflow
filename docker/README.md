@@ -566,7 +566,8 @@ docker unit tests, the Feature tests (`npm run test:features`), `verify-tools.sh
 (local executables, pinned versions, MCP and browser startup, with the network disabled), a
 `devcontainer up`/`exec` smoke on a fixture project (`docker/tests/devcontainer-smoke.mjs`: MCP server
 lists, Superpowers, logins kept in the state volume, a second start that changes no configuration,
-the seeded workspace volume, the read-only host `.git` and the outbox push) and the Serena C# check. In the .NET image curl and Chromium must load
+the seeded workspace volume, the read-only host `.git` and the outbox push), two containers of one project side by side,
+each with its own Docker (`docker/tests/dind-two-containers.mjs`), and the Serena C# check. In the .NET image curl and Chromium must load
 `https://localhost` with the trusted development certificate, and Serena must resolve cross-project
 C# references on an offline-restored fixture (`docker/tests/semantic-csharp.mjs`) in a fresh and then a reused
 home volume. The suites use disposable fixture projects and remove only their own volumes.
