@@ -6,6 +6,8 @@ import { OPENCODE_CREDENTIALS } from './secrets.mjs';
 export const HARNESSES = ['claude-code', 'codex', 'opencode'];
 export const AGENT_HARNESSES = [...HARNESSES, 'vibe'];
 export const TOOL_PROFILES = ['none', 'read', 'verify'];
+// Where the checkout is mounted, and the working directory: an image built by the Dev Container CLI has no WORKDIR.
+const WORKSPACE = '/workspace';
 
 export const REVIEW_ALLOWED_TOOLS = 'Read,Grep,Glob';
 export const REVIEW_DENIED_TOOLS = 'Bash,Edit,Write,NotebookEdit,Task,WebFetch,WebSearch';
@@ -33,8 +35,11 @@ function codexCommand({ model, tools, playwright }) {
   // `approve` pre-approves this server's tools: codex exec cannot ask, and cancels every unapproved MCP tool call.
   const browser = playwright ? ['-c', `mcp_servers.playwright.command="${PLAYWRIGHT[0]}"`, '-c', `mcp_servers.playwright.args=${JSON.stringify(PLAYWRIGHT.slice(1))}`,
     '-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'] : [];
+  // Like OPENCODE_DISABLE_PROJECT_CONFIG: the image trusts /workspace, so a call without tools (answerer, draft, probe)
+  // withdraws that, or the checkout's .codex/config.toml would set its model and instructions and start its MCP servers.
+  const neutral = tools === 'none' ? ['-c', `projects={"${WORKSPACE}"={trust_level="untrusted"}}`] : [];
   return { argv: ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt', ...(model ? ['-m', model] : []),
-    '-s', tools === 'none' ? 'read-only' : 'danger-full-access', ...browser, '-'], env: {} };
+    '-s', tools === 'none' ? 'read-only' : 'danger-full-access', ...neutral, ...browser, '-'], env: {} };
 }
 
 // OpenCode 2 config: `permissions` rules (last match wins) on top of its allow-everything base policy, MCP under mcp.servers.
@@ -195,7 +200,7 @@ const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
 function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }) {
   return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1',
     ...[...AUTH_ENV, ...envNames].flatMap((k) => ['-e', k]), ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
-    '-v', `${checkout}:/workspace${readOnly ? ':ro' : ''}`, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
+    '-v', `${checkout}:${WORKSPACE}${readOnly ? ':ro' : ''}`, '-w', WORKSPACE, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
 }
 
 // `docker run` of a prebuilt image (the Harbor task images, adw e2e's layer image).

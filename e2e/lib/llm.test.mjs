@@ -11,6 +11,8 @@ const fixture = (name) => readFileSync(path.join(import.meta.dirname, 'fixtures'
 const COMMON = ['claude', '-p', '--model', 'm', '--output-format', 'stream-json', '--verbose', '--setting-sources', 'user', '--strict-mcp-config'];
 const PW_JSON = '{"mcpServers":{"playwright":{"command":"playwright-mcp","args":["--headless","--browser","chromium","--isolated"]}}}';
 const CODEX = ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt'];
+// A call without tools is neutral: the checkout's .codex/config.toml (model, instructions, MCP servers) never loads.
+const CODEX_NEUTRAL = ['-c', 'projects={"/workspace"={trust_level="untrusted"}}'];
 const CODEX_PW = ['-c', 'mcp_servers.playwright.command="playwright-mcp"', '-c', 'mcp_servers.playwright.args=["--headless","--browser","chromium","--isolated"]'];
 const CODEX_PW_APPROVE = ['-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'];
 // A login mounted by adw e2e goes in through `opencode auth import` first (OpenCode 2 reads no auth.json into a new database).
@@ -42,7 +44,7 @@ test('claude-code one-shot argv per profile', () => {
 
 test('codex one-shot argv per profile: the prompt is stdin', () => {
   const cmd = (tools, o = {}) => oneShotCommand({ harness: 'codex', model: 'm', tools, ...o });
-  assert.deepEqual(cmd('none'), { argv: [...CODEX, '-m', 'm', '-s', 'read-only', '-'], env: {} });
+  assert.deepEqual(cmd('none'), { argv: [...CODEX, '-m', 'm', '-s', 'read-only', ...CODEX_NEUTRAL, '-'], env: {} });
   // bwrap (codex's read-only sandbox) needs user namespaces a container rarely has: the read-only mounts are the boundary.
   assert.deepEqual(cmd('read').argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', '-']);
   assert.deepEqual(cmd('verify', { playwright: true }).argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', ...CODEX_PW, ...CODEX_PW_APPROVE, '-']);
@@ -233,4 +235,16 @@ test('dockerRunArgs: the host ids for the dev remap, no AGENT_TOOLSTACK_ONLY, en
   for (const e of ['HOST_UID=1002', 'HOST_GID=1003']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   assert.ok(!args.join(' ').includes('AGENT_TOOLSTACK_ONLY'));
   assert.ok(!args.includes('--entrypoint'));
+});
+
+// An image built by the Dev Container CLI has no WORKDIR, and every prompt speaks of the current directory.
+test('dockerRunArgs: every call starts in the mounted checkout, read-only or with extra mounts', () => {
+  const build = dockerRunArgs({ image: 'img', uid: 1000, gid: 1000 });
+  for (const call of [{ readOnly: true }, { mounts: ['/d:/diff:ro'] }, {}]) {
+    const args = build({ name: 'n', checkout: '/c', argv: ARGV, ...call });
+    const at = args.indexOf('-w');
+    assert.equal(args[at + 1], '/workspace', JSON.stringify(call));
+    assert.ok(at > 0 && at < args.indexOf('img'), 'a docker flag, before the image');
+    assert.ok(args.includes(`/c:/workspace${call.readOnly ? ':ro' : ''}`));
+  }
 });
