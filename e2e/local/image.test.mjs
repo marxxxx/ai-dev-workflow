@@ -116,7 +116,7 @@ test('ensureE2eImage gives the devcontainer build a private user data folder and
     if (fail) assert.throws(() => ensureE2eImage({ ...opts, exec }), /npx build failed/);
     else ensureE2eImage({ ...opts, exec });
     assert.ok(folder, '--user-data-folder is passed');
-    assert.equal(mode, 0o700);
+    if (process.platform !== 'win32') assert.equal(mode, 0o700); // no POSIX modes on Windows
     assert.equal(existsSync(folder), false, 'removed after the build');
   }
 });

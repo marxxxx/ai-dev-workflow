@@ -530,7 +530,7 @@ test('stepLogins: no project dev container means no up and no question, also for
     const asked = [];
     const state = await runLogins(f, {}, ttyPrompter('y', asked));
     // Only the lookup by the label `up` finds the project's container by; `up` would build and start one.
-    assert.deepEqual(f.calls.map(([cmd, a]) => [cmd, a.slice(0, 4)]), [['docker', ['ps', '-aq', '--filter', `label=devcontainer.local_folder=${f.root}`]]]);
+    assert.deepEqual(f.calls.map(([cmd, a]) => [cmd, a.slice(0, 4)]), [['docker', ['ps', '-aq', '--filter', `label=devcontainer.local_folder=${f.root.replace(/^[A-Z]:/, (drive) => drive.toLowerCase())}`]]]);
     assert.deepEqual(asked, []);
     assert.equal(state.creds.missing.length, 1);
     assert.equal(state.fallbackHome, null);

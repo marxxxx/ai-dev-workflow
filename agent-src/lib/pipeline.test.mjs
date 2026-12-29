@@ -55,24 +55,24 @@ test('azure-devops backend emits .mcp.json with the pinned ADO server', () => {
 });
 
 const ADW_PATHS = [
-  path.join('.claude', 'skills', 'adw', 'SKILL.md'),
-  path.join('.agents', 'skills', 'adw', 'SKILL.md'),
-  path.join('.agents', 'skills', 'adw', 'agents', 'openai.yaml'),
-  path.join('.opencode', 'skills', 'adw', 'SKILL.md'),
+  path.posix.join('.claude', 'skills', 'adw', 'SKILL.md'),
+  path.posix.join('.agents', 'skills', 'adw', 'SKILL.md'),
+  path.posix.join('.agents', 'skills', 'adw', 'agents', 'openai.yaml'),
+  path.posix.join('.opencode', 'skills', 'adw', 'SKILL.md'),
 ];
 
 const ADR_PATHS = [
-  path.join('.claude', 'skills', 'adr', 'SKILL.md'),
-  path.join('.agents', 'skills', 'adr', 'SKILL.md'),
-  path.join('.agents', 'skills', 'adr', 'agents', 'openai.yaml'),
-  path.join('.opencode', 'skills', 'adr', 'SKILL.md'),
+  path.posix.join('.claude', 'skills', 'adr', 'SKILL.md'),
+  path.posix.join('.agents', 'skills', 'adr', 'SKILL.md'),
+  path.posix.join('.agents', 'skills', 'adr', 'agents', 'openai.yaml'),
+  path.posix.join('.opencode', 'skills', 'adr', 'SKILL.md'),
 ];
 
 const ARCHITECTURE_PATHS = [
-  path.join('.claude', 'skills', 'architecture', 'SKILL.md'),
-  path.join('.agents', 'skills', 'architecture', 'SKILL.md'),
-  path.join('.agents', 'skills', 'architecture', 'agents', 'openai.yaml'),
-  path.join('.opencode', 'skills', 'architecture', 'SKILL.md'),
+  path.posix.join('.claude', 'skills', 'architecture', 'SKILL.md'),
+  path.posix.join('.agents', 'skills', 'architecture', 'SKILL.md'),
+  path.posix.join('.agents', 'skills', 'architecture', 'agents', 'openai.yaml'),
+  path.posix.join('.opencode', 'skills', 'architecture', 'SKILL.md'),
 ];
 
 test('renderAll emits only the adw, adr and architecture skills plus the ticketing and cost includes', () => {
@@ -90,10 +90,10 @@ test('the workflow skill is named adw, triggered by /adw or $adw, and nothing is
   try {
     const outputs = renderAll(root);
     assert.deepEqual(outputs.filter((o) => o.path.includes('agent-dev')).map((o) => o.path), []);
-    const skill = outputs.find((o) => o.path === path.join('.claude', 'skills', 'adw', 'SKILL.md')).content;
+    const skill = outputs.find((o) => o.path === path.posix.join('.claude', 'skills', 'adw', 'SKILL.md')).content;
     assert.match(skill, /^name: adw$/m);
     assert.match(skill, /^description: .*\/adw or \$adw/m);
-    const yaml = outputs.find((o) => o.path === path.join('.agents', 'skills', 'adw', 'agents', 'openai.yaml')).content;
+    const yaml = outputs.find((o) => o.path === path.posix.join('.agents', 'skills', 'adw', 'agents', 'openai.yaml')).content;
     assert.match(yaml, /\$adw/);
     assert.doesNotMatch(yaml, /agent-dev|Agent Dev/);
   } finally {
@@ -332,7 +332,7 @@ test('azure-devops backend emits Codex project-local ADO MCP config', () => {
     });
 
     const outputs = renderAll(root);
-    const codexConfig = outputs.find((o) => o.path === path.join('.codex', 'config.toml'));
+    const codexConfig = outputs.find((o) => o.path === path.posix.join('.codex', 'config.toml'));
     assert.ok(codexConfig, '.codex/config.toml should be produced for azure-devops');
     assert.match(codexConfig.content, /# BEGIN ai-dev-workflow managed mcp_servers\.ado/);
     assert.match(codexConfig.content, /\[mcp_servers\.ado\]/);
@@ -378,7 +378,7 @@ test('azure-devops Codex MCP config preserves unrelated TOML and replaces ado on
     ].join('\n'));
 
     const outputs = renderAll(root);
-    const codexConfig = outputs.find((o) => o.path === path.join('.codex', 'config.toml'));
+    const codexConfig = outputs.find((o) => o.path === path.posix.join('.codex', 'config.toml'));
     assert.ok(codexConfig);
     assert.match(codexConfig.content, /model = "gpt-5-codex"/);
     assert.match(codexConfig.content, /\[mcp_servers\.context7\]\nurl = "https:\/\/mcp\.context7\.com\/mcp"/);
@@ -516,7 +516,7 @@ test('generate writes the launchers and check reports a stale one', () => {
     console.error = () => {};
     try {
       writeAll(renderAll(root), root);
-      assert.equal(fs.statSync(path.join(root, LAUNCHERS.sh)).mode & 0o111, 0o111);
+      if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(root, LAUNCHERS.sh)).mode & 0o111, 0o111);
       assert.equal(checkAll(renderAll(root), root), 0);
       fs.appendFileSync(path.join(root, LAUNCHERS.mjs), '// edited\n');
       assert.equal(checkAll(renderAll(root), root), 1);
@@ -537,7 +537,7 @@ const ADO_CONFIG = {
   git: { prTarget: 'main' },
 };
 
-const VIBE_TOML = path.join('.vibe', 'config.toml');
+const VIBE_TOML = path.posix.join('.vibe', 'config.toml');
 const VIBE_BLOCK = [
   '# BEGIN ai-dev-workflow managed mcp_servers ado',
   '[[mcp_servers]]',
@@ -619,7 +619,7 @@ test('a managed ado block without its END marker leaves the Codex and Vibe confi
     fs.writeFileSync(path.join(root, '.codex', 'config.toml'), codex);
     const outputs = renderAll(root);
     const vibeOut = outputs.find((o) => o.path === VIBE_TOML);
-    const codexOut = outputs.find((o) => o.path === path.join('.codex', 'config.toml'));
+    const codexOut = outputs.find((o) => o.path === path.posix.join('.codex', 'config.toml'));
     assert.equal(vibeOut.content, vibe);
     assert.match(vibeOut.note, /\.vibe\/config\.toml has adw's BEGIN marker without its END marker/);
     assert.equal(codexOut.content, codex);
@@ -717,7 +717,7 @@ test('azure-devops merged files are owned by claude-code and codex', () => {
     writeProject(root, ADO_CONFIG);
     const outputs = renderAll(root);
     assert.deepEqual(outputs.find((o) => o.path === '.mcp.json').owners, ['claude-code']);
-    assert.deepEqual(outputs.find((o) => o.path === path.join('.codex', 'config.toml')).owners, ['codex']);
+    assert.deepEqual(outputs.find((o) => o.path === path.posix.join('.codex', 'config.toml')).owners, ['codex']);
   } finally { cleanup(); }
 });
 
@@ -872,7 +872,7 @@ test('removeUnselected lists a merged file only while it holds the ado entry', (
     fs.writeFileSync(path.join(root, '.vibe/config.toml'), '[[mcp_servers]]\nname = "ado"\n');
     assert.deepEqual(removeUnselected(unselected, root).merged, ['.mcp.json'], 'a user-written ado is not adw\'s');
     fs.writeFileSync(path.join(root, '.vibe/config.toml'), VIBE_BLOCK + '\n');
-    assert.deepEqual(removeUnselected(unselected, root).merged.sort(), ['.mcp.json', path.join('.vibe', 'config.toml')].sort());
+    assert.deepEqual(removeUnselected(unselected, root).merged.sort(), ['.mcp.json', path.posix.join('.vibe', 'config.toml')].sort());
   } finally { cleanup(); }
 });
 
@@ -912,9 +912,9 @@ test('adw reads its own harness\'s show-me copy', () => {
   try {
     const outputs = renderAll(root);
     const body = (p) => outputs.find((o) => o.path === p).content;
-    assert.match(body(path.join('.claude', 'skills', 'adw', 'SKILL.md')), /\.claude\/skills\/show-me\/SKILL\.md/);
+    assert.match(body(path.posix.join('.claude', 'skills', 'adw', 'SKILL.md')), /\.claude\/skills\/show-me\/SKILL\.md/);
     for (const dir of ['.agents', '.opencode']) {
-      const p = path.join(dir, 'skills', 'adw', 'SKILL.md');
+      const p = path.posix.join(dir, 'skills', 'adw', 'SKILL.md');
       const found = outputs.find((o) => o.path === p);
       assert.ok(found, `${p} is rendered`);
       assert.match(found.content, /\.agents\/skills\/show-me\/SKILL\.md/);

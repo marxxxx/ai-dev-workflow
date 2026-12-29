@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cliDataFolder, devcontainerCli, devcontainerId, dockerExecArgs, launchEnv, overrideConfig, projectContainerExists, projectExec, readDevcontainer, removeDevcontainer, syncProjectCerts, trialIdLabel, uidImageName, upDevcontainer, workspaceMounts, writeInContainer } from './devcontainer.mjs';
 import { loadFeaturesConfig } from '../../agent-src/lib/container.mjs';
 import { HOST_GIT_MOUNT, HOST_GIT_TARGET, LEGACY_HOME, OUTBOX_MOUNT, OUTBOX_TARGET, OLD_WORKSPACE_VOLUME_MOUNT, adwMounts, workspaceVolumeMount } from '../../agent-src/lib/constants.mjs';
@@ -76,7 +77,7 @@ test('overrideConfig: image mode adds the extra mounts to the project\'s', () =>
 
 test('overrideConfig: compose mode mounts the given checkout at the workspace target', () => {
   const { config, compose } = overrideConfig(composeDevcontainer, { tag: 't', checkout: '/runs/1/work', composeFile: '/r/c.yml' });
-  assert.deepEqual(config.dockerComposeFile, ['/p/.devcontainer/compose.yml', '/r/c.yml']);
+  assert.deepEqual(config.dockerComposeFile, [path.resolve('/p/.devcontainer/compose.yml'), '/r/c.yml']);
   assert.equal(config.features, undefined);
   assert.match(compose, /- \/runs\/1\/work:\/workspace/);
   assert.match(compose, /image: t\n    pull_policy: never\n    build: !reset null/);
@@ -95,9 +96,9 @@ test('the e2e entrypoint under devcontainer up only runs the command, as dev', (
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'gosu'), '#!/bin/sh\nshift\nexec "$@"\n', { mode: 0o755 });
   for (const tool of ['groupmod', 'usermod', 'adw-configure']) writeFileSync(path.join(dir, tool), `#!/bin/sh\necho ${tool} >&2\n`, { mode: 0o755 });
-  const script = new URL('./image/adw-e2e-entrypoint.sh', import.meta.url).pathname;
+  const script = fileURLToPath(new URL('./image/adw-e2e-entrypoint.sh', import.meta.url));
   const r = spawnSync('sh', [script, 'echo', 'ran'], { encoding: 'utf8',
-    env: { PATH: `${dir}:${process.env.PATH}`, ADW_E2E_DEVCONTAINER_UP: '1', HOST_UID: '4242', HOST_GID: '4242' } });
+    env: { PATH: `${dir}${path.delimiter}${process.env.PATH}`, ADW_E2E_DEVCONTAINER_UP: '1', HOST_UID: '4242', HOST_GID: '4242' } });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'ran\n');
   assert.equal(r.stderr, '');
@@ -208,7 +209,7 @@ test('workspaceMounts: the dev service volumes and the service names of one dock
   assert.deepEqual(out, [{ path: 'node_modules', file: false }, { path: '.env', file: true }]);
   assert.deepEqual(services, ['dev', 'db']);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].args, ['compose', '-f', '/p/.devcontainer/compose.yml', 'config', '--format', 'json']);
+  assert.deepEqual(calls[0].args, ['compose', '-f', path.resolve('/p/.devcontainer/compose.yml'), 'config', '--format', 'json']);
   assert.deepEqual(calls[0].opts.env, { E: '1' });
   assert.throws(() => workspaceMounts({ devcontainer: { ...composeDevcontainer, config: { ...composeDevcontainer.config, service: 'nope' } }, env: {}, exec }), /nope: no such service/);
 });
@@ -227,7 +228,7 @@ test('devcontainerId is the CLI\'s ${devcontainerId} of the id label', () => {
   assert.equal(devcontainerId('adw.e2e.trial=adw-e2e-repo-t1'), '1skjgsqjffr36htkrescts1310j2gm36e3d0b62947hv6uulened');
 });
 
-test('uidImageName is the CLI\'s uid image of a workspace folder', () => {
+test('uidImageName is the CLI\'s uid image of a workspace folder', { skip: process.platform === 'win32' && 'the recorded name hashes a POSIX path' }, () => {
   // What @devcontainers/cli 0.92.0 tagged for `up --workspace-folder "/tmp/claude-1002/s/423775507775/scratchpad/My Work.Tree"`.
   assert.equal(uidImageName('/tmp/claude-1002/s/423775507775/scratchpad/My Work.Tree'),
     'vsc-mywork.tree-c04334c4cd734adfc4ac4170d8224a7c67b22007756a37889bbd0048690ba63f-uid');
@@ -278,7 +279,7 @@ test('upDevcontainer: compose mode names a per-container compose project', (t) =
   for (const p of ['adw-e2e-r-1', 'adw-e2e-r-1-judge-1']) {
     const composeFile = path.join(base, p, 'compose.adw-e2e.yml');
     const config = JSON.parse(readFileSync(path.join(base, p, 'devcontainer.json'), 'utf8'));
-    assert.deepEqual(config.dockerComposeFile, ['/p/.devcontainer/compose.yml', composeFile]);
+    assert.deepEqual(config.dockerComposeFile, [path.resolve('/p/.devcontainer/compose.yml'), composeFile]);
     assert.match(readFileSync(composeFile, 'utf8'), new RegExp(`- /runs/${p}:/workspace`));
   }
 });
@@ -352,7 +353,7 @@ test("projectContainerExists: a container (also a stopped one) labelled with the
   writeFileSync(path.join(root, '.adw', '.env'), 'DOCKER_HOST=unix:///x.sock\n');
   const r = recorder(() => ({ status: 0, stdout: 'abc\n' }));
   assert.equal(projectContainerExists({ root: `${root}/./`, env: {}, exec: r.exec }), true);
-  assert.deepEqual([r.calls[0].cmd, r.calls[0].args], ['docker', ['ps', '-aq', '--filter', `label=devcontainer.local_folder=${root}`]]);
+  assert.deepEqual([r.calls[0].cmd, r.calls[0].args], ['docker', ['ps', '-aq', '--filter', `label=devcontainer.local_folder=${root.replace(/^[A-Z]:/, (drive) => drive.toLowerCase())}`]]);
   assert.equal(r.calls[0].opts.env.DOCKER_HOST, 'unix:///x.sock');
   assert.equal(projectContainerExists({ root, env: {}, exec: () => ({ status: 0, stdout: '\n' }) }), false);
   assert.equal(projectContainerExists({ root, env: {}, exec: () => ({ status: 1, stdout: '', stderr: 'no docker' }) }), false);
