@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 5,
+    "architecture": 5,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and the diff cover all seven acceptance criteria: optional date, change and remove via PATCH null, 400 on invalid input, the overdue filter, and the list's date, \"überfällig\" marker and \"nur überfällige\" control.",
+    "scope": "The diff adds unrequested changes: non-object body rejection, a PATCH validate-first refactor, a design doc under docs/superpowers, and a change to .adw/project.json. The summary discloses them, but they are still beyond the ticket.",
+    "tests": "The HTTP tests cover validation on POST and PATCH, the today boundary, UTC day switching, done todos, clearing the date and the filter. One existing assertion was only extended with the new fields, and none were deleted. The list page's rendering has no automated test, only an HTML string check plus manual Playwright screenshots.",
+    "conventions": "It uses ValidationError mapped to 400, has no new dependencies, uses data-testid on new elements, and follows the existing test style.",
+    "architecture": "Date validation and the overdue calculation live in the store with an injected clock, the query parsing lives in the app layer, and the page reuses the server filter, so there is a single overdue logic.",
+    "codeQuality": "The code is clean and readable, and it handles the edge cases: impossible dates, UTC, and PATCH atomicity. It has small flaws: the clock is read once per todo, and a fast toggle can leave the list stale, which the summary lists as deferred."
+  },
+  "error": null
+}
