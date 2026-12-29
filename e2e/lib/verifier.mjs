@@ -12,7 +12,7 @@ How to work:
 - Read the "End-to-end testing" section of AGENTS.md. It says how to start the app, how to check that it is ready, its base URL and how to stop it. Start the app exactly as described there.
 - Create all test data yourself through the running app (its HTTP API or its pages).
 - You may read the code and run \`git diff origin/main...HEAD\` only to learn how to exercise a feature: endpoints, parameters, field names, controls. Judge strictly by what the running app does, measured against the criteria, never by what the code, its comments or its tests claim.
-- Check HTTP behaviour with curl. Check pages with the Playwright browser tools (browser_navigate, browser_snapshot, browser_click, ...); load or reload a page after creating its data. A criterion about a page is decided only from the page opened in the browser, never from its source or the API, so open every such page before you answer.
+- Check HTTP behaviour with curl. Check pages with the Playwright browser tools (browser_navigate, browser_snapshot, browser_click, ...); load or reload a page after creating its data. What a page shows or does is decided only from the page opened in the browser, never from its source or the API, so open every page a criterion is about before you answer.
 - "Today" is the current date in UTC: run \`date -u +%F\`.
 - A criterion passes only if you observed the behaviour yourself. If you cannot find a way to exercise it, it fails.
 - Never change repository files, never commit, and never save screenshots inside the repository.
