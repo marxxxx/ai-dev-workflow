@@ -117,10 +117,13 @@ test('buildProject commits what a customer has; answers, criteria and local Feat
   // The checkout the agent gets: none of the simulated user's or the judges' texts, in the tree or the history.
   const { work } = createSandbox({ root, baseCommit: git(root, 'rev-parse', 'HEAD').trim(), ticket: 1, ticketText, trialDir: path.join(tmp, 'trial'), agentHarness: 'codex' });
   assert.equal(existsSync(path.join(work, '.adw', 'e2e')), false);
-  const secret = ['nur überfällige', 'Freigegeben, wenn', 'What you actually want', 'You are Petra'];
+  const secret = { 'nur überfällige': 'acceptance-criteria.md', 'Freigegeben, wenn': 'answers.json', 'What you actually want': 'briefing.md', 'You are Petra': 'persona.md' };
   const texts = walk(work).filter((f) => !f.includes(`${path.sep}.git${path.sep}`)).map((f) => readFileSync(f, 'utf8'));
   const history = git(work, 'log', '--all', '-p', '--format=');
-  for (const s of secret) assert.equal([...texts, history].some((t) => t.includes(s)), false, s);
+  for (const [s, source] of Object.entries(secret)) {
+    assert.ok(readFileSync(shared(source), 'utf8').includes(s), `${source} no longer says "${s}": look for a text it has`);
+    assert.equal([...texts, history].some((t) => t.includes(s)), false, s);
+  }
 }));
 
 test('buildProject stops when show-me could not be installed: the trial would fail for a reason that is not the agent\'s', () => withTmp((tmp) => {

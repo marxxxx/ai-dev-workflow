@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as metrics from '../lib/metrics.mjs';
 import { ccusageUsage } from '../lib/ccusage.mjs';
+import { redactStrings } from '../lib/secrets.mjs';
 import { emptyOutcome, rewardOf } from '../lib/trial.mjs';
 import { summarizeTrials } from '../lib/summary.mjs';
 import { renderCompare, renderRunReport } from '../lib/report.mjs';
@@ -58,15 +59,16 @@ export function localFingerprint({ root = PACKAGE_ROOT, image, imageId, e2eImage
 }
 
 // A run that asked the human is no baseline: its answers were not yet all stored. Nor is one with a failed judge.
-// `error` is the failure that aborted the run, if any.
-export function writeRun({ runDir, ticket, fingerprint, trials, aborted, error = null }) {
-  const run = {
+// `error` is the failure that aborted the run, if any. `redact` (text → text) goes over every string of the run, which both
+// files and the returned run get: the trials quote CLI output and the judges.
+export function writeRun({ runDir, ticket, fingerprint, trials, aborted, error = null, redact = (text) => text }) {
+  const run = redactStrings({
     schema: 2, local: true, task: `#${ticket}`, harness: fingerprint.roles.agent.harness,
     ...(aborted ? { aborted } : {}), ...(error ? { error } : {}), comparable: !aborted && trials.every((t) => t.humanAsked === 0 && !t.judgeFailed),
     humanAsked: trials.reduce((a, t) => a + (t.humanAsked ?? 0), 0), nudged: trials.reduce((a, t) => a + (t.nudged ?? 0), 0), selfJudged: selfJudged(fingerprint.roles),
     fingerprint, calibration: null, config: { model: fingerprint.roles.agent.model ?? 'default' },
     trials, summary: summarizeTrials(trials),
-  };
+  }, redact);
   mkdirSync(runDir, { recursive: true });
   writeJson(path.join(runDir, 'run.json'), run);
   writeFileSync(path.join(runDir, 'report.md'), renderRunReport(run));

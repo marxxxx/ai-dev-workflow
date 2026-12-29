@@ -57,10 +57,10 @@ export function createMountPoints(dir, mountPoints) {
 const DEFAULT_DEPS = { checkoutBundle, runVerifier, runReview };
 
 // `onTranscript(kind, text)` receives each judge's raw CLI output ('verifier', 'review'), so its verdict can be traced.
-// `buildArgs` (llm.mjs dockerRunArgs, or judges.mjs's buildArgs) picks the judges' container; by default a `docker run` of `image`.
+// `buildArgs` (judges.mjs) makes the docker argv of each judge's container.
 // `skipVerifier` (a reason) leaves acceptance unjudged with that reason as its error; the review still runs.
 // `mountPoints` ({ path, file } relative to /workspace) are created in both checkouts.
-export async function postVerify({ config, bundle, criteria, spec, summary, env = {}, image, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
+export async function postVerify({ config, bundle, criteria, spec, summary, env = {}, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
   onTranscript = () => {} }) {
   const nulls = Object.fromEntries(Object.keys(config.review.criteria).map((k) => [k, null]));
   const work = mkdtempSync(path.join(tmpdir(), 'adw-postverify-'));
@@ -84,10 +84,10 @@ export async function postVerify({ config, bundle, criteria, spec, summary, env 
       const diffPath = path.join(work, 'diff', 'pr.diff');
       writeFileSync(diffPath, diff);
       verdict = skipVerifier ? { criteria: null, error: skipVerifier }
-        : await settled(() => deps.runVerifier({ config, checkout: path.join(work, 'verify'), criteria, env, image, buildArgs,
+        : await settled(() => deps.runVerifier({ config, checkout: path.join(work, 'verify'), criteria, env, buildArgs,
           onTranscript: (text) => onTranscript('verifier', text) }));
       review = isQuota(verdict.error) ? { scores: nulls, reasons: {}, error: verdict.error }
-        : await settled(() => deps.runReview({ config, checkout: path.join(work, 'review'), diffPath, criteria, spec, summary, env, image, buildArgs,
+        : await settled(() => deps.runReview({ config, checkout: path.join(work, 'review'), diffPath, criteria, spec, summary, env, buildArgs,
           onTranscript: (text) => onTranscript('review', text) }));
     } catch (err) {
       if (isInterrupt(err)) throw err; // Ctrl-C ends the command; it is no verdict

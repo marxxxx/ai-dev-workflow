@@ -48,16 +48,16 @@ export function createJudges({ projectOf, containerDir, layer, env, envNames, ui
     };
   };
 
-  // Removes the containers of `which`, except the one of the checkout `keep`.
-  const drop = (which, keep = null) => {
+  // Removes the containers of `which`.
+  const drop = (which) => {
     for (const p of which) {
       const checkout = active.get(p)?.checkout;
-      if (checkout === undefined || checkout === keep) continue;
+      if (checkout === undefined) continue;
       byCheckout.delete(checkout);
       down(p);
     }
   };
-  const remove = (keep = null) => drop(projects, keep);
+  const remove = () => drop(projects);
 
   // postVerify on `bundle`. The verifier's container goes right away: postVerify has removed its checkout already, and the
   // CLI's uid update gave the container's files to the host user.

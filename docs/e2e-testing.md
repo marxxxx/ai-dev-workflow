@@ -109,7 +109,7 @@ adw e2e <base-commit|.> <ticket> [claude-code|codex|opencode|vibe] [options]
 | `--baseline <folder>` | Compare with this run instead of the newest matching one |
 | `--ticket-file <file>` | Read the ticket from a Markdown file: `# <title>` in the first line, then the text |
 | `--reconfigure` | Ask again for the `e2e` settings. To be asked again about a login copy or the `AGENTS.md` section, delete `.adw/e2e/local.json` |
-| `--no-input` | Ask nothing and fail if something is missing |
+| `--no-input` | Ask no setup questions; a missing login or setting stops the run before it starts. New questions of the agent and the drafted acceptance criteria still need your answer |
 | `--answers <file>` | Answer the setup questions from a JSON file; a yes/no question it leaves out counts as no |
 | `--root <folder>` | The project, if it is not the current folder |
 

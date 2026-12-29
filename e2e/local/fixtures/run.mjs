@@ -1,5 +1,5 @@
 // e2e/local/fixtures/run.mjs: a consumer project and `runE2e` without Docker, models or logins, for tests
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DEVCONTAINER_FILE, PROJECT_FILE } from '../../../agent-src/lib/constants.mjs';
@@ -12,9 +12,14 @@ const E2E_SECTION = '# Agents\n\n## End-to-end testing\n\nStart with `npm start`
 const DEPS = { ...metrics, ccusageUsage: () => ({ ccusageTotal: null, deviation: null, warning: null, cost: 0.5, models: null }) };
 const TICKET_FILE = '---\nstatus: review\n---\n\nbody\n\n---\n## Approved Spec\n\nthe spec\n\n---\n## Implementation Summary\n\nTested end to end.\n\n---\n## Cost Summary\n\n$1\n';
 
-// A consumer project root with .devcontainer/devcontainer.json and .adw/project.json; `e2e` is its e2e block.
-export function project(e2e = {}) {
+const roots = [];
+process.on('exit', () => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
+
+// A consumer project root with .devcontainer/devcontainer.json and .adw/project.json; `e2e` is its e2e block. It goes when
+// the process exits, unless `keep`.
+export function project(e2e = {}, { keep = false } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-cli-'));
+  if (!keep) roots.push(root);
   mkdirSync(path.join(root, '.adw'), { recursive: true });
   mkdirSync(path.join(root, '.devcontainer'));
   writeFileSync(path.join(root, DEVCONTAINER_FILE), '{ "image": "base" }\n');

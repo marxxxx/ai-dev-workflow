@@ -16,9 +16,9 @@ function mcpSection(run) {
     '| Server | Trials using | Calls |', '|---|---|---|', ...usage.map(([k, u]) => `| ${k} | ${u.trials}/${withTools} | ${u.calls} |`), ''];
 }
 
-// Local runs (adw e2e) have no calibration set; they flag human questions and self-judging instead.
+// Runs of adw e2e have no calibration to name; they flag human questions and self-judging instead.
 function localLines(run) {
-  return [`> **Verifier not calibrated (local run)** — treat acceptance and review verdicts with care.`,
+  return ['> Scores come from an AI judge.',
     ...(run.selfJudged?.length ? [`> **Self-judged:** ${run.selfJudged.join(', ')} run on the agent's own harness and model.`] : []), '',
     `Answerer \`${run.fingerprint.models?.answerer}\` · base commit \`${String(run.fingerprint.baseCommit).slice(0, 7)}\`${run.fingerprint.worktree ? ' + working tree' : ''} · Human asked: ${run.humanAsked} · nudged: ${run.nudged ?? 0} · comparable: ${run.comparable ? 'yes' : 'no'}`];
 }

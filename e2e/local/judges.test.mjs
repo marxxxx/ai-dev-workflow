@@ -19,8 +19,8 @@ const imagesRemoved = (exec) => exec.filter((c) => c.argv[1] === 'image' && c.ar
 const OUTCOME = { acceptance: 1 };
 const LOGIN = '{"tokens":{"refresh_token":"r-secret"}}';
 
-// createJudges with every external effect stubbed; `up` returns cid-1, cid-2, … . `over.run` replaces the docker stub,
-// `over.postVerify` the judges; both see the same `buildArgs` as the real postVerify.
+// createJudges with every external effect stubbed; `up` returns cid-1, cid-2, … , or fails with `fail`.
+// `verifier` is its harness; `postVerify` replaces the judges and gets the same `buildArgs` as the real one.
 function setup({ fail = false, verifier = 'claude-code', postVerify = () => OUTCOME } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'adw-judges-'));
   mkdirSync(path.join(root, '.devcontainer'));
@@ -82,17 +82,6 @@ test('the verifier execs into a dev container on its own checkout, removed right
     assert.deepEqual(removed(s.calls), ['cid-2', 'cid-1']);
     assert.ok(imagesRemoved(s.calls).includes(uidImageName(s.verify)));
     assert.equal(s.active.size, 0);
-  } finally { rmSync(s.root, { recursive: true, force: true }); }
-});
-
-test('remove(keep) keeps the container of that checkout', () => {
-  const s = setup();
-  try {
-    s.judges.get('/work', []);
-    s.judges.get('/other', []);
-    s.judges.remove('/work');
-    assert.deepEqual(removed(s.calls), ['cid-2']);
-    assert.equal(s.judges.get('/work', []).containerId, 'cid-1');
   } finally { rmSync(s.root, { recursive: true, force: true }); }
 });
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyPostVerification, emptyOutcome, rewardOf, unjudgedOutcome } from './trial.mjs';
+import { applyPostVerification, emptyOutcome, rewardOf } from './trial.mjs';
 
 const criteria = [{ id: 'AC1', text: 'a' }, { id: 'AC2', text: 'b' }];
 
@@ -29,17 +29,6 @@ test('an unjudged trial has a reward only while nothing already forces zero', ()
   assert.equal(rewardOf({ acceptance: 0.5, contract: 1, ownTests: 1 }), 0);
   assert.equal(rewardOf({ acceptance: 1, contract: 1, ownTests: null }), 1, 'no own tests to run (local runs without testCommand)');
   assert.equal(rewardOf({ ...unjudged, ownTests: null }), null);
-});
-
-test('unjudgedOutcome leaves every verdict null and carries the error for both roles', () => {
-  const cfg = { review: { criteria: { scope: 'q', tests: 'q' } } };
-  assert.deepEqual(unjudgedOutcome(criteria, cfg, 'no PR-head bundle (see clone-error.txt)'), {
-    acceptanceCriteria: { AC1: null, AC2: null }, acceptanceEvidence: null, acceptance: null,
-    verifierError: 'no PR-head bundle (see clone-error.txt)', review: { scope: null, tests: null }, reviewReasons: {},
-    reviewError: 'no PR-head bundle (see clone-error.txt)' });
-  const base = { id: 'x', contract: 1, ownTests: 1, checks: {}, ...emptyOutcome(criteria), errors: { bridge: null, quota: false } };
-  assert.equal(applyPostVerification(base, unjudgedOutcome(criteria, cfg, 'e')).reward, null);
-  assert.equal(applyPostVerification({ ...base, ownTests: 0 }, unjudgedOutcome(criteria, cfg, 'e')).reward, 0);
 });
 
 test('rewardOf: without a contract only acceptance and own tests count', () => {

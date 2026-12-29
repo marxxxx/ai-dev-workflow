@@ -1,7 +1,7 @@
 // Agentic E2E verifier: one one-shot LLM run (config.verifier.harness, claude-code by default) in a fresh container
 // exercises the PR head and judges it against the task's acceptance criteria only.
 import { spawnSync } from 'node:child_process';
-import { callLlm, dockerRunArgs, isInterrupt } from './llm.mjs';
+import { callLlm, isInterrupt } from './llm.mjs';
 
 export { VERIFIER_ALLOWED_TOOLS, VERIFIER_DENIED_TOOLS } from './llm.mjs';
 
@@ -41,8 +41,8 @@ export function validateVerifierAnswer(answer, ids) {
   return out;
 }
 
-export function runVerifier({ config, checkout, criteria, env = {}, image, name = `adw-verify-${process.pid}-${Date.now()}`,
-  run = spawnSync, uid = process.getuid?.() ?? 1000, gid = process.getgid?.() ?? 1000, onTranscript, buildArgs = dockerRunArgs({ image, uid, gid }) }) {
+export function runVerifier({ config, checkout, criteria, env = {}, buildArgs, name = `adw-verify-${process.pid}-${Date.now()}`,
+  run = spawnSync, onTranscript }) {
   const { harness = 'claude-code', model = null, timeoutSec } = config.verifier;
   try {
     const answer = callLlm({ role: 'verifier', harness, model, tools: 'verify', playwright: true, input: buildVerifierPrompt({ criteria }),

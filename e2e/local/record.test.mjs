@@ -123,7 +123,7 @@ test('writeRun writes run.json and report.md; a human answer makes the run not c
     assert.equal(writeRun({ runDir, ticket: 7, fingerprint: stored.fingerprint, trials: [t], aborted: 'quota' }).comparable, false);
     const md = readFileSync(path.join(runDir, 'report.md'), 'utf8');
     assert.match(md, /# E2E #7 · claude-code/);
-    assert.match(md, /not calibrated \(local run\)/);
+    assert.match(md, /^> Scores come from an AI judge\.$/m);
     assert.match(md, /Self-judged.*review/);
     assert.doesNotMatch(md, /\(null\)/);
   } finally { rmSync(dir, { recursive: true, force: true }); }

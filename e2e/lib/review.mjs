@@ -3,7 +3,7 @@
 // It derives conventions and architecture from AGENTS.md and the code; the prompt holds no stack knowledge.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { callLlm, dockerRunArgs, isInterrupt } from './llm.mjs';
+import { callLlm, isInterrupt } from './llm.mjs';
 
 export { REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS } from './llm.mjs';
 
@@ -43,8 +43,8 @@ export function validateReviewAnswer(answer, rubric) {
   return { scores, reasons };
 }
 
-export function runReview({ config, checkout, diffPath, criteria, spec, summary, env = {}, image, name = `adw-review-${process.pid}-${Date.now()}`,
-  run = spawnSync, uid = process.getuid?.() ?? 1000, gid = process.getgid?.() ?? 1000, onTranscript, buildArgs = dockerRunArgs({ image, uid, gid }) }) {
+export function runReview({ config, checkout, diffPath, criteria, spec, summary, env = {}, buildArgs, name = `adw-review-${process.pid}-${Date.now()}`,
+  run = spawnSync, onTranscript }) {
   const { harness = 'claude-code', model = null, criteria: rubric, timeoutSec } = config.review;
   try {
     const answer = callLlm({ role: 'review', harness, model, tools: 'read', addDirs: ['/diff'], buildArgs, name, checkout, readOnly: true,

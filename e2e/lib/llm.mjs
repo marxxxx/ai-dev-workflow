@@ -165,7 +165,6 @@ const CLI_QUOTA = {
   'claude-code': /usage_limit_reached|hit your (?:\w+ )?limit/i,
   codex: /usage_limit|usageLimitExceeded|hit your usage limit|\b429\b|rate.?limit|quota/i,
   opencode: /usage_limit|\b429\b|rate.?limit|quota/i,
-  // The session-store side of the same limits: VIBE_QUOTA in e2e/lib/metrics.mjs.
   vibe: /-31001\b|out of Vibe allowance|usage_limit|\b429\b|rate.?limit|quota/i,
 };
 export const isCliQuota = (harness, error) => CLI_QUOTA[harness].test(error ?? '');
@@ -207,7 +206,7 @@ export async function settled(step) {
 export const exitText = (r) => (r.status === null && r.signal ? `signal ${r.signal}` : `exit ${r.status}`);
 
 // Named only: docker copies their values from its own environment, so they never reach argv.
-const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
+const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN'];
 
 // `env` is the command's own non-secret settings (ADW_OPENCODE_CONFIG); `authMounts` are `host:container` login files.
 // `readOnly` mounts the checkout read-only (the review judge).

@@ -343,7 +343,7 @@ test('runE2e: role containers get every staged login name of the other harnesses
       s.deps.env = { ...s.deps.env, OPENAI_API_KEY: 'sk-x', MISTRAL_API_KEY: 'mk-secret' };
       assert.equal((await runE2e(opts(root, { harness: agent }), s.deps)).code, 0, agent);
       const argv = s.seen.postVerify.buildArgs({ name: 'n', checkout: '/c', readOnly: true, argv: ['x'] });
-      assert.deepEqual(envNamesOf(argv), ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', ...staged], agent);
+      assert.deepEqual(envNamesOf(argv), ['CLAUDE_CODE_OAUTH_TOKEN', ...staged], agent);
     } finally { rmSync(root, { recursive: true, force: true }); }
   }
 });
@@ -626,10 +626,39 @@ test('runE2e: a failing judge leaves its trial unjudged, the other repetitions r
     }
     const text = s.out.join('\n');
     assert.match(text, /! judge failed in claude-code-1: verifier: exit 1: key \*\*\*/);
+    assert.match(text, /^ {2}reward — · acceptance —$/m);
     assert.match(text, /not comparable: a judge failed in claude-code-1$/m);
     assert.match(text, /baseline\s+no baseline/);
     assert.doesNotMatch(text, /sk-judge-secret/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runE2e: no login value reaches a result file, wherever the CLIs and judges quoted it; the JSON stays valid', async () => {
+  // Characters that JSON escapes, and a value that also stands for a number in the files (the review score).
+  for (const secret of ['sk-result-secret', 'sk"quo\\te\nline\\', '5']) {
+    const root = project({ secretEnv: ['API_KEY'], env: ['API_KEY'] });
+    try {
+      const said = `says ${secret}, as JSON ${JSON.stringify(secret)}`;
+      const s = stubs(root, {
+        runConversation: async () => ({ turns: 1, humanAsked: 0, done: false, stuck: false, error: `agent: ${said}` }),
+        postVerify: (a) => judged(a, { acceptanceEvidence: { AC1: said }, reviewReasons: { scope: said } }),
+      });
+      s.deps.env = { ...s.deps.env, API_KEY: secret };
+      assert.equal((await runE2e(opts(root), s.deps)).code, 0, s.out.join('\n'));
+      const dir = path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code');
+      const read = (f) => readFileSync(path.join(dir, f), 'utf8');
+      const clean = 'says ***, as JSON "***"';
+      const run = JSON.parse(read('run.json'));
+      assert.equal(run.trials[0].errors.bridge, `agent: ${clean}`);
+      assert.deepEqual(run.trials[0].reviewReasons, { scope: clean });
+      assert.deepEqual(run.trials[0].review, { scope: 5 });
+      assert.deepEqual(JSON.parse(read('claude-code-1/acceptance.json')).evidence, { AC1: clean });
+      const review = JSON.parse(read('claude-code-1/review.json'));
+      assert.deepEqual([review.scores, review.reasons], [{ scope: 5 }, { scope: clean }]);
+      const report = read('report.md');
+      assert.ok(report.includes(` · agent: ${clean}`) && report.includes(`- review scope 5: ${clean}`), report);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
 });
 
 test('runE2e: a quota error from a judge aborts the run', async () => {
@@ -837,6 +866,8 @@ test('base "." runs on a snapshot of the working tree: HEAD is the base commit, 
     assert.equal(runJson(root).fingerprint.baseCommit, 'head1');
     assert.equal(runJson(root).fingerprint.worktree, 'tree1');
     assert.match(s.out.join('\n'), /working tree: uncommitted changes on top of head1/);
+    // Such a run is never picked as one.
+    assert.match(s.out.join('\n'), /^baseline\s+no baseline$/m);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

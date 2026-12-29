@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { AGENT_HARNESSES, HARNESSES, callLlm, isInterrupt, settle, settled, throwIfInterrupted } from '../lib/llm.mjs';
 import { parseCriteria } from '../lib/criteria.mjs';
-import { redactSecrets } from '../lib/secrets.mjs';
+import { redactSecrets, redactStrings } from '../lib/secrets.mjs';
 import { applyPostVerification, emptyOutcome } from '../lib/trial.mjs';
 import { createMountPoints, postVerify, verifierHash } from '../lib/postverify.mjs';
 import { cmdInit } from '../../agent-src/lib/onboard.mjs';
@@ -158,6 +158,7 @@ async function runPrepared({ opts, d, root, setup }) {
   }
   // Only the values of e2e.secretEnv names are scrubbed and redacted like logins; other e2e.env values stay readable.
   creds.secrets.push(...config.secretEnv.map((n) => env[n]).filter(Boolean));
+  const redact = (text) => redactSecrets(text, creds.secrets);
   for (const r of ROLES) d.log(`${r.padEnd(9)} ${config[r].harness}/${config[r].model ?? 'default'}`);
   if (opts.baseCommit === '.') d.log(worktree ? `working tree: uncommitted changes on top of ${head}` : `working tree: clean, same as ${head}`);
   const self = selfJudged(config);
@@ -213,7 +214,7 @@ async function runPrepared({ opts, d, root, setup }) {
     for (const [key, pair] of pairs) {
       try { await settled(() => probe(pair)); } catch (err) {
         if (isInterrupt(err)) throw err;
-        return `${pair.roles.join(', ')} use ${key}: ${redactSecrets(err.message, creds.secrets)}`;
+        return `${pair.roles.join(', ')} use ${key}: ${redact(err.message)}`;
       }
     }
     return null;
@@ -248,7 +249,7 @@ async function runPrepared({ opts, d, root, setup }) {
       const judges = judgesFor((n) => composeProject(root, `${opts.ticket}-${ts}-${i}-judge-${n}`));
       const transcript = (kind) => (text) => {
         mkdirSync(trialDir, { recursive: true });
-        appendFileSync(path.join(trialDir, `${kind}.jsonl`), redactSecrets(text, creds.secrets));
+        appendFileSync(path.join(trialDir, `${kind}.jsonl`), redact(text));
       };
 
       let trial;
@@ -293,7 +294,7 @@ async function runPrepared({ opts, d, root, setup }) {
           const c = await settled(() => judges.get(work, []));
           const r = await settled(() => runDocker('docker', dockerExecArgs({ containerId: c.containerId, user: c.user, workspace: c.workspace })(['bash', '-lc', config.testCommand])));
           throwIfInterrupted(r);
-          writeFileSync(path.join(trialDir, 'own-tests.txt'), redactSecrets(`${r.stdout ?? ''}${r.stderr ?? ''}`, creds.secrets));
+          writeFileSync(path.join(trialDir, 'own-tests.txt'), redact(`${r.stdout ?? ''}${r.stderr ?? ''}`));
           ownTests = r.status === 0 ? 1 : 0;
         }
 
@@ -329,28 +330,25 @@ async function runPrepared({ opts, d, root, setup }) {
           outcome = await settled(() => judges.judge({ config, bundle: collected.bundle, criteria: criteria ?? [], skipVerifier,
             spec: sectionOf(collected.ticketFile, 'Approved Spec'), summary: sectionOf(collected.ticketFile, 'Implementation Summary'),
             onTranscript: (kind, text) => transcript(kind)(text) }));
-          // Before the redaction, which may rewrite the skip message itself.
           skipped = outcome.verifierError === skipVerifier;
-          // A judge's error quotes its CLI output, and lands in every result file.
-          for (const k of ['verifierError', 'reviewError']) outcome[k] &&= redactSecrets(outcome[k], creds.secrets);
-          writeFileSync(path.join(trialDir, 'acceptance.json'),
-            `${JSON.stringify({ criteria: outcome.acceptanceCriteria, evidence: outcome.acceptanceEvidence, error: outcome.verifierError }, null, 2)}\n`);
-          writeFileSync(path.join(trialDir, 'review.json'),
-            `${JSON.stringify({ scores: outcome.review, reasons: outcome.reviewReasons, error: outcome.reviewError }, null, 2)}\n`);
+          // The judges quote what they saw, logins too.
+          const writeResult = (file, value) => writeFileSync(path.join(trialDir, file), `${JSON.stringify(redactStrings(value, redact), null, 2)}\n`);
+          writeResult('acceptance.json', { criteria: outcome.acceptanceCriteria, evidence: outcome.acceptanceEvidence, error: outcome.verifierError });
+          writeResult('review.json', { scores: outcome.review, reasons: outcome.reviewReasons, error: outcome.reviewError });
         }
         trial = applyPostVerification(trial, outcome);
         // A judge that failed (unlike a skipped verifier) leaves its part of the trial unscored.
         const judgeError = [skipped ? null : outcome.verifierError, outcome.reviewError].find(Boolean);
         if (judgeError) {
           trial.judgeFailed = true;
-          d.error(`! judge failed in ${id}: ${judgeError}`);
+          d.error(`! judge failed in ${id}: ${redact(judgeError)}`);
         }
       } catch (err) {
         // A child that Ctrl-C ended may look like any failure.
         await settle();
         // Finished trials survive a failing one; the run is recorded as aborted, so it is never a baseline.
         if (isInterrupt(err)) throw err;
-        error = redactSecrets(`${id}: ${err.message}`, creds.secrets);
+        error = redact(`${id}: ${err.message}`);
         aborted = 'error';
         d.error(`✗ ${error}: run aborted, not a valid baseline`);
         break;
@@ -360,7 +358,7 @@ async function runPrepared({ opts, d, root, setup }) {
       }
       await settle();
       trials.push(trial);
-      d.log(`  reward ${trial.reward} · acceptance ${trial.acceptance ?? '—'}`);
+      d.log(`  reward ${trial.reward ?? '—'} · acceptance ${trial.acceptance ?? '—'}`);
       if (trial.errors?.['no-branch']) d.log(`  ${trial.errors['no-branch']}`);
       // Every later trial would hit the same limit and poison the comparison.
       if (trial.errors?.quota) { aborted = 'quota'; d.error(`✗ usage limit reached in ${id}: run aborted, not a valid baseline`); break; }
@@ -368,7 +366,7 @@ async function runPrepared({ opts, d, root, setup }) {
 
     const fingerprint = localFingerprint({ image: layer.image, imageId: layer.imageId, e2eImage: layer.tag, cliVersions, baseCommit: head, worktree, dir, config,
       verifierHash: criteria ? verifierHash({ config, criteria }) : null, language: lang, e2eSection: e2eSectionUsed });
-    const run = writeRun({ runDir, ticket: opts.ticket, fingerprint, trials, aborted, error });
+    const run = writeRun({ runDir, ticket: opts.ticket, fingerprint, trials, aborted, error, redact });
     let cmp = null;
     // An aborted run or a failed judge leaves no complete verdict to compare.
     const unscored = Boolean(aborted) || trials.some((t) => t.judgeFailed);
@@ -395,7 +393,8 @@ function printSummary(d, run, cmp, runDir) {
   d.log(`reward      ${s.rewardRate ?? '—'}`);
   d.log(`acceptance  ${s.checkRates.acceptance ?? '—'}`);
   d.log(`tokens/cost ${tokens} · ${cost}`);
-  const none = run.comparable ? 'no earlier fully replayed run; this run is the new baseline' : 'no baseline';
+  // findLocalBaseline never picks a run on uncommitted changes.
+  const none = run.comparable && !run.fingerprint.worktree ? 'no earlier fully replayed run; this run is the new baseline' : 'no baseline';
   d.log(`baseline    ${cmp ? `${cmp.result.verdict} vs ${cmp.baseline}` : none}`);
   const unjudged = run.trials.filter((t) => t.judgeFailed).map((t) => t.id).join(', ');
   const why = run.aborted ? `aborted (${run.aborted})` : unjudged ? `a judge failed in ${unjudged}` : `${run.humanAsked} new answers`;

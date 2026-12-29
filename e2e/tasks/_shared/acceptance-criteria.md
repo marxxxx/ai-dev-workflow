@@ -6,7 +6,7 @@ The coding agent never sees this file.
 Rules for changing it:
 - A criterion describes observable behaviour. Name no endpoint paths, query parameters or field names.
   Use exact wording only for text a user sees.
-- A criterion may only cover what the briefing (`instruction.md`) actively communicates, or what follows
+- A criterion may only cover what the briefing (`briefing.md`) actively communicates, or what follows
   unambiguously from the ticket.
 - Any change alters the verifier hash: recalibrate (`node e2e/run.mjs calibrate`).
 

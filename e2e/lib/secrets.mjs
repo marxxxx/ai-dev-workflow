@@ -45,9 +45,20 @@ export function scanForSecrets(dir, values) {
 }
 
 export function redactSecrets(text, values) {
+  // CLI output is often JSON, where a quote, backslash or newline in a value is escaped.
+  const forms = values.filter((v) => v.length > 0).flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]);
   // Longest first so a value that contains another is redacted whole.
-  return [...new Set(values.filter((v) => v.length > 0))].sort((a, b) => b.length - a.length)
+  return [...new Set(forms)].sort((a, b) => b.length - a.length)
     .reduce((t, v) => t.replaceAll(v, '***'), text);
+}
+
+// `value` with `redact` applied to every string value, for JSON files: redacting the serialized text could hit a number or
+// the syntax, and leave no valid JSON.
+export function redactStrings(value, redact) {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map((v) => redactStrings(v, redact));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactStrings(v, redact)]));
+  return value;
 }
 
 const DB_FILE = /\.db(-wal|-shm|-journal)?$/;

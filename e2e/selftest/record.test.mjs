@@ -92,7 +92,7 @@ test('strictRecord: a usage limit of the persona aborts as quota, like the core\
   assert.equal(record.aborted, 'quota');
 });
 
-test('selftestFingerprint: the core\'s without the base commit, plus this checkout\'s state', (t) => {
+test('selftestFingerprint: the core\'s without the base commit and the answers, plus this checkout\'s state', (t) => {
   const root = tmp(t);
   makeTrial(root);
   // The state at the start of the run: by now its own results make the checkout dirty.
@@ -101,7 +101,8 @@ test('selftestFingerprint: the core\'s without the base commit, plus this checko
   const fp = fingerprint('claude-code');
   assert.equal('baseCommit' in fp, false);
   assert.deepEqual(fp.image, { id: 'i', e2e: 'e' });
-  for (const k of ['roles', 'ticket', 'answers', 'acceptance', 'verifierHash', 'language', 'e2eSection', 'config']) assert.deepEqual(fp[k], CORE_FINGERPRINT[k], k);
+  assert.equal('answers' in fp, false);
+  for (const k of ['roles', 'ticket', 'acceptance', 'verifierHash', 'language', 'e2eSection', 'config']) assert.deepEqual(fp[k], CORE_FINGERPRINT[k], k);
   assert.deepEqual(fp.adw, adw);
   assert.match(fp.skill.claude, /^[0-9a-f]{64}$/);
   assert.equal(fingerprint('vibe').skill.vibe, fp.skill.codex);
@@ -113,18 +114,20 @@ test('selftestFingerprint: the core\'s without the base commit, plus this checko
   assert.notEqual(fp.task, fingerprint('claude-code', 'demo-todo-dotnet').task);
 });
 
-test('selftestFingerprint: two runs of one checkout from different project paths do not differ', (t) => {
+test('selftestFingerprint: two runs of one checkout do not differ, whatever their project paths and the persona\'s answers', (t) => {
   // The core's own fingerprint of a demo project, as runE2e builds it.
-  const print = (root) => {
+  const print = (root, answers) => {
     const work = makeTrial(root, {});
     put(work, '.adw/project.json', JSON.stringify({ harnesses: ['codex', 'claude-code'], e2e: e2eBlock({ config, task: 'demo-todo', harness: 'codex' }) }));
     const store = ticketDir(work, 1);
-    for (const f of ['ticket.md', 'answers.json', 'acceptance.md']) put(store, f, f);
+    for (const f of ['ticket.md', 'acceptance.md']) put(store, f, f);
+    put(store, 'answers.json', answers);
     const fingerprint = localFingerprint({ image: projectImageTag(work), imageId: 'sha256:1', e2eImage: layerTag('sha256:1', 'layer'), cliVersions: { codex: '1' },
       baseCommit: git('-C', work, 'rev-parse', 'HEAD').trim(), dir: store, config: loadLocalConfig(work, { harness: 'codex' }), verifierHash: 'vh', language: 'de', e2eSection: 's' });
     return { fingerprint, strict: selftestFingerprint({ run: { fingerprint }, config, task: 'demo-todo', harness: 'codex', root: work, adw: { sha: 'x' } }) };
   };
-  const [a, b] = [print(tmp(t)), print(tmp(t))];
+  const [a, b] = [print(tmp(t), 'tracked'), print(tmp(t), 'tracked, and one of the persona')];
+  assert.notEqual(a.fingerprint.answers, b.fingerprint.answers);
   assert.notEqual(a.fingerprint.image.ref, b.fingerprint.image.ref);
   assert.deepEqual(diffFingerprints(a.strict, b.strict), []);
   assert.deepEqual(a.strict.image, { id: 'sha256:1', e2e: layerTag('sha256:1', 'layer') });

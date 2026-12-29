@@ -10,9 +10,9 @@ import { runE2e } from '../cli.mjs';
 import { opts, project, stubs } from './run.mjs';
 
 const [step, report] = process.argv.slice(2);
-// The caller looks there for what the run left, once the last exit hook ran; the project is there, too.
+// The caller looks there for what the run left, once the last exit hook ran, and removes it; the project is there, too.
 process.env.TMPDIR = path.dirname(report);
-const root = project(step === 'own tests' ? { testCommand: 'npm test' } : {});
+const root = project(step === 'own tests' ? { testCommand: 'npm test' } : {}, { keep: true });
 const ran = [];
 let blocked = false;
 const block = () => {

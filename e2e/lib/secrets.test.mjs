@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeToken, openCodeExport, scanForSecrets, redactSecrets, scrubSecretsInTree, removeOpenCodeDbCredentials, secretLeaves } from './secrets.mjs';
+import { claudeToken, openCodeExport, scanForSecrets, redactSecrets, redactStrings, scrubSecretsInTree, removeOpenCodeDbCredentials, secretLeaves } from './secrets.mjs';
 
 test('scanForSecrets finds leaked values', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
@@ -20,6 +20,16 @@ test('redactSecrets replaces every occurrence of each value and ignores empty va
   assert.equal(redactSecrets('a SECRET b SECRET c tok-2', ['SECRET', '', 'tok-2']), 'a *** b *** c ***');
   assert.equal(redactSecrets('nothing here', []), 'nothing here');
   assert.equal(redactSecrets('abc-long abc', ['abc', 'abc-long']), '*** ***');
+});
+
+test('redactSecrets also replaces a value as JSON escapes it', () => {
+  assert.equal(redactSecrets('{"t":"a\\"b\\\\"} a"b\\', ['a"b\\']), '{"t":"***"} ***');
+});
+
+test('redactStrings redacts every string value and leaves keys, numbers and null alone', () => {
+  const redact = (text) => redactSecrets(text, ['5', 'key']);
+  assert.deepEqual(redactStrings({ key: 'a 5', n: 5, list: ['5', null, { deep: 'key' }], none: undefined }, redact),
+    { key: 'a ***', n: 5, list: ['***', null, { deep: '***' }], none: undefined });
 });
 
 test('scrubSecretsInTree redacts text files, never rewrites binary/db files, honors skip', () => {

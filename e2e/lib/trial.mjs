@@ -15,12 +15,6 @@ export function emptyOutcome(criteria) {
     verifierError: null, review: null, reviewReasons: null, reviewError: null };
 }
 
-// A PR head exists but could not be judged (verifier or checkout broke): no verdicts, never a failed criterion.
-export function unjudgedOutcome(criteria, config, error) {
-  return { acceptanceCriteria: Object.fromEntries(criteria.map(({ id }) => [id, null])), acceptanceEvidence: null, acceptance: null,
-    verifierError: error, review: Object.fromEntries(Object.keys(config.review.criteria).map((k) => [k, null])), reviewReasons: {}, reviewError: error };
-}
-
 // Merges a post-verification outcome into a trial; the per-criterion evidence stays in acceptance.json.
 export function applyPostVerification(trial, pv) {
   const { acceptanceEvidence, ...verdicts } = pv;
