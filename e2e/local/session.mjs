@@ -168,6 +168,10 @@ export function startSession({ root, work, origin = null, host = null, harness, 
   };
   let containerId = null; let user; let execArgs;
   const inAgent = (argv, opts) => run(execArgs(argv), opts);
+  // Without it acpx starts Claude on the project's settings only: no MCP server or plugin that adw-configure registers
+  // for the user, and the model in the settings.json below is ignored.
+  const acpxEnv = harness === 'claude-code' ? { ACPX_CLAUDE_INCLUDE_USER_SETTINGS: '1' } : {};
+  const acpxArgs = (args, opts) => execArgs(['acpx', ...args], { ...opts, env: acpxEnv });
   const writeIn = (to, input) => writeInContainer({ exec: dexec, containerId, user, to, input });
   const dir = path.join(containerDir, project);
   const teardown = () => removeDevcontainer({ containerId, composeProject: project, idLabel, checkout: work, dir, exec: dexec, warn });
@@ -197,7 +201,7 @@ export function startSession({ root, work, origin = null, host = null, harness, 
     // Only the claude and codex adapters run a CLI of their own; opencode and vibe are their own ACP servers.
     const cli = ['claude-code', 'codex'].includes(harness) ? inAgent(['sh', '-c', `command -v ${CLI[harness]}`]).trim() : null;
     writeFileSync(path.join(work, '.acpxrc.json'), `${JSON.stringify(acpxConfig(acpCommand(harness, model, { cli }), turnTimeoutSec), null, 2)}\n`);
-    inAgent(['acpx', 'sessions', 'ensure']);
+    run(acpxArgs(['sessions', 'ensure']));
   } catch (e) {
     teardown();
     throw e;
@@ -206,7 +210,7 @@ export function startSession({ root, work, origin = null, host = null, harness, 
   return {
     // The agent's final message of the turn; acpx's own timeout fires first, ours is the backstop.
     prompt(text) {
-      const r = dexec('docker', execArgs(['acpx', 'prompt', text], { interactive: true }), { input: '', timeout: (turnTimeoutSec + 60) * 1000 });
+      const r = dexec('docker', acpxArgs(['prompt', text], { interactive: true }), { input: '', timeout: (turnTimeoutSec + 60) * 1000 });
       if (r.error?.code === 'ETIMEDOUT') return Promise.reject(new Error(`${label}: timed out after ${turnTimeoutSec} s`));
       if (r.error) return Promise.reject(new Error(`${label}: ${r.error.message}`));
       if (r.status !== 0) {
@@ -222,7 +226,7 @@ export function startSession({ root, work, origin = null, host = null, harness, 
       const agentDir = path.join(trialDir, 'agent');
       let scrubbed = null;
       try {
-        dexec('docker', execArgs(['acpx', 'sessions', 'close']));
+        dexec('docker', acpxArgs(['sessions', 'close']));
         if (dexec('docker', execArgs(['test', '-d', from])).status === 0) {
           mkdirSync(path.join(trialDir, to), { recursive: true });
           run(['cp', `${containerId}:${from}/.`, path.join(trialDir, to)]);
