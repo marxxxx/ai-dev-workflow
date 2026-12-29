@@ -47,7 +47,7 @@ export const OBSOLETE_PROJECT_KEYS = [
 ];
 
 // Scaffolded by v0.4–0.6 into the project; project-owned since.
-const LEGACY_E2E_SCRIPTS = [path.join('scripts', 'e2e-up'), path.join('scripts', 'e2e-down')];
+const LEGACY_E2E_SCRIPTS = [path.posix.join('scripts', 'e2e-up'), path.posix.join('scripts', 'e2e-down')];
 
 /** Every file ≤0.22 generated for a removed unit or include, with the banner source it carried. */
 export function obsoleteOutputs() {
@@ -55,22 +55,22 @@ export function obsoleteOutputs() {
   for (const name of OBSOLETE_UNITS.agents) {
     const source = `agent-src/agents/${name}`;
     out.push(
-      { path: path.join('.claude', 'agents', `${name}.md`), source },
-      { path: path.join('.codex', 'agents', `${name}.toml`), source },
-      { path: path.join('.opencode', 'agents', `${name}.md`), source },
+      { path: path.posix.join('.claude', 'agents', `${name}.md`), source },
+      { path: path.posix.join('.codex', 'agents', `${name}.toml`), source },
+      { path: path.posix.join('.opencode', 'agents', `${name}.md`), source },
     );
   }
   for (const name of OLD_SKILL_NAMES) {
     const source = `agent-src/skills/${name}`;
     out.push(
-      { path: path.join('.claude', 'skills', name, 'SKILL.md'), source },
-      { path: path.join('.opencode', 'skills', name, 'SKILL.md'), source },
-      { path: path.join('.agents', 'skills', name, 'SKILL.md'), source },
-      { path: path.join('.agents', 'skills', name, 'agents', 'openai.yaml'), source },
+      { path: path.posix.join('.claude', 'skills', name, 'SKILL.md'), source },
+      { path: path.posix.join('.opencode', 'skills', name, 'SKILL.md'), source },
+      { path: path.posix.join('.agents', 'skills', name, 'SKILL.md'), source },
+      { path: path.posix.join('.agents', 'skills', name, 'agents', 'openai.yaml'), source },
     );
   }
   for (const name of OBSOLETE_INCLUDES) {
-    out.push({ path: path.join('.agents', 'includes', `${name}.md`), source: `agent-src/includes/${name}.md` });
+    out.push({ path: path.posix.join('.agents', 'includes', `${name}.md`), source: `agent-src/includes/${name}.md` });
   }
   return out;
 }
@@ -78,10 +78,10 @@ export function obsoleteOutputs() {
 /** Unit dirs that only existed for removed skills, deepest first. */
 function obsoleteUnitDirs() {
   return OLD_SKILL_NAMES.flatMap((name) => [
-    path.join('.agents', 'skills', name, 'agents'),
-    path.join('.agents', 'skills', name),
-    path.join('.claude', 'skills', name),
-    path.join('.opencode', 'skills', name),
+    path.posix.join('.agents', 'skills', name, 'agents'),
+    path.posix.join('.agents', 'skills', name),
+    path.posix.join('.claude', 'skills', name),
+    path.posix.join('.opencode', 'skills', name),
   ]);
 }
 

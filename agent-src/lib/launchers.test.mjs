@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { syncCerts } from '../container/launch.mjs';
-import { makeTmpRoot } from '../test-helpers.mjs';
+import { canSymlink, makeTmpRoot } from '../test-helpers.mjs';
 
 const setup = () => {
   const { root, cleanup } = makeTmpRoot();
@@ -527,7 +527,7 @@ test('renderLaunchers pins the devcontainer CLI from features.json', () => {
   } finally { cleanup(); }
 });
 
-test('syncCerts follows symlinked certificates and copies the target bytes', () => {
+test('syncCerts follows symlinked certificates and copies the target bytes', { skip: canSymlink ? false : 'no symlink privilege on this platform' }, () => {
   const { ca, dest, cleanup } = setup();
   try {
     const store = path.join(path.dirname(ca), 'store');

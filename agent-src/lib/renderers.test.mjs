@@ -13,7 +13,7 @@ test('OpenCode 2 agent: .opencode/agents/<name>.md with description, mode, model
     },
   };
   const [out] = RENDERERS.agent.opencode(unit, 'Body\n');
-  assert.equal(out.path, path.join('.opencode', 'agents', 'reviewer.md'));
+  assert.equal(out.path, path.posix.join('.opencode', 'agents', 'reviewer.md'));
   assert.match(out.content, /^mode: subagent$/m);
   assert.match(out.content, /^model: anthropic\/claude-sonnet-5-5#high$/m);
   assert.doesNotMatch(out.content, /temperature/);
@@ -36,7 +36,7 @@ test('Vibe skill: only the SKILL.md Codex gets, byte for byte', () => {
   const codex = RENDERERS.skill.codex(unit, 'Body\n').find((o) => o.path.endsWith('SKILL.md'));
   assert.equal(vibe.length, 1);
   assert.deepEqual(vibe[0], codex);
-  assert.equal(vibe[0].path, path.join('.agents', 'skills', 'demo', 'SKILL.md'));
+  assert.equal(vibe[0].path, path.posix.join('.agents', 'skills', 'demo', 'SKILL.md'));
 });
 
 test('smokeCheck enforces Vibe\'s 1024-character skill description limit', () => {
