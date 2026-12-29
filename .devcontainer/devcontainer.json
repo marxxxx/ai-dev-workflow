@@ -13,7 +13,7 @@
     "ghcr.io/marxxxx/ai-dev-workflow/codex:1.0.4": {},
     "ghcr.io/marxxxx/ai-dev-workflow/opencode:1.0.4": {},
     "ghcr.io/marxxxx/ai-dev-workflow/superpowers:1.0.2": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/serena:1.0.5": {},
+    "ghcr.io/marxxxx/ai-dev-workflow/serena:1.0.6": {},
     "ghcr.io/marxxxx/ai-dev-workflow/playwright:1.0.2": {},
     "ghcr.io/marxxxx/ai-dev-workflow/context7:1.0.3": {},
     "ghcr.io/marxxxx/ai-dev-workflow/github-cli:1.0.0": {},
@@ -48,6 +48,7 @@
     "source=${localWorkspaceFolder}/.git,target=/var/lib/adw/host.git,type=bind,readonly",
     "source=${localWorkspaceFolder}/.adw/outbox,target=/var/lib/adw/outbox.git,type=bind",
     "source=adw-state-ai-dev-workflow,target=/var/lib/adw/state,type=volume",
-    "source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly"
+    "source=ai-dev-workflow_agent-home,target=/var/lib/adw/legacy-home,type=volume,readonly",
+    "source=adw-dind-ai-dev-workflow,target=/var/lib/docker,type=volume"
   ]
 }
