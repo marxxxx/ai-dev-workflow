@@ -2,20 +2,41 @@
 // their own, tokens in the environment. Only what the harness under test and the judges (Claude) need.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { PROXY_VARS, devcontainerConfig } from '../../agent-src/lib/container.mjs';
 import { authFile, claudeToken, mistralKey, openCodeExport, secretLeaves } from '../lib/secrets.mjs';
 import { AUTH_ENV, OPENCODE_LOGIN } from '../local/session.mjs';
+import { selectedFor } from './project.mjs';
 
 const SUBAGENT_MODEL = 'CLAUDE_CODE_SUBAGENT_MODEL';
 
-// `env` in the result is the whole environment for runE2e: the caller's (docker needs PATH, HOME, proxies, …) without any
-// harness login of its own, plus the staged ones. `values` are the secrets to redact; `cleanup` removes the copies.
+// What the devcontainer.json of a demo project would copy from the caller's shell into the container (CONTEXT7_API_KEY, …),
+// read from the config init writes, so that a variable added there is covered too. Proxies have to get through.
+function shellNames(config, harness) {
+  const written = Object.values(config.tasks).map(({ stack }) => devcontainerConfig({ name: 'demo', stack, harnesses: selectedFor(harness), backend: 'file' }));
+  return [...JSON.stringify(written).matchAll(/\$\{localEnv:([^:}]+)/g)].map((m) => m[1]).filter((n) => !PROXY_VARS.includes(n));
+}
+
+// The user info of a proxy URL, whole and its password, as written and decoded. A user name on its own is a token; one before a
+// password is no secret.
+function proxySecrets(url) {
+  const userInfo = /^(?:[a-z][\w+.-]*:\/\/)?(.+)@/i.exec(url ?? '')?.[1].replace(/:$/, '');
+  if (!userInfo) return [];
+  const password = userInfo.includes(':') ? userInfo.slice(userInfo.indexOf(':') + 1) : '';
+  let decoded = password;
+  try { decoded = decodeURIComponent(password); } catch { /* not percent-encoded */ }
+  return [...new Set([userInfo, password, decoded])].filter(Boolean);
+}
+
+// `env` in the result is the whole environment for runE2e: the caller's (docker needs PATH, HOME, proxies, …) without the
+// logins and keys a container could get from it, plus the staged ones. `values` are the secrets to redact; `cleanup` removes
+// the copies.
 // A missing or unusable login throws, naming the file but never its content.
 export function stageLogins({ config, harness, dir, env: callerEnv = process.env }) {
   const home = path.join(dir, '.secrets');
   const cleanup = () => rmSync(home, { recursive: true, force: true });
   const env = { ...callerEnv };
-  for (const name of [...Object.values(AUTH_ENV).flat(), SUBAGENT_MODEL]) delete env[name];
-  const values = [];
+  for (const name of [...Object.values(AUTH_ENV).flat(), SUBAGENT_MODEL, ...shellNames(config, harness)]) delete env[name];
+  const values = PROXY_VARS.flatMap((name) => proxySecrets(env[name]));
   const stage = (rel, value) => {
     const to = path.join(home, rel);
     mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });

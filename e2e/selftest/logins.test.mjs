@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DEVCONTAINER_FILE } from '../../agent-src/lib/constants.mjs';
+import { renderDevcontainerFiles } from '../../agent-src/lib/container.mjs';
+import { parseJsonc } from '../../agent-src/lib/jsonc.mjs';
+import { localizeFeatures } from '../../docker/devcontainer-fixture.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { walk } from '../lib/fsutil.mjs';
+import { overrideConfig } from '../local/devcontainer.mjs';
 import { stageCredentials } from '../local/session.mjs';
-import { e2eBlock } from './project.mjs';
+import { e2eBlock, selectedFor } from './project.mjs';
 import { stageLogins } from './logins.mjs';
 
 const entry = (integrationID, key) => ({ id: `cred_${integrationID}`, integrationID, label: 'API key', active: true, value: { type: 'key', key } });
@@ -61,6 +66,38 @@ test('stageLogins: the core finds every login it needs, and only those of the ru
   }
   const { env } = stage('claude-code');
   assert.equal(env.CLAUDE_CODE_SUBAGENT_MODEL, config.harnesses['claude-code'].subagentModel);
+});
+
+test('stageLogins: no credential of the caller\'s shell reaches the container; a proxy does, its password is a secret', (t) => {
+  const { config, stage } = logins(t);
+  const PROXY = 'http://me:p%40ss-word@proxy.example:3128';
+  for (const { stack } of Object.values(config.tasks)) {
+    // The devcontainer.json init writes for the demo project, as a trial's container starts from it.
+    const file = renderDevcontainerFiles({ name: 'demo', stack, harnesses: selectedFor('codex'), backend: 'file' }).find((f) => f.path === DEVCONTAINER_FILE);
+    const project = { config: localizeFeatures(parseJsonc(file.content, DEVCONTAINER_FILE), { baseImage: 'b' }), dir: '/p/.devcontainer', composeMode: false };
+    const text = JSON.stringify(overrideConfig(project, { tag: 't', checkout: '/c' }).config);
+    const names = [...text.matchAll(/\$\{localEnv:([^:}]+)/g)].map((m) => m[1]);
+    const read = names.filter((n) => !/_proxy$/i.test(n));
+    for (const n of ['CONTEXT7_API_KEY', 'AZURE_TENANT_ID']) assert.ok(read.includes(n), n);
+
+    const shell = { ...SHELL, ...Object.fromEntries(read.map((n) => [n, `leak-${n}`])), HTTPS_PROXY: PROXY, NO_PROXY: 'localhost' };
+    const { env, values } = stage('codex', shell);
+    assert.deepEqual(env, { PATH: '/bin', HOME: '/home/me', DOCKER_HOST: 'unix:///x', CLAUDE_CODE_OAUTH_TOKEN: 'cl-tok-5', HTTPS_PROXY: PROXY, NO_PROXY: 'localhost' });
+    const container = text.replace(/\$\{localEnv:([^:}]+)\}/g, (m, n) => env[n] ?? '');
+    assert.doesNotMatch(container, /leak-|shell-|localEnv/);
+    assert.equal(JSON.parse(container).containerEnv.HTTPS_PROXY, PROXY);
+    for (const v of ['me:p%40ss-word', 'p%40ss-word', 'p@ss-word']) assert.ok(values.includes(v), v);
+  }
+});
+
+test('stageLogins: the user info of a proxy URL in every form it takes; none gives no value', (t) => {
+  const { stage } = logins(t);
+  const proxyValues = (HTTP_PROXY) => stage('claude-code', { HTTP_PROXY }).values.filter((v) => v !== 'cl-tok-5');
+  assert.deepEqual(proxyValues('http://token-only@proxy.example:1'), ['token-only']);
+  assert.deepEqual(proxyValues('u:pw-1@proxy.example:1'), ['u:pw-1', 'pw-1']);
+  assert.deepEqual(proxyValues('http://u:100%-pw@proxy.example'), ['u:100%-pw', '100%-pw']);
+  assert.deepEqual(proxyValues('http://token-only:@proxy.example'), ['token-only']);
+  for (const none of ['http://proxy.example:3128', '']) assert.deepEqual(proxyValues(none), [], none);
 });
 
 // Windows has no POSIX file modes.
