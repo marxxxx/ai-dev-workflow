@@ -58,11 +58,13 @@ export const OUTBOX_DIR = '.adw/outbox';
 export const HOST_REMOTE = 'adw';
 export const HOST_GIT_MOUNT = `source=\${localWorkspaceFolder}/.git,target=${HOST_GIT_TARGET},type=bind,readonly`;
 export const OUTBOX_MOUNT = `source=\${localWorkspaceFolder}/${OUTBOX_DIR},target=${OUTBOX_TARGET},type=bind`;
-// The volumes the Features mount per ${devcontainerId}. A project mount on the same target replaces the Feature's.
+// The volumes the Features mount per ${devcontainerId} that several containers can share. A project mount on the same
+// target replaces the Feature's. The Docker volume of docker-in-docker is not here on purpose: a JetBrains IDE or a second
+// checkout runs a container of its own, and two daemons on one /var/lib/docker corrupt it. So the Feature's own mount,
+// adw-dind-${devcontainerId}, applies.
 export const FEATURE_VOLUMES = [
   { feature: 'toolstack', volume: 'adw-state', target: '/var/lib/adw/state' },
   { feature: 'dotnet-stack', volume: 'adw-dotnet', target: '/var/cache/adw/dotnet' },
-  { feature: 'docker-in-docker', volume: 'adw-dind', target: '/var/lib/docker' },
 ];
 /** The `workspaceMount` of a project whose volumes are named `volumeName` (see volumeSlug in identity.mjs). */
 export const workspaceVolumeMount = (volumeName) => `source=adw-workspace-${volumeName},target=${WORKSPACE_TARGET},type=volume`;

@@ -5,8 +5,9 @@
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-// `${devcontainerId}` as the Dev Container CLI writes it: 52 base-32 digits.
-const OLD_VOLUME = /^adw-(workspace|state|dotnet|dind)-[0-9a-v]{52}$/;
+// `${devcontainerId}` as the Dev Container CLI writes it: 52 base-32 digits. Not adw-dind-…: docker-in-docker still names
+// its volume that way, so it is the one in use.
+const OLD_VOLUME = /^adw-(workspace|state|dotnet)-[0-9a-v]{52}$/;
 
 /**
  * The label the Dev Container CLI (./adw.sh, VS Code) gives the project's container and finds it again by: the
@@ -38,12 +39,16 @@ export function oldVolumeNames(root, { run = runDocker } = {}) {
   }
 }
 
+const DOCKER_IN_USE = 'Keep the adw-dind-… volumes: Docker in the container uses them.';
+
 /** What to do with the old volumes: the command for `names`, or how to recognize them when there are none. */
 export function cleanupNote(names) {
   return names.length
-    ? 'After the next ./adw.sh the old volumes of this project are unused. They still hold container work you did not push, the sessions and settings of your coding agents and, '
-      + `with docker-in-docker, its images and databases. To delete all of that for good: docker volume rm ${names.join(' ')}. `
-      + 'A JetBrains IDE had its own: docker volume ls --filter name=adw- shows them with 32 hex digits at the end.'
+    ? 'After the next ./adw.sh the old volumes of this project are unused. They still hold container work you did not push, and the sessions and settings of your coding agents. '
+      + `To delete all of that for good: docker volume rm ${names.join(' ')}. `
+      + 'A JetBrains IDE had its own: docker volume ls --filter name=adw- shows them with 32 hex digits at the end. '
+      + DOCKER_IN_USE
     : "This project's old volumes stay until you remove them. docker volume ls --filter name=adw- lists the volumes of all your projects; "
-      + 'the old ones end in a long id instead of a project name. They hold unpushed container work, agent sessions and settings, and docker-in-docker data, so remove only those you recognize.';
+      + 'the old ones end in a long id instead of a project name. They hold unpushed container work and agent sessions and settings, so remove only those you recognize. '
+      + DOCKER_IN_USE;
 }

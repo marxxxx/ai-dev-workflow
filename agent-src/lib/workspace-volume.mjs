@@ -1,6 +1,7 @@
 // The `upgrade` step that moves a project already on a Dev Container to the volumes every tool shares: /workspace in the
 // named volume adw-workspace-<project>, the host's .git mounted read-only, the outbox the container pushes to, and the
-// Features' volumes (logins, caches) under fixed names. It edits the project-owned .devcontainer/devcontainer.json (and
+// Features' volumes (logins, caches) under fixed names; only the Docker volume of docker-in-docker goes back to one per
+// container. It edits the project-owned .devcontainer/devcontainer.json (and
 // compose.yml in compose mode) textually, like pins.mjs: comments, formatting and everything the user added stay. Idempotent.
 
 import fs from 'node:fs';
@@ -20,7 +21,8 @@ const DEVCONTAINER_ID = '${devcontainerId}';
 const MASK_PREFIX = `adw-nm-${DEVCONTAINER_ID}-`;
 const OLD_WORKSPACE_SOURCE = mountFields(OLD_WORKSPACE_VOLUME_MOUNT).source;
 const STATE_TARGET = FEATURE_VOLUMES.find((v) => v.feature === 'toolstack').target;
-const DIND_TARGET = FEATURE_VOLUMES.find((v) => v.feature === 'docker-in-docker').target;
+const DOCKER_TARGET = '/var/lib/docker';
+const DOCKER_PREFIX = 'adw-dind-';
 // The workspaceMount values adw wrote, and how the change line calls each.
 const OWN_WORKSPACE_MOUNTS = new Map([
   [OLD_WORKSPACE_MOUNT, 'the bind mount of the project folder'],
@@ -41,8 +43,12 @@ const OUTBOX_IGNORES = DEVCONTAINER_IGNORES.filter((line) => line.replace(/^!/, 
 export const COMMIT_NOTE = 'Commit your host work before the next ./adw.sh: the container is recreated and /workspace is cloned from your committed state.';
 export const UNPUSHED_NOTE = `Work in the container that you never pushed stays in the old volume. To get it: put the previous ${DEVCONTAINER_FILE} back, `
   + 'run ./adw.sh, run git push host <branch> in the container and git fetch adw on the host, then restore the new file.';
-export const DIND_NOTE = 'The Docker daemon in the container keeps its data in a volume that every tool now shares. A JetBrains IDE starts a container of its own: '
-  + 'do not run it at the same time as the one of ./adw.sh or VS Code, because two daemons on one volume can corrupt it.';
+/** The note for a project whose shared Docker volume `name` the upgrade took out of devcontainer.json. */
+/** The warning for a project whose own Docker volume `name` is one for all of its containers. */
+export const fixedDockerNote = (name) => `${name} at ${DOCKER_TARGET} in ${DEVCONTAINER_FILE} is shared by every container of this project. Run only one of them at a time: two Docker daemons on it can corrupt it. `
+  + 'Without that mount, each container gets Docker data of its own.';
+export const dockerVolumeNote = (name) => `Docker in the container starts with other data after the next start: images are pulled again, and databases in it must be set up again. The old data stays in the volume ${name}. `
+  + `To delete it for good, once every tool and every other checkout of this project uses the new devcontainer.json: docker volume rm ${name}`;
 export const LOGIN_NOTE = 'The new container starts without the sessions and settings of your coding agents; they stay in the old volume. Log in once more '
   + '(coding agents and ticketing CLI). ./adw.sh, VS Code and JetBrains IDEs then share all of it.';
 /** The note for a mount the upgrade keeps below /workspace: Docker creates its folder in the workspace clone. */
@@ -62,12 +68,12 @@ function mountFields(spec) {
   return { type: fields.type, source: fields.source ?? fields.src, target: fields.target ?? fields.destination ?? fields.dst };
 }
 
-/** `{ source, target }` of a mounts element (string or object form), or null when it is neither. */
+/** `{ type, source, target }` of a mounts element (string or object form), or null when it is neither. */
 function mountOf(elementText) {
   let m;
   try { m = parseJsonc(elementText, 'mount'); } catch { return null; }
   if (typeof m === 'string') return mountFields(m);
-  return m && typeof m === 'object' ? { source: m.source, target: m.target } : null;
+  return m && typeof m === 'object' ? { type: m.type, source: m.source, target: m.target } : null;
 }
 
 /** The leading whitespace of the line that holds index `i`, and whether only whitespace precedes `i` on it. */
@@ -113,6 +119,55 @@ function volumeFeatures(text) {
     .filter((id) => id === 'toolstack' || keys.some((k) => k.startsWith(`${registry}/${id}:`) || k.startsWith(`${registry}/${id}@`)));
 }
 
+/** The top-level "mounts" list of devcontainer.json `text` (empty when there is none), or null when it is not a list. */
+function mountList(text) {
+  const span = topLevelValue(text, 'mounts');
+  if (span && text[span.start] !== '[') return null;
+  const elements = span ? arrayElements(text, span.start).map((e) => ({ ...e, text: text.slice(e.start, e.end) })) : [];
+  return { span, elements, mounts: elements.map((e) => mountOf(e.text)) };
+}
+
+/** `text` with the mounts `stays` turns down gone from its mountList and the mount strings `missing` added. */
+function editMounts(text, { span, elements }, stays, missing) {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  // The comments above a removed mount are the user's: they go to the next mount, or to the end of the list.
+  let above = '';
+  const items = [];
+  const add = (item) => { items.push({ ...item, text: above + item.text }); above = ''; };
+  elements.forEach((e, i) => { if (stays[i]) add(e); else above += e.text.slice(0, skipTrivia(e.text, 0)); });
+  for (const m of missing) add({ text: JSON.stringify(m), trailing: [] });
+  return span ? replaceArray(text, span, elements, items, eol, above.trim()) : withMounts(text, items, eol);
+}
+
+/**
+ * Take the Docker volume adw named after the project in v0.49 out of devcontainer.json `text`, so that each container has
+ * the one of the Feature. The name may be an older one of the project: then the other adw volumes in the file have it too.
+ * `dockerVolume` is the volume that went; `fixedDocker` a mount of the user's there that all containers share.
+ */
+function dropDockerVolume(text, volumeName) {
+  const list = mountList(text);
+  if (!list) return { text, dockerVolume: null, fixedDocker: null };
+  const at = topLevelValue(text, 'workspaceMount');
+  const sources = [...list.mounts.map((m) => m?.source), at ? mountOf(text.slice(at.start, at.end))?.source : undefined];
+  const names = [volumeName, ...sources.map((s) => /^adw-(?:workspace|state|dotnet)-(.+)$/.exec(s ?? '')?.[1])].filter((n) => n && !n.includes(DEVCONTAINER_ID));
+  const docker = list.mounts.filter((m) => sameTarget(m?.target, DOCKER_TARGET) && typeof m.source === 'string' && !m.source.includes(DEVCONTAINER_ID));
+  const own = topLevelValue(text, 'dockerComposeFile') ? undefined
+    : docker.find((m) => (m.type ?? 'volume') === 'volume' && names.some((n) => m.source === DOCKER_PREFIX + n));
+  if (!own) return { text, dockerVolume: null, fixedDocker: docker[0]?.source ?? null };
+  return { text: editMounts(text, list, list.mounts.map((m) => m !== own), []), dockerVolume: own.source, fixedDocker: null };
+}
+
+/**
+ * Bring devcontainer.json `text` to the volumes of this version: the Docker volume (dropDockerVolume), then the shared ones
+ * (moveToSharedVolumes). Returns what the latter does, with the changes of both.
+ */
+export function migrateDevcontainerText(text, { volumeName }) {
+  const { text: next, dockerVolume, fixedDocker } = dropDockerVolume(text, volumeName);
+  const result = moveToSharedVolumes(next, { volumeName });
+  const changes = dockerVolume ? [`removed the Docker volume ${dockerVolume}: each container has its own now`, ...result.changes] : result.changes;
+  return { ...result, changes, dockerVolume, fixedDocker };
+}
+
 /**
  * Move devcontainer.json `text` to the volumes named after the project (`volumeName`), which every tool shares: a
  * `workspaceMount` adw wrote (the bind up to v0.45, the empty one of v0.46 to v0.48) becomes the workspace volume, or the
@@ -121,21 +176,19 @@ function volumeFeatures(text) {
  * workspace volume with a fixed name stays, whatever the name. Any other `workspaceMount`, or a mount of /workspace that
  * cannot move there, leaves the file as it is and is reported in `manual`; compose mode only loses its masks.
  * For the notes: `reseed` when /workspace becomes adw's new volume, `hadVolume` when the container had a clone of its own,
- * `relogin` when the logins move to a new volume, `sharesDocker` when the data of docker-in-docker does.
+ * `relogin` when the logins move to a new volume.
  */
-export function migrateDevcontainerText(text, { volumeName }) {
-  const unchanged = (manual = []) => ({ text, changes: [], manual, reseed: false, hadVolume: false, relogin: false, sharesDocker: false });
-  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+function moveToSharedVolumes(text, { volumeName }) {
+  const unchanged = (manual = []) => ({ text, changes: [], manual, reseed: false, hadVolume: false, relogin: false });
   const image = !topLevelValue(text, 'dockerComposeFile');
   const wanted = image ? adwMounts(volumeName, volumeFeatures(text)) : [];
-  const report = (what) => unchanged([`${DEVCONTAINER_FILE} ${what}, so the file was left as is. To share the project's volumes between all tools, `
+  const report = (what) => unchanged([`${DEVCONTAINER_FILE} ${what}, so its workspace was left as is. To share the project's volumes between all tools, `
     + `change it by hand: set "workspaceMount": ${JSON.stringify(workspaceVolumeMount(volumeName))} and add the mounts ${listed(wanted.map((m) => JSON.stringify(m)))}; `
     + `then other mounts of ${WORKSPACE_TARGET} and the ${MASK_PREFIX}* node_modules volumes in "mounts" can go.`]);
 
-  const span = topLevelValue(text, 'mounts');
-  if (span && text[span.start] !== '[') return image ? report('has "mounts" that are not a list') : unchanged();
-  const elements = span ? arrayElements(text, span.start).map((e) => ({ ...e, text: text.slice(e.start, e.end) })) : [];
-  const mounts = elements.map((e) => mountOf(e.text));
+  const list = mountList(text);
+  if (!list) return image ? report('has "mounts" that are not a list') : unchanged();
+  const { elements, mounts } = list;
   const isMask = (m) => typeof m?.source === 'string' && m.source.startsWith(MASK_PREFIX);
   const onWorkspace = (m) => image && sameTarget(m?.target, WORKSPACE_TARGET);
   const isOldVolume = (m) => onWorkspace(m) && m.source === OLD_WORKSPACE_SOURCE;
@@ -168,15 +221,7 @@ export function migrateDevcontainerText(text, { volumeName }) {
   if (!changes.length) return unchanged();
 
   let out = text;
-  if (missing.length || stays.includes(false)) {
-    // The comments above a removed mount are the user's: they go to the next mount, or to the end of the list.
-    let above = '';
-    const items = [];
-    const add = (item) => { items.push({ ...item, text: above + item.text }); above = ''; };
-    elements.forEach((e, i) => { if (stays[i]) add(e); else above += e.text.slice(0, skipTrivia(e.text, 0)); });
-    for (const m of missing) add({ text: JSON.stringify(m), trailing: [] });
-    out = span ? replaceArray(out, span, elements, items, eol, above.trim()) : withMounts(out, items, eol);
-  }
+  if (missing.length || stays.includes(false)) out = editMounts(out, list, stays, missing);
   if (next !== undefined) {
     const at = topLevelValue(out, 'workspaceMount');
     out = `${out.slice(0, at.start)}${JSON.stringify(next)}${out.slice(at.end)}`;
@@ -186,7 +231,6 @@ export function migrateDevcontainerText(text, { volumeName }) {
     reseed: next === workspaceVolumeMount(volumeName),
     hadVolume: mounts.some(isOldVolume),
     relogin: missing.some((m) => mountFields(m).target === STATE_TARGET),
-    sharesDocker: missing.some((m) => mountFields(m).target === DIND_TARGET),
   };
 }
 
@@ -353,6 +397,9 @@ const OLD_KEEP = new RegExp(`${words('Keep the `/workspace` mount, the `dev` use
 // What "Your code in the container" said from v0.46 to v0.48.
 const OLD_MOVED = new RegExp(words('A moved project folder gets a fresh volume (and a fresh clone).'));
 export const README_MOVED = 'A moved project folder keeps its volume.';
+// What "Several tools, checkouts and sessions" said in v0.49.
+const OLD_DOCKER = new RegExp(words('With the docker-in-docker Feature, run only one of the two containers at a time: two Docker daemons on one volume can corrupt it.'));
+export const README_DOCKER = 'With the docker-in-docker Feature, each container has Docker data of its own (images, databases). Do not run two JetBrains IDEs on this project at once: they may use the same Docker volume, which can corrupt it.';
 const NEW_KEEP = 'Keep the `/workspace` volume, the two git mounts, the `dev` user and the$1`ghcr.io/marxxxx/ai-dev-workflow/*` Features: the runtime depends on them.$2';
 
 /**
@@ -372,9 +419,9 @@ function readmeSection() {
 /**
  * Bring an old `.adw/README.md` `text` to the workspace volume: add the "Your code in the container" section
  * (and the paragraph before it) before the login section, and drop the sentence on node_modules volumes from
- * "Customize", and correct the one on moved project folders. Text the user changed so that an anchor is gone is reported in `manual`. Idempotent.
+ * "Customize", and correct the ones on moved project folders and on two containers with docker-in-docker (still right with `fixedDocker`). Text the user changed so that an anchor is gone is reported in `manual`. Idempotent.
  */
-export function migrateReadmeText(text) {
+export function migrateReadmeText(text, { fixedDocker = null } = {}) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   let out = text.replace(/\r\n/g, '\n');
   const changes = [];
@@ -392,6 +439,10 @@ export function migrateReadmeText(text) {
   if (OLD_MOVED.test(out)) {
     out = out.replace(OLD_MOVED, README_MOVED);
     changes.push('a moved project folder keeps its volume');
+  }
+  if (!fixedDocker && OLD_DOCKER.test(out)) {
+    out = out.replace(OLD_DOCKER, README_DOCKER);
+    changes.push('each container has its own Docker data');
   }
   if (OLD_KEEP.test(out)) {
     out = out.replace(OLD_KEEP, NEW_KEEP);
@@ -417,7 +468,8 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn, doc
   let reseeds = false;
   let hadVolume = false;
   let relogin = false;
-  let sharesDocker = false;
+  let dockerVolume = null;
+  let fixedDocker = null;
   const volumeName = volumeSlug(readJson(path.join(projectRoot, PROJECT_FILE), PROJECT_FILE, false)?.project?.name, path.basename(projectRoot));
   const nested = [];
   for (const [rel, migrate] of [[DEVCONTAINER_FILE, migrateDevcontainerText], [DEVCONTAINER_COMPOSE, migrateComposeText], [README_FILE, migrateReadmeText]]) {
@@ -426,12 +478,13 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn, doc
     const text = fs.readFileSync(abs, 'utf8');
     let result;
     try {
-      result = migrate(text, { volumeName });
+      result = migrate(text, { volumeName, fixedDocker });
     } catch (err) {
       manual.push(`${rel} could not be updated for the workspace volume (${err.message}); fix it, then run upgrade again.`);
       continue;
     }
     manual.push(...result.manual);
+    if (result.fixedDocker) fixedDocker = result.fixedDocker;
     if (!result.changes.length) continue;
     if (!dryRun) fs.writeFileSync(abs, result.text);
     files.push({ file: rel, changes: result.changes });
@@ -445,13 +498,14 @@ export function migrateWorkspaceVolume(projectRoot, { dryRun = false, spawn, doc
     }
     if (result.hadVolume) hadVolume = true;
     if (result.relogin) relogin = true;
-    if (result.sharesDocker) sharesDocker = true;
+    if (result.dockerVolume) dockerVolume = result.dockerVolume;
     if (rel === DEVCONTAINER_FILE && result.changes.some((c) => c.includes('adw-nm-'))) masksRemoved = true;
   }
   if (reseeds) notes.push(COMMIT_NOTE);
   if (reseeds && hadVolume) notes.push(UNPUSHED_NOTE);
   if (relogin) notes.push(LOGIN_NOTE);
-  if (sharesDocker) notes.push(DIND_NOTE);
+  if (dockerVolume) notes.push(dockerVolumeNote(dockerVolume));
+  if (fixedDocker) notes.push(fixedDockerNote(fixedDocker));
   if (masksRemoved) notes.push(VOLUMES_NOTE);
   notes.push(...nested.map(nestedMountNote));
   if (relogin || hadVolume) notes.push(cleanupNote(oldVolumeNames(projectRoot, { run: dockerRun })));
