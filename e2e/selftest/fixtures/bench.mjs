@@ -60,7 +60,7 @@ export function makeBench() {
     const kind = args[0] === 'run' ? /^adw-(persona|probe)-/.exec(args[args.indexOf('--name') + 1])?.[1] : args[0];
     const reply = replies[kind]?.(args);
     if (reply) return reply;
-    if (kind === 'probe') return ok(ANSWERS[args.includes('sh') ? 'opencode' : ['claude', 'codex', 'vibe'].find((c) => args.includes(c))]);
+    if (kind === 'probe') return ok(ANSWERS[['claude', 'codex', 'vibe'].find((c) => args.includes(c)) ?? 'opencode']);
     if (cmd === 'git') return ok({ 'rev-parse': 'abc123\n' }[args[0]] ?? '');
     if (args[0] === 'image' && args[1] === 'ls') {
       const root = args[args.indexOf('--filter') + 1].slice('label=adw.e2e.root='.length);

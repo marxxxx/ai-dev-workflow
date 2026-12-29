@@ -31,15 +31,17 @@ function claudeCommand({ model, tools, playwright, addDirs }) {
 // The container is the boundary: verify needs a shell that may start the app, and read (the review judge) runs on a read-only
 // checkout. Codex's read-only sandbox (bwrap) needs user namespaces that a container rarely has, so every shell command of a
 // sandboxed reader would fail. `none` keeps the sandbox: it needs no shell.
+// The image trusts its workspace, so every call withdraws that: like the other harnesses' judges, none loads the judged
+// project's .codex/config.toml (model, instructions, MCP servers). `$PWD`, as a dev container may have its workspace
+// elsewhere. The last `-` reads the prompt from stdin. Untrusted, codex would ask before each command, which `exec` cannot,
+// so codexCommand says never to ask.
+const CODEX_LAUNCH = 'exec "$@" -c "projects={\\"$PWD\\"={trust_level=\\"untrusted\\"}}" -';
 function codexCommand({ model, tools, playwright }) {
   // `approve` pre-approves this server's tools: codex exec cannot ask, and cancels every unapproved MCP tool call.
   const browser = playwright ? ['-c', `mcp_servers.playwright.command="${PLAYWRIGHT[0]}"`, '-c', `mcp_servers.playwright.args=${JSON.stringify(PLAYWRIGHT.slice(1))}`,
     '-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'] : [];
-  // Like OPENCODE_DISABLE_PROJECT_CONFIG: the image trusts /workspace, so a call without tools (answerer, draft, probe)
-  // withdraws that, or the checkout's .codex/config.toml would set its model and instructions and start its MCP servers.
-  const neutral = tools === 'none' ? ['-c', `projects={"${WORKSPACE}"={trust_level="untrusted"}}`] : [];
-  return { argv: ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt', ...(model ? ['-m', model] : []),
-    '-s', tools === 'none' ? 'read-only' : 'danger-full-access', ...neutral, ...browser, '-'], env: {} };
+  return { argv: ['sh', '-c', CODEX_LAUNCH, 'sh', 'codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt', ...(model ? ['-m', model] : []),
+    '-s', tools === 'none' ? 'read-only' : 'danger-full-access', '-c', 'approval_policy="never"', ...browser], env: {} };
 }
 
 // OpenCode 2 config: `permissions` rules (last match wins) on top of its allow-everything base policy, MCP under mcp.servers.
