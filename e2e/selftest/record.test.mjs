@@ -5,9 +5,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { compareRuns } from '../lib/compare.mjs';
 import { loadConfig } from '../lib/config.mjs';
+import { diffFingerprints } from '../lib/fingerprint.mjs';
 import { renderRunReport } from '../lib/report.mjs';
-import { writeRun } from '../local/record.mjs';
+import { loadLocalConfig } from '../local/config.mjs';
+import { layerTag, projectImageTag } from '../local/image.mjs';
+import { localFingerprint, writeRun } from '../local/record.mjs';
+import { ticketDir } from '../local/store.mjs';
 import { CHECKS, collectInternals } from './checks.mjs';
+import { e2eBlock } from './project.mjs';
 import { selftestFingerprint, strictRecord, writeEvidence } from './record.mjs';
 import { PR, TICKET, git, makeEmptyTrial, makeTrial, put } from './fixtures/trial.mjs';
 
@@ -94,7 +99,8 @@ test('selftestFingerprint: the core\'s without the base commit, plus this checko
   const fingerprint = (harness, task = 'demo-todo') => selftestFingerprint({ run: { fingerprint: CORE_FINGERPRINT }, config, task, harness, root: path.join(root, 'work'), exec });
   const fp = fingerprint('claude-code');
   assert.equal('baseCommit' in fp, false);
-  for (const k of ['image', 'roles', 'ticket', 'answers', 'acceptance', 'verifierHash', 'language', 'e2eSection', 'config']) assert.deepEqual(fp[k], CORE_FINGERPRINT[k], k);
+  assert.deepEqual(fp.image, { id: 'i', e2e: 'e' });
+  for (const k of ['roles', 'ticket', 'answers', 'acceptance', 'verifierHash', 'language', 'e2eSection', 'config']) assert.deepEqual(fp[k], CORE_FINGERPRINT[k], k);
   assert.deepEqual(fp.adw, { version: JSON.parse(readFileSync(path.join(config.root, 'package.json'), 'utf8')).version, sha: 'abc123', dirty: true });
   assert.match(fp.skill.claude, /^[0-9a-f]{64}$/);
   assert.equal(fingerprint('vibe').skill.vibe, fp.skill.codex);
@@ -105,6 +111,23 @@ test('selftestFingerprint: the core\'s without the base commit, plus this checko
   assert.equal(fingerprint('codex').models.reasoningEffort, 'high');
   assert.notEqual(fp.task, fingerprint('claude-code', 'demo-todo-dotnet').task);
   assert.equal('harbor' in fp, false);
+});
+
+test('selftestFingerprint: two runs of one checkout from different project paths do not differ', (t) => {
+  // The core's own fingerprint of a demo project, as runE2e builds it.
+  const print = (root) => {
+    const work = makeTrial(root, {});
+    put(work, '.adw/project.json', JSON.stringify({ harnesses: ['codex', 'claude-code'], e2e: e2eBlock({ config, task: 'demo-todo', harness: 'codex' }) }));
+    const store = ticketDir(work, 1);
+    for (const f of ['ticket.md', 'answers.json', 'acceptance.md']) put(store, f, f);
+    const fingerprint = localFingerprint({ image: projectImageTag(work), imageId: 'sha256:1', e2eImage: layerTag('sha256:1', 'layer'), cliVersions: { codex: '1' },
+      baseCommit: git('-C', work, 'rev-parse', 'HEAD').trim(), dir: store, config: loadLocalConfig(work, { harness: 'codex' }), verifierHash: 'vh', language: 'de', e2eSection: 's' });
+    return { fingerprint, strict: selftestFingerprint({ run: { fingerprint }, config, task: 'demo-todo', harness: 'codex', root: work, exec: () => 'x' }) };
+  };
+  const [a, b] = [print(tmp(t)), print(tmp(t))];
+  assert.notEqual(a.fingerprint.image.ref, b.fingerprint.image.ref);
+  assert.deepEqual(diffFingerprints(a.strict, b.strict), []);
+  assert.deepEqual(a.strict.image, { id: 'sha256:1', e2e: layerTag('sha256:1', 'layer') });
 });
 
 test('selftestFingerprint: the code hash covers the core and the self-test, not tests and fixtures; the task hash only tracked files', (t) => {
