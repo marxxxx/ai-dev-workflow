@@ -95,13 +95,14 @@ test('strictRecord: a usage limit of the persona aborts as quota, like the core\
 test('selftestFingerprint: the core\'s without the base commit, plus this checkout\'s state', (t) => {
   const root = tmp(t);
   makeTrial(root);
-  const exec = (cmd, args) => (args[0] === 'rev-parse' ? 'abc123\n' : ' M x\n');
-  const fingerprint = (harness, task = 'demo-todo') => selftestFingerprint({ run: { fingerprint: CORE_FINGERPRINT }, config, task, harness, root: path.join(root, 'work'), exec });
+  // The state at the start of the run: by now its own results make the checkout dirty.
+  const adw = { version: '0.50.0', sha: 'abc123', dirty: false };
+  const fingerprint = (harness, task = 'demo-todo') => selftestFingerprint({ run: { fingerprint: CORE_FINGERPRINT }, config, task, harness, root: path.join(root, 'work'), adw });
   const fp = fingerprint('claude-code');
   assert.equal('baseCommit' in fp, false);
   assert.deepEqual(fp.image, { id: 'i', e2e: 'e' });
   for (const k of ['roles', 'ticket', 'answers', 'acceptance', 'verifierHash', 'language', 'e2eSection', 'config']) assert.deepEqual(fp[k], CORE_FINGERPRINT[k], k);
-  assert.deepEqual(fp.adw, { version: JSON.parse(readFileSync(path.join(config.root, 'package.json'), 'utf8')).version, sha: 'abc123', dirty: true });
+  assert.deepEqual(fp.adw, adw);
   assert.match(fp.skill.claude, /^[0-9a-f]{64}$/);
   assert.equal(fingerprint('vibe').skill.vibe, fp.skill.codex);
   const inventory = JSON.parse(readFileSync(path.join(config.root, 'docker/tools/inventory.json'), 'utf8'));
@@ -122,7 +123,7 @@ test('selftestFingerprint: two runs of one checkout from different project paths
     for (const f of ['ticket.md', 'answers.json', 'acceptance.md']) put(store, f, f);
     const fingerprint = localFingerprint({ image: projectImageTag(work), imageId: 'sha256:1', e2eImage: layerTag('sha256:1', 'layer'), cliVersions: { codex: '1' },
       baseCommit: git('-C', work, 'rev-parse', 'HEAD').trim(), dir: store, config: loadLocalConfig(work, { harness: 'codex' }), verifierHash: 'vh', language: 'de', e2eSection: 's' });
-    return { fingerprint, strict: selftestFingerprint({ run: { fingerprint }, config, task: 'demo-todo', harness: 'codex', root: work, exec: () => 'x' }) };
+    return { fingerprint, strict: selftestFingerprint({ run: { fingerprint }, config, task: 'demo-todo', harness: 'codex', root: work, adw: { sha: 'x' } }) };
   };
   const [a, b] = [print(tmp(t)), print(tmp(t))];
   assert.notEqual(a.fingerprint.image.ref, b.fingerprint.image.ref);
@@ -139,7 +140,7 @@ test('selftestFingerprint: the code hash covers the core and the self-test, not 
   git('init', '-q', '--template=', root);
   git('-C', root, 'add', '-A');
   const print = () => {
-    const fp = selftestFingerprint({ run: { fingerprint: CORE_FINGERPRINT }, config: { ...config, root }, task: 'demo-todo', harness: 'codex', root, exec: () => '' });
+    const fp = selftestFingerprint({ run: { fingerprint: CORE_FINGERPRINT }, config: { ...config, root }, task: 'demo-todo', harness: 'codex', root, adw: { sha: 'x' } });
     return [fp.code, fp.task];
   };
   let before = print();

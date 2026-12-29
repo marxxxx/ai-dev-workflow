@@ -1,11 +1,10 @@
 // What the self-test keeps of a finished `adw e2e` run: the core's record with the internal checks and the strict reward,
 // a fingerprint of this checkout, and the evidence of each trial. The core's run folder is only read.
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { bundleLeaks, copyTracked } from '../lib/bundle.mjs';
-import { adwState, skillHashes } from '../lib/fingerprint.mjs';
+import { skillHashes } from '../lib/fingerprint.mjs';
 import { sha256Dir } from '../lib/fsutil.mjs';
 import { isQuotaError } from '../lib/llm.mjs';
 import { redactSecrets } from '../lib/secrets.mjs';
@@ -48,16 +47,16 @@ function taskHash(config, task) {
 }
 
 // `root` is the demo project. Its commit and its path are new ones in every run, so the core's baseCommit and image.ref (named
-// after the path) would always differ; image.id and image.e2e (the layer's tag) follow the image's content.
-export function selftestFingerprint({ run, config, task, harness, root,
-  exec = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', cwd: config.root }) }) {
+// after the path) would always differ; image.id and image.e2e (the layer's tag) follow the image's content. `adw` is the
+// adwState of before the self-test: its own results make the checkout dirty.
+export function selftestFingerprint({ run, config, task, harness, root, adw }) {
   const { baseCommit, image: { ref, ...image }, ...core } = run.fingerprint;
   const { subagentModel = null, reasoningEffort = null } = config.harnesses[harness];
   const inventory = JSON.parse(readFileSync(path.join(config.root, 'docker/tools/inventory.json'), 'utf8'));
   return {
     ...core,
     image,
-    adw: adwState(config.root, exec),
+    adw,
     skill: skillHashes(root, harness),
     superpowers: inventory.sourceRevisions.superpowers,
     acp: inventory.e2eNpmPackages,

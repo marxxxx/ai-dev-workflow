@@ -17,7 +17,7 @@ import { ticketDir } from '../local/store.mjs';
 
 export const TICKET = 1;
 // The simulated user and the judges run on Claude, whatever the harness under test.
-const JUDGE = 'claude-code';
+export const JUDGE = 'claude-code';
 const defaultExec = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts });
 
 // Every role runs in the project's image, so the judges' harness is selected too.

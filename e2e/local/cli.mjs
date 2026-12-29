@@ -118,7 +118,7 @@ function preflight({ root, config, baseCommit, d, env, fallbackHome = null }) {
 }
 
 // The text of the `## <title>` section the adw skill appended to the ticket file.
-const sectionOf = (ticketFile, title) => ticketFile.split('\n---\n## ').slice(1).filter((s) => s.split('\n')[0].trim() === title).join('\n');
+export const sectionOf = (ticketFile, title) => ticketFile.split('\n---\n## ').slice(1).filter((s) => s.split('\n')[0].trim() === title).join('\n');
 const readIf = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
 // `{ code, runDir }`: the exit code, and the run folder once the first trial started (null when nothing was).
