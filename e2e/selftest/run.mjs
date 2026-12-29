@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { findBaseline } from '../lib/compare.mjs';
 import { adwState } from '../lib/fingerprint.mjs';
-import { isInterrupt } from '../lib/llm.mjs';
+import { isInterrupt, isQuotaError } from '../lib/llm.mjs';
 import { verifierHash } from '../lib/postverify.mjs';
-import { DEFAULT_DEPS, createBench, settle } from './bench.mjs';
+import { DEFAULT_DEPS, createBench, dockerRunner, settle } from './bench.mjs';
 import { collectInternals } from './checks.mjs';
 import { makePersona } from './persona.mjs';
+import { probeAgent } from './probe.mjs';
 import { TICKET } from './project.mjs';
 import { selftestFingerprint, strictRecord, writeEvidence } from './record.mjs';
 import { calibrationOf, compareDirs, criteriaOf, jobsRoot, json, leaksIn, readRun, resultWriter, resultsRoot, sharedFile, writeRun, writeSummary } from './results.mjs';
@@ -39,14 +40,16 @@ export async function runSelftest({ config, harnesses, tasks, repetitions, deps 
   let failed = false;
   // Harness outside, task inside: one limit window can run one harness over every task.
   for (const harness of harnesses) {
-    for (const task of tasks) {
+    const agent = { probed: false };
+    for (const [i, task] of tasks.entries()) {
       d.log(`▶ ${harness} · ${task}`);
-      const outcome = await runPair({ config, harness, task, repetitions, ts, jobsDir, outRoot, adw, isAncestor, d });
+      const outcome = await runPair({ config, harness, task, repetitions, ts, jobsDir, outRoot, adw, isAncestor, agent, remaining: tasks.slice(i), d });
       await settle();
       if (outcome === 'interrupted') return INTERRUPTED;
       if (outcome !== 'ok') failed = true;
+      if (outcome === 'unusable') break;
       if (outcome !== 'quota') continue;
-      d.error(`✗ usage limit reached in ${harness} · ${task}: self-test stopped, the result is no baseline`);
+      d.error(`✗ usage limit reached in ${harness} · ${task}: self-test stopped, an aborted result is no baseline`);
       d.log(`results: ${outRoot}`);
       return 1;
     }
@@ -55,22 +58,30 @@ export async function runSelftest({ config, harnesses, tasks, repetitions, deps 
   return failed ? 1 : 0;
 }
 
-// One task on one harness: 'ok', 'failed' (the next pair runs), 'quota' (it would hit the same limit) or 'interrupted'.
-async function runPair({ config, harness, task, repetitions, ts, jobsDir, outRoot, adw, isAncestor, d }) {
+// One task on one harness: 'ok', 'failed' (the next pair runs), 'unusable' (the harness fails its probe), 'quota' (every later
+// pair would hit the same limit) or 'interrupted'. `agent.probed` is kept for the pairs of a harness, `remaining` are the
+// tasks that a failed probe takes along.
+async function runPair({ config, harness, task, repetitions, ts, jobsDir, outRoot, adw, isAncestor, agent, remaining, d }) {
   const bench = createBench({ config, task, harness, jobsDir, deps: d });
   let outcome = 'ok';
   const fail = (message) => { outcome = 'failed'; d.error(`✗ ${harness} · ${task}: ${bench.redact(message)}`); };
   try {
     const { root, ticketFile, layer, env, home } = await bench.open();
+    if (!agent.probed) {
+      try {
+        probeAgent({ config, harness, layer, env, home, uid: d.uid, gid: d.gid, name: `adw-probe-${ts}-${harness}`, exec: d.exec });
+      } catch (e) {
+        if (isInterrupt(e)) throw e;
+        d.error(`✗ ${harness}: the probe of its model and login failed, not run: ${remaining.join(', ')}: ${bench.redact(e.message)}`);
+        return isQuotaError(e.message) ? 'quota' : 'unusable';
+      }
+      agent.probed = true;
+      await settle();
+    }
     const asked = [];
     const askHuman = makePersona({ briefing: readFileSync(sharedFile(config, 'briefing.md'), 'utf8'), persona: readFileSync(sharedFile(config, 'persona.md'), 'utf8'),
       model: config.answerer.model, image: layer.tag, env, uid: d.uid, gid: d.gid, name: `adw-persona-${ts}-${harness}-${task}`, asked,
-      run: (cmd, args, opts) => {
-        const r = d.exec(cmd, args, { ...opts, env });
-        // A timeout kills only the docker client; the container would keep running.
-        if (r.error) d.exec('docker', ['rm', '-f', args[args.indexOf('--name') + 1]]);
-        return r;
-      } });
+      run: dockerRunner({ exec: d.exec, env }) });
 
     const { code, runDir } = await d.runE2e({ baseCommit: 'HEAD', ticket: TICKET, harness, repetitions, model: null, ticketFile, baseline: null, root,
       noInput: true, answers: null, reconfigure: false }, { env, home, askHuman });

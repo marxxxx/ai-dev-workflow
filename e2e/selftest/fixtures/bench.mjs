@@ -11,6 +11,17 @@ import { makeTrial, put } from './trial.mjs';
 export const TOKEN = 'cl-tok-5';
 export const LAYER = 'adw-e2e:abc';
 
+// A successful probe in the output format of each CLI.
+const event = (o) => `${JSON.stringify(o)}\n`;
+export const vibeOutput = (text) => JSON.stringify([{ type: 'message', role: 'user', content: 'Reply with exactly: OK' }, { type: 'reasoning', content: 'thinking' },
+  { type: 'message', role: 'assistant', content: [{ type: 'text', text }] }]);
+const ANSWERS = {
+  claude: event({ type: 'result', result: '{"ok":true}' }),
+  codex: event({ type: 'item.completed', item: { type: 'agent_message', text: '{"ok":true}' } }),
+  opencode: event({ type: 'text', part: { messageID: 'm', text: '{"ok":true}' } }),
+  vibe: vibeOutput('OK'),
+};
+
 const role = (model) => ({ harness: 'claude-code', model, cliVersion: '1' });
 const FINGERPRINT = { adw: { version: '0.50.0', sha: null }, baseCommit: 'c0ffee', image: { ref: 'r', id: 'i', e2e: 'e' },
   roles: { agent: role('a'), answerer: role('b'), verifier: role('b'), review: role('b') },
@@ -31,7 +42,7 @@ export function coreRun({ root, harness, trials = [[coreTrial(`${harness}-1`), {
 
 /**
  * A config with folders and logins below a temp dir, and deps without Docker: `exec` keeps the image tags it "built" and
- * records every call in `calls` (`replies.<subcommand>` answers instead); the demo project is only its .adw/project.json. `lines` is what was logged.
+ * records every call in `calls` (`replies.<subcommand>`, `.persona` or `.probe` answers instead; probes succeed); the demo project is only its .adw/project.json. `lines` is what was logged.
  */
 export function makeBench() {
   const tmp = mkdtempSync(path.join(tmpdir(), 'adw-selftest-run-'));
@@ -45,7 +56,11 @@ export function makeBench() {
   const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
   const exec = (cmd, args, opts = {}) => {
     calls.push({ argv: [cmd, ...args], env: opts.env });
-    if (replies[args[0]]) return replies[args[0]](args);
+    // `docker run` is told apart by the container's name.
+    const kind = args[0] === 'run' ? /^adw-(persona|probe)-/.exec(args[args.indexOf('--name') + 1])?.[1] : args[0];
+    const reply = replies[kind]?.(args);
+    if (reply) return reply;
+    if (kind === 'probe') return ok(ANSWERS[args.includes('sh') ? 'opencode' : ['claude', 'codex', 'vibe'].find((c) => args.includes(c))]);
     if (cmd === 'git') return ok({ 'rev-parse': 'abc123\n' }[args[0]] ?? '');
     if (args[0] === 'image' && args[1] === 'ls') {
       const root = args[args.indexOf('--filter') + 1].slice('label=adw.e2e.root='.length);

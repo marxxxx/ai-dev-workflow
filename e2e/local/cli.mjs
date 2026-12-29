@@ -38,7 +38,7 @@ export const timestamp = (date = new Date()) => date.toISOString().replace(/\.\d
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 // One short call per answerer/judge harness and model: an unknown model or a dead login fails before the trial is spent.
 const PROBE = 'Reply with exactly this JSON object and nothing else: {"ok": true}';
-const probeModel = ({ harness, model, buildArgs, name, checkout, run }) => callLlm({ role: 'probe', harness, model, tools: 'none', input: PROBE,
+export const probeModel = ({ harness, model, buildArgs, name, checkout, run }) => callLlm({ role: 'probe', harness, model, tools: 'none', input: PROBE,
   buildArgs, name, checkout, readOnly: true, timeoutMs: 120_000, run });
 
 const usageError = (message) => Object.assign(new Error(message), { usage: true });

@@ -31,6 +31,14 @@ export async function settle() {
   for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
+// The `run` of a one-shot `docker run --name …`, whose client gets `env` and nothing of the caller's. A timeout kills only that
+// client; the container would keep running.
+export const dockerRunner = ({ exec, env }) => (cmd, args, opts) => {
+  const r = exec(cmd, args, { ...opts, env });
+  if (r.error) exec('docker', ['rm', '-f', args[args.indexOf('--name') + 1]]);
+  return r;
+};
+
 // Removes the images built for the demo project `root`: its own, and every one labelled with its path (the layer with acpx,
 // and what the devcontainer CLI derived from it). The path is new in every run, so an image that was already there under the
 // layer's tag names another project and stays. Returns whether all are gone.

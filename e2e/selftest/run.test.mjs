@@ -136,6 +136,49 @@ test('exit code 130 of the core ends the self-test with 130, and so does an inte
   }
 });
 
+const probesOf = (s) => s.calls.filter((c) => c.argv.some((a) => a.startsWith('adw-probe-')));
+
+test('the agent\'s model and login are probed once per harness, in the image of its first pair, before the run', async (t) => {
+  const probedAtRun = [];
+  const s = selftest(t, [(opts, d, b) => { probedAtRun.push(probesOf(b).length); return coreRun({ root: opts.root, harness: opts.harness }); }], { harnesses: ['codex', 'claude-code'] });
+  assert.equal(await s.start(), 0);
+  assert.deepEqual(probedAtRun, [1]);
+  assert.deepEqual(probesOf(s).map((c) => ['codex', 'claude'].find((cli) => c.argv.includes(cli))), ['codex', 'claude']);
+  assert.ok(probesOf(s).every((c) => c.argv.includes(LAYER)));
+});
+
+test('a failed probe ends its harness with one message and no further image; the next harness runs', async (t) => {
+  const s = selftest(t, [], { harnesses: ['codex', 'claude-code'] });
+  const built = [];
+  const { ensureE2eImage } = s.deps;
+  s.deps.ensureE2eImage = (a) => { built.push(path.relative(s.jobs, a.root)); return ensureE2eImage(a); };
+  s.replies.probe = (args) => (args.includes('codex') ? { status: 1, stdout: '', stderr: `model not supported ${TOKEN}` } : undefined);
+  assert.equal(await s.start(), 1);
+  assert.deepEqual(s.pairs(), ['claude-code/demo-todo', 'claude-code/demo-todo-dotnet']);
+  assert.deepEqual(built, ['codex/demo-todo', 'claude-code/demo-todo', 'claude-code/demo-todo-dotnet']);
+  const said = s.lines.filter((l) => /codex/.test(l) && l.startsWith('✗'));
+  assert.equal(said.length, 1);
+  assert.match(said[0], /demo-todo, demo-todo-dotnet.*model not supported \*\*\*/);
+  assertClean(s);
+});
+
+test('a usage limit in the probe stops the whole self-test, an interrupt ends it with 130', async (t) => {
+  for (const [reply, code] of [[{ status: 1, stdout: '{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit"}}\n', stderr: '' }, 1], [{ status: 130, stdout: '' }, 130]]) {
+    const s = selftest(t, [], { harnesses: ['codex', 'claude-code'] });
+    s.replies.probe = () => reply;
+    assert.equal(await s.start(), code);
+    assert.deepEqual([s.seen.length, probesOf(s).length], [0, 1]);
+    assert.equal(/usage limit reached/.test(s.lines.join('\n')), code === 1);
+    assertClean(s);
+  }
+});
+
+test('a pair that fails before its probe leaves it to the next one', async (t) => {
+  const s = selftest(t, [], { deps: (deps) => ({ buildProject: failsOnce(deps.buildProject, 'no show-me') }) });
+  assert.equal(await s.start(), 1);
+  assert.deepEqual([s.seen.length, probesOf(s).length], [1, 1]);
+});
+
 test('an image that was there before under the layer\'s tag stays', async (t) => {
   const s = selftest(t);
   s.images.set(LAYER, '/home/me/project');
@@ -196,9 +239,9 @@ test('the persona answers in the layer image with the staged login; its answers 
     await deps.askHuman('Soll ich?', 'Darf der Agent?');
     return coreRun({ root: opts.root, harness: opts.harness });
   }], { tasks: ['demo-todo'] });
-  s.replies.run = () => ({ status: 0, stdout: `${JSON.stringify({ type: 'result', result: `{"answer":"Ja ${TOKEN}"}` })}\n`, stderr: '' });
+  s.replies.persona = () => ({ status: 0, stdout: `${JSON.stringify({ type: 'result', result: `{"answer":"Ja ${TOKEN}"}` })}\n`, stderr: '' });
   assert.equal(await s.start(), 0);
-  const call = s.calls.find((c) => c.argv[1] === 'run');
+  const call = s.calls.find((c) => c.argv.some((a) => a.startsWith('adw-persona-')));
   assert.ok(call.argv.includes(LAYER));
   assert.equal(call.env.CLAUDE_CODE_OAUTH_TOKEN, TOKEN);
   assert.equal(call.env.CONTEXT7_API_KEY, undefined);
@@ -211,9 +254,9 @@ test('a persona call that timed out leaves no container behind', async (t) => {
     await assert.rejects(deps.askHuman('Soll ich?', 'Darf der Agent?'), /timed out/);
     return coreRun({ root: opts.root, harness: opts.harness, trials: [], aborted: 'error', error: 'codex-1: persona: timed out' });
   }], { tasks: ['demo-todo'] });
-  s.replies.run = () => ({ status: null, error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) });
+  s.replies.persona = () => ({ status: null, error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) });
   assert.equal(await s.start(), 1);
-  const { argv } = s.calls.find((c) => c.argv[1] === 'run');
+  const { argv } = s.calls.find((c) => c.argv.some((a) => a.startsWith('adw-persona-')));
   assert.ok(s.calls.some((c) => c.argv.join(' ') === `docker rm -f ${argv[argv.indexOf('--name') + 1]}`));
 });
 
