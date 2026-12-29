@@ -650,23 +650,50 @@ test('runE2e: an error in a later repetition keeps the finished trials in an abo
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('runE2e: a failing judge aborts the run: not comparable, no baseline compare, no further repetitions', async () => {
+test('runE2e: a failing judge leaves its trial unjudged, the other repetitions run', async () => {
+  const root = project({ secretEnv: ['API_KEY'], env: ['API_KEY'] });
+  try {
+    let n = 0;
+    const s = stubs(root, { postVerify: (a) => (++n === 1
+      ? { acceptanceCriteria: Object.fromEntries(a.criteria.map((c) => [c.id, null])), acceptanceEvidence: null, acceptance: null,
+        verifierError: 'verifier: exit 1: key sk-judge-secret', review: { scope: 5 }, reviewReasons: {}, reviewError: null }
+      : { acceptanceCriteria: Object.fromEntries(a.criteria.map((c) => [c.id, 'pass'])), acceptanceEvidence: null, acceptance: 1,
+        verifierError: null, review: { scope: 5 }, reviewReasons: {}, reviewError: null }) });
+    s.deps.env = { ...s.deps.env, API_KEY: 'sk-judge-secret' };
+    assert.equal(await runE2e(opts(root, { repetitions: 3 }), s.deps), 1);
+    const run = runJson(root);
+    assert.equal(run.trials.length, 3);
+    assert.equal(run.aborted, undefined);
+    assert.equal(run.comparable, false);
+    assert.deepEqual(run.trials.map((t) => t.judgeFailed === true), [true, false, false]);
+    assert.equal(run.trials[0].acceptance, null);
+    assert.equal(run.summary.rewardRate, 1, 'the unjudged trial counts in no rate');
+    const dir = path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code');
+    assert.equal(existsSync(path.join(dir, 'compare.md')), false);
+    const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
+    assert.match(report, /a judge failed in claude-code-1\b/);
+    assert.match(report, /- verifier error: verifier: exit 1: key \*\*\*/);
+    for (const f of ['run.json', 'report.md', 'claude-code-1/acceptance.json']) {
+      assert.doesNotMatch(readFileSync(path.join(dir, f), 'utf8'), /sk-judge-secret/, f);
+    }
+    const text = s.out.join('\n');
+    assert.match(text, /! judge failed in claude-code-1: verifier: exit 1: key \*\*\*/);
+    assert.match(text, /not comparable: a judge failed in claude-code-1$/m);
+    assert.match(text, /baseline\s+no baseline/);
+    assert.doesNotMatch(text, /sk-judge-secret/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runE2e: a quota error from a judge aborts the run', async () => {
   const root = project();
   try {
     const s = stubs(root, { postVerify: (a) => ({ acceptanceCriteria: Object.fromEntries(a.criteria.map((c) => [c.id, null])), acceptanceEvidence: null,
-      acceptance: null, verifierError: 'verifier (claude-code): exit 1: There is an issue with the selected model (opus-5-5)', review: { scope: null },
-      reviewReasons: {}, reviewError: null }) });
+      acceptance: null, verifierError: 'verifier (claude-code): quota: limit', review: { scope: null }, reviewReasons: {}, reviewError: null }) });
     assert.equal(await runE2e(opts(root, { repetitions: 2 }), s.deps), 1);
     const run = runJson(root);
     assert.equal(run.trials.length, 1);
-    assert.equal(run.aborted, 'judge');
+    assert.equal(run.aborted, 'quota');
     assert.equal(run.comparable, false);
-    assert.match(run.error, /claude-code-1: verifier \(claude-code\): exit 1: .*opus-5-5/);
-    assert.equal(existsSync(path.join(root, '.adw/e2e/7/runs/2026-10-19T1000Z/claude-code/compare.md')), false);
-    const text = s.out.join('\n');
-    assert.match(text, /✗ judge failed in claude-code-1: verifier \(claude-code\): exit 1/);
-    assert.match(text, /not comparable: aborted \(judge\)/);
-    assert.doesNotMatch(text, /worse|same|better/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -680,6 +707,8 @@ test('runE2e: a skipped verifier is no judge failure', async () => {
     } });
     assert.equal(await runE2e(opts(root), s.deps), 0);
     assert.equal(runJson(root).aborted, undefined);
+    assert.equal(runJson(root).trials[0].judgeFailed, undefined);
+    assert.equal(runJson(root).comparable, true);
     assert.match(s.seen.postVerify.skipVerifier, /verifier skipped/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

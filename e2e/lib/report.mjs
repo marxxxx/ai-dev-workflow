@@ -33,9 +33,11 @@ function calibrationLine(run) {
 export function renderRunReport(run) {
   const s = run.summary;
   const m = run.fingerprint.models ?? {};
+  const unjudged = run.trials.filter((t) => t.judgeFailed).map((t) => t.id);
   const lines = [`# E2E ${run.task} · ${run.harness}`, '',
     `Model: \`${run.config.model}\` · verifier \`${m.verifier}\` · review \`${m.review}\` · adw ${run.fingerprint.adw.version}${run.fingerprint.adw.sha === null ? '' : ` (${String(run.fingerprint.adw.sha).slice(0, 7)})`} · trials: ${run.trials.length}`, '',
     ...(run.aborted ? [`> **Aborted (${run.aborted})** — incomplete run, never used as a baseline.`, ''] : []),
+    ...(unjudged.length ? [`> **Not comparable** — a judge failed in ${unjudged.join(', ')} (reason listed with the trial), never used as a baseline.`, ''] : []),
     ...(run.local ? localLines(run) : [calibrationLine(run)]), '',
     '## Summary', '', '| Signal | Value |', '|---|---|',
     `| reward rate | ${n(s.rewardRate)} |`, `| median tokens | ${n(s.median.tokens)} |`, `| median cost (USD) | ${usd(s.median.cost)} |`, `| median agent time (s) | ${n(s.median.agent)} |`,

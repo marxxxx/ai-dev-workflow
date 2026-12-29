@@ -302,7 +302,7 @@ async function runPrepared({ opts, d, root, setup }) {
         appendFileSync(path.join(trialDir, `${kind}.jsonl`), redactSecrets(text, creds.secrets));
       };
 
-      let trial; let judgeError = null;
+      let trial;
       // The session removes its own container; this entry covers a signal before it could.
       active.set(project, { containerId: null, composeProject: project, idLabel: trialIdLabel(project), checkout: work,
         dir: path.join(containerDir, project) });
@@ -388,13 +388,20 @@ async function runPrepared({ opts, d, root, setup }) {
             judges.remove(work);
           }
           await tick();
+          // A judge's error quotes its CLI output, and lands in every result file.
+          for (const k of ['verifierError', 'reviewError']) outcome[k] &&= redactSecrets(outcome[k], creds.secrets);
           writeFileSync(path.join(trialDir, 'acceptance.json'),
             `${JSON.stringify({ criteria: outcome.acceptanceCriteria, evidence: outcome.acceptanceEvidence, error: outcome.verifierError }, null, 2)}\n`);
           writeFileSync(path.join(trialDir, 'review.json'),
             `${JSON.stringify({ scores: outcome.review, reasons: outcome.reviewReasons, error: outcome.reviewError }, null, 2)}\n`);
         }
         trial = applyPostVerification(trial, outcome);
-        judgeError = [outcome.verifierError === skipVerifier ? null : outcome.verifierError, outcome.reviewError].find(Boolean) ?? null;
+        // A judge that failed (unlike a skipped verifier) leaves its part of the trial unscored.
+        const judgeError = [outcome.verifierError === skipVerifier ? null : outcome.verifierError, outcome.reviewError].find(Boolean);
+        if (judgeError) {
+          trial.judgeFailed = true;
+          d.error(`! judge failed in ${id}: ${judgeError}`);
+        }
       } catch (err) {
         // Finished trials survive a failing one; the run is recorded as aborted, so it is never a baseline.
         if (isInterrupt(err)) throw err;
@@ -411,25 +418,19 @@ async function runPrepared({ opts, d, root, setup }) {
       if (trial.errors?.['no-branch']) d.log(`  ${trial.errors['no-branch']}`);
       // Every later trial would hit the same limit and poison the comparison.
       if (trial.errors?.quota) { aborted = 'quota'; d.error(`✗ usage limit reached in ${id}: run aborted, not a valid baseline`); break; }
-      // A judge that failed (unlike a skipped verifier) left the trial unscored: no verdict to compare, never a baseline.
-      if (judgeError) {
-        aborted = 'judge';
-        error = redactSecrets(`${id}: ${judgeError}`, creds.secrets);
-        d.error(`✗ judge failed in ${error}: run aborted, not a valid baseline`);
-        break;
-      }
     }
 
     const fingerprint = localFingerprint({ image: layer.image, imageId: layer.imageId, e2eImage: layer.tag, cliVersions, baseCommit: head, worktree, dir, config,
       verifierHash: criteria ? verifierHash({ config, criteria }) : null, language: lang, e2eSection: e2eSectionUsed });
     const run = writeRun({ runDir, ticket: opts.ticket, fingerprint, trials, aborted, error });
     let cmp = null;
-    // An aborted run has no complete verdict to compare.
-    if (!aborted) {
+    // An aborted run or a failed judge leaves no complete verdict to compare.
+    const unscored = Boolean(aborted) || trials.some((t) => t.judgeFailed);
+    if (!unscored) {
       try { cmp = compareWithBaseline({ dir, runDir, run, config, baseline: opts.baseline }); } catch (err) { d.error(`! baseline compare failed: ${err.message}`); }
     }
     printSummary(d, run, cmp, runDir);
-    return aborted ? 1 : 0;
+    return unscored ? 1 : 0;
   } catch (err) {
     teardownAll();
     if (isInterrupt(err)) { d.error(`✗ ${err.message}: stopped, nothing written for the interrupted trial`); return 130; }
@@ -449,7 +450,9 @@ function printSummary(d, run, cmp, runDir) {
   d.log(`tokens/cost ${tokens} · ${cost}`);
   const none = run.comparable ? 'no earlier fully replayed run; this run is the new baseline' : 'no baseline';
   d.log(`baseline    ${cmp ? `${cmp.result.verdict} vs ${cmp.baseline}` : none}`);
-  if (!run.comparable) d.log(`not comparable: ${run.aborted ? `aborted (${run.aborted})` : `${run.humanAsked} new answers`}`);
+  const unjudged = run.trials.filter((t) => t.judgeFailed).map((t) => t.id).join(', ');
+  const why = run.aborted ? `aborted (${run.aborted})` : unjudged ? `a judge failed in ${unjudged}` : `${run.humanAsked} new answers`;
+  if (!run.comparable) d.log(`not comparable: ${why}`);
   d.log(`results: ${runDir}`);
 }
 

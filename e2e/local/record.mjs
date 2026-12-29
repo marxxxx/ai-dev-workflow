@@ -57,12 +57,12 @@ export function localFingerprint({ root = PACKAGE_ROOT, image, imageId, e2eImage
   };
 }
 
-// A run that asked the human is no baseline: its answers were not yet all stored.
+// A run that asked the human is no baseline: its answers were not yet all stored. Nor is one with a failed judge.
 // `error` is the failure that aborted the run, if any.
 export function writeRun({ runDir, ticket, fingerprint, trials, aborted, error = null }) {
   const run = {
     schema: 2, local: true, task: `#${ticket}`, harness: fingerprint.roles.agent.harness,
-    ...(aborted ? { aborted } : {}), ...(error ? { error } : {}), comparable: !aborted && trials.every((t) => t.humanAsked === 0),
+    ...(aborted ? { aborted } : {}), ...(error ? { error } : {}), comparable: !aborted && trials.every((t) => t.humanAsked === 0 && !t.judgeFailed),
     humanAsked: trials.reduce((a, t) => a + (t.humanAsked ?? 0), 0), nudged: trials.reduce((a, t) => a + (t.nudged ?? 0), 0), selfJudged: selfJudged(fingerprint.roles),
     fingerprint, calibration: null, config: { model: fingerprint.roles.agent.model ?? 'default' },
     trials, summary: summarizeTrials(trials),

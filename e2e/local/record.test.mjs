@@ -105,6 +105,20 @@ test('writeRun writes run.json and report.md; a human answer makes the run not c
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a failed judge makes the run not comparable and the report names its trials', () => {
+  const dir = tmp();
+  try {
+    const t = trialIn(path.join(dir, 'trial'));
+    const { run } = runIn(dir, '2026-10-19T1000Z', { ...t, judgeFailed: true, reviewError: 'review exit 1' });
+    assert.equal(run.comparable, false);
+    assert.equal(run.aborted, undefined);
+    const md = renderRunReport(run);
+    assert.match(md, new RegExp(`a judge failed in ${t.id}\\b`));
+    assert.match(md, /- review error: review exit 1/);
+    assert.doesNotMatch(renderRunReport({ ...run, trials: [t] }), /a judge failed/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('nudges are counted per run and shown, and never make a run incomparable', () => {
   const dir = tmp();
   try {
