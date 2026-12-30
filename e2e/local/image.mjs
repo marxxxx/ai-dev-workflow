@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { devcontainerCli, launchEnv, readDevcontainer, syncProjectCerts, workspaceMounts } from './devcontainer.mjs';
 
 export const IMAGE_DIR = fileURLToPath(new URL('./image', import.meta.url));
-const LABEL = 'adw.e2e.root';
+// On every layer: the project it was built for.
+export const ROOT_LABEL = 'adw.e2e.root';
 // Passed to the build by name, so their values (which may hold credentials) never reach argv.
 const PROXY_ENV = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];
 
@@ -55,8 +56,8 @@ export function ensureE2eImage({ root, env: processEnv, exec, log, imageDir = IM
     // BuildKit reads `FROM sha256:…` as a Docker Hub repository: the base goes in by its local name, its ID only into the tag.
     docker(['build', '--build-arg', `BASE_IMAGE=${image}`,
       ...PROXY_ENV.filter((n) => env[n]).flatMap((n) => ['--build-arg', n]),
-      '--label', `${LABEL}=${root}`, '-t', tag, imageDir], { env, stdio: 'inherit' });
-    const old = docker(['image', 'ls', '--filter', `label=${LABEL}=${root}`, '--format', '{{.Repository}}:{{.Tag}}']);
+      '--label', `${ROOT_LABEL}=${root}`, '-t', tag, imageDir], { env, stdio: 'inherit' });
+    const old = docker(['image', 'ls', '--filter', `label=${ROOT_LABEL}=${root}`, '--format', '{{.Repository}}:{{.Tag}}']);
     // An image still in use stays; the next build tries again.
     for (const ref of old.split('\n').map((s) => s.trim()).filter((s) => s && s !== tag)) exec('docker', ['image', 'rm', ref]);
   }

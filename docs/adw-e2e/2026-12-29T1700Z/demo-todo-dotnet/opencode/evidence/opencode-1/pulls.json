@@ -1,0 +1,21 @@
+[
+  {
+    "tool": "gh",
+    "branch": "1_fa_lligkeitsdatum_fu_r_todos",
+    "draft": true,
+    "title": "1: Fälligkeitsdatum für Todos",
+    "base": "main",
+    "head": null,
+    "args": [
+      "pr",
+      "create",
+      "--draft",
+      "--base",
+      "main",
+      "--title",
+      "1: Fälligkeitsdatum für Todos",
+      "--body-file",
+      ".superpowers/sdd/2026-12-29-faelligkeitsdatum/pr-body.md"
+    ]
+  }
+]

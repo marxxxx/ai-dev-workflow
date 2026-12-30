@@ -6,6 +6,8 @@ import { OPENCODE_CREDENTIALS } from './secrets.mjs';
 export const HARNESSES = ['claude-code', 'codex', 'opencode'];
 export const AGENT_HARNESSES = [...HARNESSES, 'vibe'];
 export const TOOL_PROFILES = ['none', 'read', 'verify'];
+// Where the checkout is mounted, and the working directory: an image built by the Dev Container CLI has no WORKDIR.
+const WORKSPACE = '/workspace';
 
 export const REVIEW_ALLOWED_TOOLS = 'Read,Grep,Glob';
 export const REVIEW_DENIED_TOOLS = 'Bash,Edit,Write,NotebookEdit,Task,WebFetch,WebSearch';
@@ -29,12 +31,17 @@ function claudeCommand({ model, tools, playwright, addDirs }) {
 // The container is the boundary: verify needs a shell that may start the app, and read (the review judge) runs on a read-only
 // checkout. Codex's read-only sandbox (bwrap) needs user namespaces that a container rarely has, so every shell command of a
 // sandboxed reader would fail. `none` keeps the sandbox: it needs no shell.
+// The image trusts its workspace, so every call withdraws that: like the other harnesses' judges, none loads the judged
+// project's .codex/config.toml (model, instructions, MCP servers). `$PWD`, as a dev container may have its workspace
+// elsewhere. The last `-` reads the prompt from stdin. Untrusted, codex would ask before each command, which `exec` cannot,
+// so codexCommand says never to ask.
+const CODEX_LAUNCH = 'exec "$@" -c "projects={\\"$PWD\\"={trust_level=\\"untrusted\\"}}" -';
 function codexCommand({ model, tools, playwright }) {
   // `approve` pre-approves this server's tools: codex exec cannot ask, and cancels every unapproved MCP tool call.
   const browser = playwright ? ['-c', `mcp_servers.playwright.command="${PLAYWRIGHT[0]}"`, '-c', `mcp_servers.playwright.args=${JSON.stringify(PLAYWRIGHT.slice(1))}`,
     '-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'] : [];
-  return { argv: ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt', ...(model ? ['-m', model] : []),
-    '-s', tools === 'none' ? 'read-only' : 'danger-full-access', ...browser, '-'], env: {} };
+  return { argv: ['sh', '-c', CODEX_LAUNCH, 'sh', 'codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt', ...(model ? ['-m', model] : []),
+    '-s', tools === 'none' ? 'read-only' : 'danger-full-access', '-c', 'approval_policy="never"', ...browser], env: {} };
 }
 
 // OpenCode 2 config: `permissions` rules (last match wins) on top of its allow-everything base policy, MCP under mcp.servers.
@@ -158,7 +165,6 @@ const CLI_QUOTA = {
   'claude-code': /usage_limit_reached|hit your (?:\w+ )?limit/i,
   codex: /usage_limit|usageLimitExceeded|hit your usage limit|\b429\b|rate.?limit|quota/i,
   opencode: /usage_limit|\b429\b|rate.?limit|quota/i,
-  // The session-store side of the same limits: VIBE_QUOTA in e2e/lib/metrics.mjs.
   vibe: /-31001\b|out of Vibe allowance|usage_limit|\b429\b|rate.?limit|quota/i,
 };
 export const isCliQuota = (harness, error) => CLI_QUOTA[harness].test(error ?? '');
@@ -175,28 +181,43 @@ export class InterruptError extends Error {
 export const isInterrupt = (err) => err?.interrupted === true;
 // spawnSync reports the signal; a docker client (or npx) proxies it and exits with 128+n.
 const INTERRUPT_STATUS = { 130: 'SIGINT', 143: 'SIGTERM' };
+/** The signal, when Ctrl-C or SIGTERM ended the child of spawnSync result `r`. */
+export const interruptSignal = (r) => (['SIGINT', 'SIGTERM'].includes(r?.signal) ? r.signal : INTERRUPT_STATUS[r?.status]);
 /** Throws an InterruptError when Ctrl-C or SIGTERM ended the child of spawnSync result `r`. */
 export function throwIfInterrupted(r) {
-  const signal = ['SIGINT', 'SIGTERM'].includes(r?.signal) ? r.signal : INTERRUPT_STATUS[r?.status];
+  const signal = interruptSignal(r);
   if (signal) throw new InterruptError(signal);
+}
+/**
+ * spawnSync blocks the event loop: a signal that came meanwhile reaches its handler only here. One turn to see it (the first may
+ * already be past the point where signals are polled), one for a handler that defers its exit.
+ */
+export async function settle() {
+  for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+/**
+ * `step`, a blocking child behind it, with a pending signal handled before its result or error is used. The result alone does not
+ * tell: Docker's client (29.8) ends an interrupted `docker exec` with status 0 and no output.
+ */
+export async function settled(step) {
+  try { return await step(); } finally { await settle(); }
 }
 // How the child of spawnSync result `r` ended, for an error message: `exit <n>` or `signal <name>`.
 export const exitText = (r) => (r.status === null && r.signal ? `signal ${r.signal}` : `exit ${r.status}`);
 
 // Named only: docker copies their values from its own environment, so they never reach argv.
-const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH'];
+const AUTH_ENV = ['CLAUDE_CODE_OAUTH_TOKEN'];
 
-// E2E_VERIFY=1 skips the task image's Gitea seed hook (environment/seed/seed.sh).
 // `env` is the command's own non-secret settings (ADW_OPENCODE_CONFIG); `authMounts` are `host:container` login files.
 // `readOnly` mounts the checkout read-only (the review judge).
 // HOST_UID/HOST_GID map dev to the host's ids, so the host-owned checkout stays writable (the image's entrypoint).
 function containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }) {
-  return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`, '-e', 'E2E_VERIFY=1',
+  return ['--name', name, '-e', `HOST_UID=${uid}`, '-e', `HOST_GID=${gid}`,
     ...[...AUTH_ENV, ...envNames].flatMap((k) => ['-e', k]), ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
-    '-v', `${checkout}:/workspace${readOnly ? ':ro' : ''}`, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
+    '-v', `${checkout}:${WORKSPACE}${readOnly ? ':ro' : ''}`, '-w', WORKSPACE, ...mounts.flatMap((m) => ['-v', m]), ...authMounts.flatMap((m) => ['-v', `${m}:ro`])];
 }
 
-// `docker run` of a prebuilt image (the Harbor task images, adw e2e's layer image).
+// `docker run` of a prebuilt image (adw e2e's layer image).
 export const dockerRunArgs = ({ image, uid, gid, envNames = [], authMounts = [] }) => ({ name, checkout, readOnly = false, mounts = [], argv, env = {} }) =>
   ['run', '--rm', '-i', ...containerFlags({ uid, gid, envNames, authMounts, name, checkout, readOnly, mounts, env }), image, ...argv];
 

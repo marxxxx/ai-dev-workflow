@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 4,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "All seven acceptance criteria are implemented and the spec covers set/change/clear, 400 on invalid dates, the overdue filter and the UI strings; the spec doesn't mention impossible dates like 30 February explicitly, though the strict parse handles them.",
+    "scope": "The feature code stays on target, but the diff also commits a design doc under docs/superpowers, an unrelated .adw/project.json change, and ticket/cost bookkeeping, and adds a th-TH culture test and a null-body PATCH test beyond the ACs.",
+    "tests": "Store, API and page tests cover the new behaviour, including the overdue boundary, done todos, PATCH null/absent/invalid and 400s, but the 'nur überfällige' toggle is only verified through manual E2E screenshots, and no test uses an impossible calendar date like 2027-02-30.",
+    "conventions": "The code uses data-testids, ValidationException→400, no new packages and the store directly from the page, but TodoPatch.FromJson throws the ValidationExceptions in the DTO rather than in TodoStore as AGENTS.md describes, and AGENTS.md's locator list was not updated.",
+    "architecture": "Logic stays in the shared TodoStore records and the page filters through the injected store, but the hand-rolled JsonObject parsing in TodoPatch.FromJson, which bypasses normal binding, is somewhat heavy and its validation rules duplicate the framework's.",
+    "codeQuality": "The code is readable, uses strict yyyy-MM-dd parsing and invariant rendering, and the computed Overdue is correct at the boundary, though PATCH validates the body before returning 404 and Overdue calls UtcNow on every access."
+  },
+  "error": null
+}

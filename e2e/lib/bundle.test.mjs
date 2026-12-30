@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { bundleBranch, bundleLeaks, checkoutBundle, createCalibrationBundle } from './bundle.mjs';
+import { ISOLATE, bundleBranch, bundleLeaks, checkoutBundle, createCalibrationBundle } from './bundle.mjs';
 
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-C', cwd, ...a],
   { encoding: 'utf8', stdio: 'pipe' });
@@ -189,4 +189,18 @@ test('relative paths resolve against the caller directory, not the git working d
     assert.match(diff, /^\+export const b = 2;$/m);
     assert.equal(bundleLeaks('v.bundle', ['export const b']), true);
   } finally { process.chdir(cwd); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('ISOLATE keeps git from running a fsmonitor command the repository configures', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'adw-fsmonitor-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'repo');
+  const marker = path.join(dir, 'ran');
+  const hook = path.join(dir, 'hook.sh');
+  writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+  git(dir, 'init', '-q', repo);
+  git(repo, 'config', 'core.fsmonitor', hook);
+  writeFileSync(path.join(repo, 'a'), 'a');
+  execFileSync('git', [...ISOLATE, '-C', repo, 'ls-files', '--others'], { stdio: 'pipe' });
+  assert.equal(existsSync(marker), false);
 });

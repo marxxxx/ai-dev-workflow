@@ -231,12 +231,12 @@ test('startSession: logins by name at docker exec, never in the override config'
     assert.deepEqual(acpx.map((c) => argvOf(c).slice(0, 2)), [['acpx', 'sessions'], ['acpx', 'prompt']]);
     for (const c of acpx) {
       // Names only: docker copies the values from its own env, which is launchEnv (the process env over .adw/.env).
-      assert.deepEqual(execEnvNames(c), ['CLAUDE_CODE_OAUTH_TOKEN', 'AZURE_X']);
+      assert.deepEqual(execEnvNames(c), ['CLAUDE_CODE_OAUTH_TOKEN', 'AZURE_X', 'ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1']);
       assert.equal(c.opts.env.CLAUDE_CODE_OAUTH_TOKEN, TOKEN);
       assert.equal(c.opts.env.AZURE_X, 'from-file');
     }
     // Every agent exec carries them; the codex login is not the claude agent's.
-    assert.ok(calls.filter(agentExec).every((c) => execEnvNames(c).join() === 'CLAUDE_CODE_OAUTH_TOKEN,AZURE_X'));
+    assert.ok(calls.filter(agentExec).every((c) => execEnvNames(c).slice(0, 2).join() === 'CLAUDE_CODE_OAUTH_TOKEN,AZURE_X'));
     const written = readFileSync(path.join(dc.containerDir, 'p1', 'devcontainer.json'), 'utf8');
     assert.ok(!written.includes('CLAUDE_CODE_OAUTH_TOKEN'));
     assert.ok(!written.includes('${localEnv:CLAUDE'));
@@ -388,6 +388,17 @@ test('startSession mounts the sandbox origin at its host path, so the clone\'s r
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('startSession mounts origin and host at their host paths', () => {
+  const { dir, root, work, creds, dc } = fixture();
+  try {
+    const { exec } = recorder();
+    startSession({ root, work, origin: '/trial/origin.git', host: '/trial/host.git', harness: 'opencode', model: null, project: 'p1', ...dc, creds, exec, env: {} });
+    const config = JSON.parse(readFileSync(path.join(dc.containerDir, 'p1', 'devcontainer.json'), 'utf8'));
+    assert.deepEqual(config.mounts, [`source=${work},target=/workspace,type=bind`, 'source=/trial/origin.git,target=/trial/origin.git,type=bind',
+      'source=/trial/host.git,target=/trial/host.git,type=bind']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('startSession tears down when ensure fails', () => {
   const { dir, root, work, creds, dc } = fixture();
   try {
@@ -452,6 +463,24 @@ test('close maps claude-code and codex logs into the metrics layout', () => {
       const { calls, exec } = recorder();
       startSession({ root, work, harness, model: null, project: 'p1', ...dc, creds, exec, env: {} }).close(path.join(dir, 't'));
       assert.deepEqual(calls.find((c) => c.args[0] === 'cp').args, ['cp', `c1:${src}`, path.join(dir, 't', dest)]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+// acpx hides ~/.claude (settings, MCP servers, plugins) from a Claude adapter unless its own env has this variable.
+test('claude-code: every acpx call includes the user settings; the other harnesses\' execs carry no setting', async () => {
+  for (const harness of ['claude-code', 'codex', 'opencode', 'vibe']) {
+    const { dir, root, work, creds, dc } = fixture();
+    try {
+      const { calls, exec } = recorder({ results: (a) => (a.includes('prompt') ? { status: 0, stdout: 'ok' } : null) });
+      const s = startSession({ root, work, harness, model: null, project: 'p1', ...dc, creds: { ...creds, envNames: [], authFiles: [] }, exec, env: {} });
+      await s.prompt('Hallo');
+      s.close(path.join(dir, 't'));
+      const acpx = calls.filter((c) => agentExec(c) && argvOf(c)[0] === 'acpx');
+      assert.deepEqual(acpx.map((c) => argvOf(c).slice(1)), [['sessions', 'ensure'], ['prompt', 'Hallo'], ['sessions', 'close']], harness);
+      const expected = harness === 'claude-code' ? ['ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1'] : [];
+      for (const c of acpx) assert.deepEqual(execEnvNames(c), expected, `${harness}: ${argvOf(c).join(' ')}`);
+      assert.ok(calls.filter((c) => agentExec(c) && !acpx.includes(c)).every((c) => execEnvNames(c).length === 0), harness);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });

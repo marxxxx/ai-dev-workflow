@@ -1,0 +1,31 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (32.052105ms)
+✔ rejects an empty title (6.928866ms)
+✔ marks a todo done (5.954737ms)
+✔ serves the list page (6.552672ms)
+✔ stores a due date and reports overdue (10.510745ms)
+✔ a done todo is never overdue (5.158899ms)
+✔ overdue uses the UTC day (4.82147ms)
+✔ rejects invalid due dates on create and update (24.071685ms)
+✔ a rejected patch changes nothing (5.276096ms)
+✔ patch keeps or clears the due date (4.613774ms)
+✔ filters overdue todos (8.398336ms)
+✔ rejects an invalid overdue filter (3.668275ms)
+✔ the list page offers the overdue filter (2.160573ms)
+✔ rejects request bodies that are not JSON objects (9.268047ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 230.428353
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

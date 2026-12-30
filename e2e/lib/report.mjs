@@ -16,11 +16,19 @@ function mcpSection(run) {
     '| Server | Trials using | Calls |', '|---|---|---|', ...usage.map(([k, u]) => `| ${k} | ${u.trials}/${withTools} | ${u.calls} |`), ''];
 }
 
-// Local runs (adw e2e) have no calibration set; they flag human questions and self-judging instead.
+// Runs of adw e2e have no calibration to name; they flag human questions and self-judging instead.
 function localLines(run) {
-  return [`> **Verifier not calibrated (local run)** — treat acceptance and review verdicts with care.`,
+  return ['> Scores come from an AI judge.',
     ...(run.selfJudged?.length ? [`> **Self-judged:** ${run.selfJudged.join(', ')} run on the agent's own harness and model.`] : []), '',
     `Answerer \`${run.fingerprint.models?.answerer}\` · base commit \`${String(run.fingerprint.baseCommit).slice(0, 7)}\`${run.fingerprint.worktree ? ' + working tree' : ''} · Human asked: ${run.humanAsked} · nudged: ${run.nudged ?? 0} · comparable: ${run.comparable ? 'yes' : 'no'}`];
+}
+
+// Only a run that records them: a trial without a PR leaves the PR checks unscored, and a persona answered for the human.
+function openedAndAsked(run) {
+  const known = run.trials.filter((t) => t.prOpened !== undefined);
+  const parts = [...(known.length ? [`Pull request opened in ${known.filter((t) => t.prOpened).length} of ${known.length} trials`] : []),
+    ...(run.personaAnswers === undefined ? [] : [`questions the persona answered: ${run.personaAnswers}`])];
+  return parts.length ? ['', parts.join(' · ')] : [];
 }
 
 function calibrationLine(run) {
@@ -33,23 +41,25 @@ function calibrationLine(run) {
 export function renderRunReport(run) {
   const s = run.summary;
   const m = run.fingerprint.models ?? {};
+  const unjudged = run.trials.filter((t) => t.judgeFailed).map((t) => t.id);
   const lines = [`# E2E ${run.task} · ${run.harness}`, '',
     `Model: \`${run.config.model}\` · verifier \`${m.verifier}\` · review \`${m.review}\` · adw ${run.fingerprint.adw.version}${run.fingerprint.adw.sha === null ? '' : ` (${String(run.fingerprint.adw.sha).slice(0, 7)})`} · trials: ${run.trials.length}`, '',
     ...(run.aborted ? [`> **Aborted (${run.aborted})** — incomplete run, never used as a baseline.`, ''] : []),
-    ...(run.local ? localLines(run) : [calibrationLine(run)]), '',
+    ...(unjudged.length ? [`> **Not comparable** — a judge failed in ${unjudged.join(', ')} (reason listed with the trial), never used as a baseline.`, ''] : []),
+    ...(run.local ? localLines(run) : [calibrationLine(run)]), ...openedAndAsked(run), '',
     '## Summary', '', '| Signal | Value |', '|---|---|',
     `| reward rate | ${n(s.rewardRate)} |`, `| median tokens | ${n(s.median.tokens)} |`, `| median cost (USD) | ${usd(s.median.cost)} |`, `| median agent time (s) | ${n(s.median.agent)} |`,
     ...Object.entries(s.reviewMedian).map(([k, v]) => `| review ${k} (median) | ${n(v)} |`),
     `| error classes | ${s.errorClasses.join(', ') || 'none'} |`, '',
-    '## Check pass rates', '', '| Check | Rate |', '|---|---|',
+    '## Pass rates', '', '| Check | Rate |', '|---|---|',
     ...Object.entries(s.checkRates).map(([k, v]) => `| ${k} | ${n(v)} |`), '', ...mcpSection(run), '## Trials', ''];
   for (const t of run.trials) {
     lines.push(`### ${t.id}`, '',
-      `reward ${n(t.reward)} · contract ${t.contract} · acceptance ${n(t.acceptance)} · own tests ${t.ownTests === null ? '—' : t.ownTests} · tokens ${n(t.tokens?.total)} · cost ${usd(t.cost)} · agent ${n(t.durations?.agent)} s · tool errors ${t.errors?.tool ?? 0}${t.errors?.bridge ? ` · ${t.errors.bridge}` : ''}${t.errors?.harbor ? ` · harbor: ${t.errors.harbor}` : ''}`,
+      `reward ${n(t.reward)}${t.contract === undefined ? '' : ` · contract ${t.contract}`} · acceptance ${n(t.acceptance)} · own tests ${t.ownTests === null ? '—' : t.ownTests} · tokens ${n(t.tokens?.total)} · cost ${usd(t.cost)} · agent ${n(t.durations?.agent)} s · tool errors ${t.errors?.tool ?? 0}${t.errors?.bridge ? ` · ${t.errors.bridge}` : ''}${t.errors?.['no-branch'] ? ` · ${t.errors['no-branch']}` : ''}`,
       `superpowers active: ${t.soft?.superpowersActive ? 'yes' : 'no'}`,
       ...(t.tools ? [`MCP: ${mcpLine(t.tools.mcp) || 'none configured'}`,
         `built-in: ${byCount(t.tools.builtin).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`] : []), '',
-      `Failed checks: ${Object.entries(t.checks).filter(([, v]) => v !== 1 && v !== null).map(([k]) => k).join(', ') || 'none'}`,
+      ...(t.checks ? [`Failed checks: ${Object.entries(t.checks).filter(([, v]) => v !== 1 && v !== null).map(([k]) => k).join(', ') || 'none'}`] : []),
       `Acceptance: ${verdicts(t.acceptanceCriteria)}`, '');
     const models = Object.entries(t.ccusage?.models ?? {});
     if (models.length) {

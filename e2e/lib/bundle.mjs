@@ -1,12 +1,14 @@
-// The PR head as a git bundle: refs/heads/main plus exactly one PR branch. Written by the task's
-// verifier in the container (tests/verify.mjs) and by calibration; read by post-verification.
+// The PR head as a git bundle: refs/heads/main plus exactly one PR branch. Written by
+// adw e2e after a trial (local/sandbox.mjs) and by calibration; read by post-verification.
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-// Nothing here may depend on the host's git config: no hooks, no global ignores, no autocrlf.
-export const ISOLATE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.excludesFile=/dev/null', '-c', 'core.autocrlf=false'];
+// Nothing here may depend on the host's git config: no hooks, no global ignores, no autocrlf. Nor may a repository an
+// agent wrote to run a command on the host (core.fsmonitor).
+export const ISOLATE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.excludesFile=/dev/null', '-c', 'core.autocrlf=false',
+  '-c', 'core.fsmonitor=false'];
 const defaultGit = (args) => execFileSync('git', [...ISOLATE, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 // Commits made here must not depend on the host's git identity or signing setup.
 export const COMMIT = ['-c', 'user.name=ADW E2E', '-c', 'user.email=e2e@adw.local', '-c', 'commit.gpgsign=false'];
@@ -30,19 +32,23 @@ export function checkoutBundle(bundle, dir, git = defaultGit) {
   return { branch, diff: git(['-C', target, 'diff', ...DIFF, 'origin/main...HEAD']) };
 }
 
-export function createCalibrationBundle({ root, seedRepo, patch, out, name, git = defaultGit }) {
+// Copies only what `root` tracks below `from`.
+export function copyTracked({ root, from, to, git = defaultGit }) {
   const repo = path.resolve(root);
-  const seed = path.resolve(seedRepo);
+  const seed = path.resolve(from);
+  for (const file of git(['-C', repo, 'ls-files', '-z', '--', seed]).split('\0').filter(Boolean)) {
+    const target = path.join(to, path.relative(seed, path.join(repo, file)));
+    mkdirSync(path.dirname(target), { recursive: true });
+    cpSync(path.join(repo, file), target);
+  }
+}
+
+export function createCalibrationBundle({ root, seedRepo, patch, out, name, git = defaultGit }) {
   const patchFile = path.resolve(patch);
   const bundleOut = path.resolve(out);
   const dir = mkdtempSync(path.join(tmpdir(), 'adw-calibration-'));
   try {
-    // Only tracked seed files: generated skill files and .adw/project.json are not part of the variant.
-    for (const file of git(['-C', repo, 'ls-files', '-z', '--', seed]).split('\0').filter(Boolean)) {
-      const target = path.join(dir, path.relative(seed, path.join(repo, file)));
-      mkdirSync(path.dirname(target), { recursive: true });
-      cpSync(path.join(repo, file), target);
-    }
+    copyTracked({ root, from: seedRepo, to: dir, git });
     git(['init', '-q', '--template=', '-b', 'main', dir]);
     git(['-C', dir, 'add', '-A']);
     git([...COMMIT, '-C', dir, 'commit', '-qm', `Initial ${name}`]);

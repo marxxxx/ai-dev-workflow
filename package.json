@@ -47,7 +47,7 @@
     "e2e/local/store.mjs",
     "e2e/local/ticket-import.mjs",
     "e2e/local/sandbox.mjs",
-    "e2e/local/contract.mjs",
+    "e2e/local/e2e-section.mjs",
     "e2e/local/session.mjs",
     "e2e/local/answerer.mjs",
     "e2e/local/acceptance.mjs",
@@ -56,6 +56,7 @@
     "e2e/local/setup.mjs",
     "e2e/local/defaults.json",
     "e2e/local/image.mjs",
+    "e2e/local/judges.mjs",
     "e2e/local/devcontainer.mjs",
     "e2e/local/image/Dockerfile",
     "e2e/local/image/package.json",
@@ -73,7 +74,6 @@
     "e2e/lib/compare.mjs",
     "e2e/lib/fingerprint.mjs",
     "e2e/lib/config.mjs",
-    "e2e/lib/tasks.mjs",
     "e2e/lib/fsutil.mjs",
     "e2e/lib/secrets.mjs",
     "e2e/lib/summary.mjs",
@@ -85,7 +85,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test agent-src/*.test.mjs agent-src/lib/*.test.mjs e2e/lib/*.test.mjs e2e/local/*.test.mjs e2e/tasks/_shared/tests/checks.test.mjs",
+    "test": "node --test agent-src/*.test.mjs agent-src/lib/*.test.mjs e2e/lib/*.test.mjs e2e/local/*.test.mjs e2e/selftest/*.test.mjs",
     "test:features": "node --test features/run-tests.test.mjs features/install-validation.test.mjs features/dind-entrypoint.test.mjs features/src/toolstack/lib/*.test.mjs features/src/serena/lib/*.test.mjs"
   },
   "engines": {

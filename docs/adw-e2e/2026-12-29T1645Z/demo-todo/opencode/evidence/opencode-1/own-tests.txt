@@ -1,0 +1,30 @@
+
+> demo-todo@1.0.0 test
+> node --test
+
+✔ creates and lists todos (30.630738ms)
+✔ creates a todo with a due date (7.374051ms)
+✔ accepts a valid leap day as due date (3.831356ms)
+✔ rejects an invalid due date (10.292282ms)
+✔ rejects an empty title (3.553259ms)
+✔ updates and removes the due date (5.474747ms)
+✔ rejects an invalid due date on update (4.010002ms)
+✔ patch without dueDate leaves it unchanged (4.971118ms)
+✔ a done todo is not overdue even with a past due date (5.039252ms)
+✔ marks a todo done (3.856872ms)
+✔ computes overdue and filters via ?overdue=true (9.068879ms)
+✔ a rejected patch applies nothing (5.089164ms)
+✔ serves the list page (3.473567ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 200.398585
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

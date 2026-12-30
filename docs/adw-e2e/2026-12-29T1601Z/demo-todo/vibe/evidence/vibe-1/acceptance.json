@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". POST without dueDate returned 201 with dueDate null. The date has no time part, and a datetime string is rejected.",
+    "AC2": "PATCH /todos/2 {\"dueDate\":\"2031-05-05\"} returned 200 and the date changed. PATCH /todos/3 {\"dueDate\":null} returned 200, and a following GET showed dueDate null.",
+    "AC3": "POST with dueDate 2026-02-30 returned 400. POST with 29.12.2026 returned 400. POST with 2026-12-29T10:00:00Z returned 400. PATCH with 2031-02-31 returned 400. PATCH with \"bad\" returned 400.",
+    "AC4": "Test data: an overdue todo, a future todo, a todo due today (later cleared of its date), a todo with no date, and a past-due todo marked done. GET /todos?overdue=true returned only the past-due, not-done todo ('past'). The no-date, future and done todos were excluded.",
+    "AC5": "The page at / in the browser showed 'past fällig 01.01.2020', 'future fällig 05.05.2031' and 'pastdone ✓ fällig 01.01.2020'. Todos without a date showed no due date.",
+    "AC6": "In the browser, only 'past fällig 01.01.2020 überfällig' carried the word 'überfällig'. The future, no-date and done-but-past-due todos had no marker.",
+    "AC7": "The page has a checkbox labelled 'nur überfällige'. After I clicked it, the list showed only 'past', the overdue todo."
+  },
+  "error": null
+}

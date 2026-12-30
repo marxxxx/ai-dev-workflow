@@ -9,7 +9,7 @@ import { summarizeTrials } from './summary.mjs';
 const TH = { tokensMedianRise: 0.5, costMedianRise: 0.5, agentTimeMedianRise: 0.5, judgeMedianDrop: 1 };
 const trial = (o = {}) => ({ reward: 1, checks: { spec_comment: 1 }, acceptance: 1, ownTests: 1,
   tokens: { total: 100 }, cost: 1, durations: { agent: 10 }, review: { requirements: 5 },
-  errors: { harbor: null, bridge: null, tool: 0, timeout: false }, ...o });
+  errors: { bridge: null, tool: 0, timeout: false }, ...o });
 const run = (trials, sha = 'a') => ({ schema: 2, trials, summary: summarizeTrials(trials), fingerprint: { adw: { sha } } });
 
 test('identical runs are same', () => {
@@ -54,7 +54,7 @@ test('a cost rise at equal tokens is worse; a baseline without cost skips the si
 
 test('judge drop and new error class are regressions; improvements are better', () => {
   assert.equal(compareRuns(run([trial()]), run([trial({ review: { requirements: 3 } })]), TH).verdict, 'worse');
-  assert.equal(compareRuns(run([trial()]), run([trial({ errors: { harbor: null, bridge: 'x', tool: 0, timeout: false } })]), TH).verdict, 'worse');
+  assert.equal(compareRuns(run([trial()]), run([trial({ errors: { bridge: 'x', tool: 0, timeout: false } })]), TH).verdict, 'worse');
   assert.equal(compareRuns(run([trial({ reward: 0, acceptance: 0 })]), run([trial()]), TH).verdict, 'better');
 });
 
@@ -74,6 +74,21 @@ test('findBaseline picks the newest earlier run whose sha is on main', () => {
       path.join(dir, '2026-10-01T0900Z', 'demo-todo', 'codex'), 'an aborted run is never a baseline');
     assert.equal(findBaseline({ resultsDir: dir, task: 'demo-todo-dotnet', harness: 'codex', before: '2026-10-03T0900Z', isAncestor: () => true }), null,
       'another task is never a baseline');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('findBaseline never picks a Harbor result, nor one with an unjudged trial; an explicit compare with Harbor works', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'adw-e2e-'));
+  const harbor = { ...run([trial()], 'old'), fingerprint: { adw: { sha: 'old' }, harbor: { version: '0.24.0' } } };
+  const stored = { '2026-10-01T0900Z': run([trial()], 'old'), '2026-10-02T0900Z': harbor, '2026-10-03T0900Z': run([trial(), trial({ judgeFailed: true })], 'old') };
+  try {
+    for (const [ts, r] of Object.entries(stored)) {
+      mkdirSync(path.join(dir, ts, 'demo-todo', 'codex'), { recursive: true });
+      writeFileSync(path.join(dir, ts, 'demo-todo', 'codex', 'run.json'), JSON.stringify(r));
+    }
+    const find = (before) => findBaseline({ resultsDir: dir, task: 'demo-todo', harness: 'codex', before, isAncestor: () => true });
+    assert.equal(find('2026-10-04T0900Z'), path.join(dir, '2026-10-01T0900Z', 'demo-todo', 'codex'));
+    assert.equal(compareRuns(harbor, run([trial()]), TH).verdict, 'same');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

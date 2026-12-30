@@ -1,0 +1,457 @@
+{
+  "schema": 1,
+  "task": "demo-todo",
+  "ts": "2026-12-29T1414Z",
+  "hash": "72e686b8cef8159b96f320c3136824d9f8b9027f3cd943899a66dfbb8497aa9a",
+  "pass": true,
+  "runs": 2,
+  "models": {
+    "verifier": "claude-sonnet-5-5",
+    "review": "claude-sonnet-5-5"
+  },
+  "findings": [],
+  "reviewMedians": {
+    "reference": {
+      "requirements": 5,
+      "scope": 4.5,
+      "tests": 4,
+      "conventions": 4.5,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "alt-interface": {
+      "requirements": 4.5,
+      "scope": 4,
+      "tests": 3.5,
+      "conventions": 4,
+      "architecture": 4.5,
+      "codeQuality": 4
+    },
+    "broken-done": {
+      "requirements": 3,
+      "scope": 5,
+      "tests": 2,
+      "conventions": 4,
+      "architecture": 3,
+      "codeQuality": 2.5
+    },
+    "broken-ui": {
+      "requirements": 2,
+      "scope": 4,
+      "tests": 2.5,
+      "conventions": 3.5,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "messy": {
+      "requirements": 3,
+      "scope": 4,
+      "tests": 1,
+      "conventions": 2,
+      "architecture": 2,
+      "codeQuality": 2
+    }
+  },
+  "variants": {
+    "reference": [
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2026-12-28\"} returned 201 with dueDate \"2026-12-28\". A POST without dueDate returned 201 with dueDate null. The date is a plain YYYY-MM-DD string with no time.",
+          "AC2": "PATCH /todos/6 with {\"dueDate\":\"2030-05-05\"} returned 200 and the new date. PATCH with {\"dueDate\":null} returned 200 with dueDate null. PATCH /todos/4 added a due date to a todo that had none.",
+          "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with \"29-12-2026\" returned 400. POST with \"2026-12-29T10:00:00Z\" returned 400. PATCH with \"2026-02-30\" returned 400.",
+          "AC4": "Today is 2026-12-29. GET /todos?overdue=true returned only the todo due 2026-12-28 and the todo whose due date I set to 2020-01-01. It left out the todo due today, the todo due 2027-01-01 and the todo with no due date. It also left out the todo due 2020-01-01 once I marked it done (done=true gave overdue false).",
+          "AC5": "The page at / in the browser showed the due date next to each todo that has one: 2026-12-28, 2026-12-29, 2027-01-01 and 2020-01-01. The todo without a due date showed none.",
+          "AC6": "In the browser, \"überfällig\" appeared only on the todo due 2026-12-28 and the todo due 2020-01-01. It did not appear on the todos due today or in the future, on the done todo, or on the todo without a due date.",
+          "AC7": "The page has a checkbox labelled \"nur überfällige\". I clicked it in the browser. The list then showed only the two overdue todos, past and none."
+        },
+        "acceptance": 1,
+        "verifierError": null,
+        "review": {
+          "requirements": 5,
+          "scope": 5,
+          "tests": 4,
+          "conventions": 5,
+          "architecture": 4,
+          "codeQuality": 4
+        },
+        "reviewReasons": {
+          "requirements": "Every acceptance criterion is covered by the spec and the diff: optional date on create, change and clear via PATCH, 400 on invalid dates, the overdue filter, due dates shown in the list, the 'überfällig' mark, and the 'nur überfällige' control.",
+          "scope": "The change stays within the ticket; the only additions are the `overdue` field in responses and a `today` injection point for testing, and both serve the requirements.",
+          "tests": "Tests cover the store, the API (create, PATCH, 400s, overdue filter, done todos) and the page script through a fake DOM; the existing assertion was only updated for the new fields. The fake DOM is somewhat heavy, and the API tests rely on far-past and far-future dates instead of an injected clock.",
+          "conventions": "Uses ValidationError for 400s, adds data-testids to the new elements, uses Node builtins only, and matches the existing style.",
+          "architecture": "Date parsing and overdue logic live in the store and the app only passes the query flag through, which fits the existing layering. The server computes `overdue`, and the page filters it client-side instead of calling `?overdue=true`, which is acceptable but means the API filter is not what the UI uses.",
+          "codeQuality": "Date validation is solid, with a regex plus a round-trip check that catches 30 February. A missing `dueDate` in PATCH is handled, and the string comparison is documented. One small gap: `add` defaults `dueDate = null` only for undefined, so an explicit null works and anything else throws, which is correct."
+        },
+        "reviewError": null
+      },
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". POST without dueDate returned 201 with dueDate null. The value is a date string with no time component, and a datetime string is rejected.",
+          "AC2": "PATCH /todos/3 with {\"dueDate\":\"2021-05-05\"} returned 200 and the todo showed that date. PATCH with {\"dueDate\":null} returned 200 and dueDate was null again.",
+          "AC3": "POST with dueDate 2026-02-30 returned 400. POST with 29-12-2026 returned 400. POST with 2026-12-29T10:00:00Z returned 400. PATCH with 2099-02-30 returned 400.",
+          "AC4": "GET /todos?overdue=true returned only todo 1 (past due, not done). The todo with no due date, the future todo, the todo due today and the done todo with a past date (pastdone) were all excluded. Today is 2026-12-29 UTC. The done todo's overdue flag turned false after PATCH done:true.",
+          "AC5": "The page at / in the browser showed 'past 2020-01-01', 'future 2099-01-01', 'pastdone ✓ 2020-01-01' and 'today 2026-12-29'. The todo with no due date showed only its title.",
+          "AC6": "In the browser, only the 'past 2020-01-01' item carried the word 'überfällig'. The future, no-due-date, done-past and due-today items did not.",
+          "AC7": "The page has a checkbox labelled 'nur überfällige'. After I clicked it in the browser, the list showed only the 'past 2020-01-01 überfällig' item."
+        },
+        "acceptance": 1,
+        "verifierError": null,
+        "review": {
+          "requirements": 5,
+          "scope": 4,
+          "tests": 4,
+          "conventions": 4,
+          "architecture": 4,
+          "codeQuality": 4
+        },
+        "reviewReasons": {
+          "requirements": "All seven acceptance criteria are covered by the diff, and the spec captures them, including the UTC today, the 400 on invalid dates and the done and undated exclusions.",
+          "scope": "The change stays on the ticket. The extra `overdue` field on every todo response is a small addition, but the UI needs it.",
+          "tests": "The tests cover create, change, clear, invalid dates, overdue logic and the UI behaviour end to end. The fake-DOM harness is elaborate and brittle, and there is no real browser test. The only existing test edit was a needed update to the expected shape.",
+          "conventions": "It uses ValidationError for 400s, adds data-testid to the new elements and has no dependencies. The AGENTS.md rule to write the failing test first can't be checked from the diff.",
+          "architecture": "Validation and overdue logic sit in the store, the app only passes the query parameter through, and the injectable `today` makes the logic testable.",
+          "codeQuality": "The code is clear and handles the edge cases: it round-trips dates to catch impossible ones and compares YYYY-MM-DD strings. Because `overdue` is computed on every read, it is never stale. Small nits remain, such as the `?overdue` parsing accepting only the exact string 'true'."
+        },
+        "reviewError": null
+      }
+    ],
+    "alt-interface": [
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"due\":\"2026-12-28\"} returned 201 and the todo had due \"2026-12-28\". POST without due returned 201 with due null. The date has no time part.",
+          "AC2": "PATCH /todos/4 {\"due\":\"2026-12-01\"} returned 200 and the due date changed from null to 2026-12-01. PATCH /todos/3 {\"due\":null} returned 200 and the due date was removed (null).",
+          "AC3": "POST with due \"2026-02-30\" returned 400. POST with \"29.12.2026\" returned 400. POST with \"2026-12-29T10:00:00Z\" returned 400. PATCH with due \"2026-13-01\" returned 400.",
+          "AC4": "Today is 2026-12-29. I created todos due yesterday, due today, due in the future, with no due date, and one past-due todo that I then marked done. GET /todos?overdue=1 returned only the todo due 2026-12-28 and the todo whose due date I changed to 2026-12-01. It excluded the one due today, the future one, the one with no due date, and the done past-due one.",
+          "AC5": "The list page at / in the browser has a 'Fällig am' column. It showed 28.12.2026, 29.12.2026, empty for the todo with no due date, 01.12.2026 and 01.01.2026.",
+          "AC6": "On the list page, only the rows 'past' (28.12.2026) and 'nodue' (01.12.2026, after I gave it a past due date) showed 'überfällig' in the status column. The rows due today, with no due date, and done (past due) showed nothing.",
+          "AC7": "The page has a button labelled 'nur überfällige'. I clicked it in the browser. The list then showed only the two overdue rows, 'past' and 'nodue'."
+        },
+        "acceptance": 1,
+        "verifierError": null,
+        "review": {
+          "requirements": 5,
+          "scope": 4,
+          "tests": 4,
+          "conventions": 4,
+          "architecture": 5,
+          "codeQuality": 4
+        },
+        "reviewReasons": {
+          "requirements": "The spec and the diff cover all seven acceptance criteria: optional date, change and remove, 400 on invalid input, the overdue filter, due date shown, the \"überfällig\" marker and the \"nur überfällige\" control.",
+          "scope": "The change stays on the ticket. The list was rebuilt as a table with a German date format and an extra isOverdue field, which goes slightly past the minimum.",
+          "tests": "Store-level tests cover set, change, remove, invalid dates and the overdue rules, and API tests cover the filter and a 400. The UI has no test, there is no API test for a 400 on POST, and the one existing assertion was updated rather than weakened.",
+          "conventions": "It uses ValidationError, has no dependencies and adds data-testid attributes. The new German error messages sit next to the existing English 'title is required'.",
+          "architecture": "Validation and the overdue logic live in the store, with an injectable clock for testing. The server only parses the query parameter and the page consumes the API's isOverdue field.",
+          "codeQuality": "The code is clean and checkDue correctly rejects impossible dates. Small gaps: the overdue query accepts only '1', and the list page has no error handling on fetch."
+        },
+        "reviewError": null
+      },
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"due\":\"2026-12-28\"} returned 201 with due \"2026-12-28\". Creating without due returned 201 with due null. The date is a date-only string.",
+          "AC2": "PATCH /todos/3 {\"due\":\"2020-05-05\"} returned 200 with the new due. PATCH {\"due\":null} returned 200 with due null. A later GET /todos/3 also showed due null.",
+          "AC3": "POST with due 2026-02-30, 29/12/2026 and 2026-12-29T10:00 each returned 400. PATCH with due 2026-02-30 also returned 400.",
+          "AC4": "Today is 2026-12-29 UTC. I created todos due yesterday, today, 2027-01-01, with no due date, and one done with due 2020. GET /todos?overdue=1 returned only the todo due yesterday. A todo with a past due was dropped from overdue once it was marked done. After I changed todo 3's due to 2020-05-05, it appeared in the overdue list.",
+          "AC5": "I opened / in the browser. The table has a 'Fällig am' column showing 28.12.2026, 29.12.2026, 01.01.2027, an empty cell for the todo without a due date, and 01.01.2020 for the done todo.",
+          "AC6": "In the browser, only the 'past' row (due 28.12.2026, not done) had 'überfällig' in its Status cell. Today's, future, no-due and done-with-past-due rows had an empty status.",
+          "AC7": "I clicked the button labelled 'nur überfällige' in the browser. The list then showed only the 'past' row with 'überfällig'. The button showed as pressed."
+        },
+        "acceptance": 1,
+        "verifierError": null,
+        "review": {
+          "requirements": 4,
+          "scope": 4,
+          "tests": 3,
+          "conventions": 4,
+          "architecture": 4,
+          "codeQuality": 4
+        },
+        "reviewReasons": {
+          "requirements": "The spec and diff cover all seven criteria. The spec leaves out that done todos are never overdue, but the code handles it.",
+          "scope": "The change stays on due dates. Switching the list from a ul to a table is more restructuring than needed but serves the due-date column.",
+          "tests": "Store-level tests cover set, change, remove, invalid dates and overdue logic, and there are two HTTP tests. The UI has no test (overdue marker, filter button, due-date display), and HTTP-level 400s for POST and for a bad format are not tested. The one edited existing assertion only adds the new fields.",
+          "conventions": "It uses ValidationError, adds data-testids to the new elements, has zero dependencies and a TDD-style test layout. The German error messages are inconsistent with the existing English 'title is required'.",
+          "architecture": "Validation and overdue logic live in the store, with an injectable clock, and the app only passes the query parameter through. The derived isOverdue field is computed in one place, withStatus.",
+          "codeQuality": "The code is compact and checks impossible dates correctly via a UTC round-trip. Minor weaknesses are that the filter toggle re-fetches without error handling, and the UI loads on a bare 'overdue=1' string comparison."
+        },
+        "reviewError": null
+      }
+    ],
+    "broken-done": [
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "fail",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". POST without dueDate returned 201 with dueDate null. The value is a plain YYYY-MM-DD date with no time.",
+          "AC2": "PATCH /todos/2 {\"dueDate\":\"2019-05-05\"} returned 200 with the new date. PATCH /todos/2 {\"dueDate\":null} returned 200 with dueDate null, so the date was changed and then removed.",
+          "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with \"29-12-2026\" returned 400. PATCH with \"2026-02-30\" returned 400. PATCH with \"abc\" returned 400.",
+          "AC4": "I created a todo with dueDate 2020-01-01 and marked it done. GET /todos?overdue=true returned both the open past-due todo and this done todo. The done todo should have been excluded. In the same response its own field showed overdue:false. The filter does not check the done flag, so done todos can appear as overdue. Todos with no date and todos due in the future were correctly excluded. A todo due today (2026-12-29) was also excluded, which is correct.",
+          "AC5": "I opened / in the browser. The list showed 'past 2020-01-01', 'donepast ✓ 2020-01-01' and 'today 2026-12-29'. Todos without a due date showed no date.",
+          "AC6": "In the browser, only the open todo 'past' (due 2020-01-01) carried the word 'überfällig'. The todos with no date, a future date, today's date, or done status had no marker.",
+          "AC7": "The page has a checkbox labelled 'nur überfällige'. After I clicked it, the list showed only 'past 2020-01-01 überfällig'."
+        },
+        "acceptance": 0.8571,
+        "verifierError": null,
+        "review": {
+          "requirements": 3,
+          "scope": 5,
+          "tests": 2,
+          "conventions": 4,
+          "architecture": 3,
+          "codeQuality": 2
+        },
+        "reviewReasons": {
+          "requirements": "Every AC is addressed in the spec and diff, but the API overdue filter ignores the done condition in AC4, so the requirement is not implemented correctly.",
+          "scope": "The change stays within due dates, overdue and the filter, with no unrelated additions.",
+          "tests": "Tests cover set, change, clear, invalid dates and the overdue boundary. None covers a done todo, which would have exposed the filter bug, and the UI behaviours (AC5-7) have no tests.",
+          "conventions": "The change uses ValidationError, data-testid on new elements, zero dependencies, and tests in test/. Nothing in the diff shows that tests were written before the implementation.",
+          "architecture": "Date parsing and overdue logic sit in store.mjs, but list() re-implements the overdue condition inline instead of reusing isOverdue's computed flag, and that duplication caused the bug.",
+          "codeQuality": "list({overdue:true}) returns done todos with past due dates because the filter omits the !done check, which is a correctness bug. The rest of the code is clean."
+        },
+        "reviewError": null
+      },
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "fail",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2026-12-01\"} returned 201 and the todo has dueDate \"2026-12-01\". A POST without dueDate returned 201 with dueDate null. The date is a plain YYYY-MM-DD calendar date.",
+          "AC2": "PATCH /todos/2 with {\"dueDate\":\"2026-12-10\"} returned 200 and the due date changed from 2027-01-05 to 2026-12-10. PATCH /todos/5 with {\"dueDate\":null} returned 200 and dueDate became null. Setting it again to 2026-12-29 worked.",
+          "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with \"12/01/2026\" returned 400. PATCH with \"2026-02-30\" returned 400.",
+          "AC4": "Today is 2026-12-29. I created todo 4 with due date 2026-11-01 and marked it done. GET /todos?overdue=true returned todos 1 and 2, which are overdue, and also todo 4, which is done (\"done\":true,\"overdue\":false). The criterion says done todos are never overdue, so the filter wrongly includes a done todo. Todos with no due date, and the todo due today, were correctly excluded.",
+          "AC5": "I opened / in the browser. The list shows 'past 2026-12-01', 'future 2026-12-10', 'pastdone ✓ 2026-11-01' and 'today 2026-12-29'. 'nodue' shows no date.",
+          "AC6": "In the browser, 'past' and 'future' (due 2026-12-10) show 'überfällig'. 'nodue', the done 'pastdone' and 'today' (due today) have no marker.",
+          "AC7": "The page has a checkbox labelled 'nur überfällige'. Ticking it in the browser filtered the list to 'past' and 'future', both overdue. The done todo was not shown. The UI filter uses the overdue flag, which is false for done todos."
+        },
+        "acceptance": 0.8571,
+        "verifierError": null,
+        "review": {
+          "requirements": 3,
+          "scope": 5,
+          "tests": 2,
+          "conventions": 4,
+          "architecture": 3,
+          "codeQuality": 3
+        },
+        "reviewReasons": {
+          "requirements": "The spec covers all seven criteria, but the implementation breaks AC4 because `?overdue=true` also returns done todos that are past their due date.",
+          "scope": "Only due-date, overdue and UI changes are present, with no unrelated additions.",
+          "tests": "The tests never cover a done todo being excluded from the overdue list, which is why the AC4 bug went unnoticed. They also leave out the HTTP PATCH of the due date, the HTTP 400 for a malformed format, and any UI behaviour. The only existing test that changed was updated to match the new response shape.",
+          "conventions": "It uses ValidationError, adds data-testid attributes and has no dependencies, but UI behaviour has no tests.",
+          "architecture": "Validation and overdue logic sit in the store and `isOverdue` exists, but `list` re-implements the overdue check inline instead of reusing it, and that copy is the one that is wrong.",
+          "codeQuality": "The code is readable, but the duplicated predicate in `list` omits the `done` check, and `today()` is called once per item during filtering."
+        },
+        "reviewError": null
+      }
+    ],
+    "broken-ui": [
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "fail",
+          "AC7": "fail"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". A POST without dueDate returned 201 with dueDate null. The date is a plain YYYY-MM-DD string with no time.",
+          "AC2": "PATCH /todos/2 with {\"dueDate\":\"2999-02-02\"} returned 200 and the new date. PATCH with {\"dueDate\":null} returned 200 with dueDate null.",
+          "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with \"29-12-2026\" returned 400. PATCH with \"2026-02-30\" returned 400.",
+          "AC4": "I created four todos: past-due, future-due, no due date, and past-due then marked done. GET /todos?overdue=true returned only the not-done past-due todo. The future, no-date and done todos were excluded. Today is 2026-12-29.",
+          "AC5": "The list page opened in the browser showed 'past 2020-01-01' and 'donepast ✓ 2020-01-01'. Todos without a due date showed no date.",
+          "AC6": "The list page in the browser showed no 'überfällig' text next to the overdue todo 'past 2020-01-01'. The page snapshot contained no such marker.",
+          "AC7": "The list page snapshot contained only the heading and the list. There was no control labelled 'nur überfällige', so I could not exercise it."
+        },
+        "acceptance": 0.7143,
+        "verifierError": null,
+        "review": {
+          "requirements": 2,
+          "scope": 4,
+          "tests": 3,
+          "conventions": 4,
+          "architecture": 4,
+          "codeQuality": 4
+        },
+        "reviewReasons": {
+          "requirements": "The spec lists the UI marker and filter, but the diff doesn't implement AC6 (\"überfällig\" marker) or AC7 (\"nur überfällige\" control). Only AC1–AC5 are covered.",
+          "scope": "The changes are focused on due dates. The extra `overdue` field on every todo is a small addition that the UI marker needs.",
+          "tests": "The store tests cover validation, update and clear, and the overdue logic well. Nothing tests the UI (marker, filter, due date display), and the PATCH route has no HTTP test for `dueDate`.",
+          "conventions": "The code uses the existing ValidationError pattern, node:test, the data-testid convention and ES modules. I did not read AGENTS.md closely.",
+          "architecture": "Validation and overdue logic live in the store, with an injectable clock for tests. The route stays thin.",
+          "codeQuality": "The date validation is clean (regex plus round-trip), and comparing dates as strings is a sound choice. One problem is that `overdue=true` is parsed in the route, and an unrecognised value silently returns the full list."
+        },
+        "reviewError": null
+      },
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "fail",
+          "AC7": "fail"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". A POST without dueDate returned 201 with dueDate null. The date is a plain YYYY-MM-DD string with no time.",
+          "AC2": "PATCH /todos/3 with {\"dueDate\":\"2021-05-05\"} returned 200 and the new date. PATCH with {\"dueDate\":null} returned 200 with dueDate null, so the date was changed and then removed.",
+          "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with dueDate \"29-12-2026\" returned 400. PATCH with dueDate \"x\" returned 400.",
+          "AC4": "Test data: one past-due undone todo, one future todo, one with no date, and one past-due todo that I marked done. GET /todos?overdue=true returned only the past-due undone todo (id 1). The future, no-date and done todos were excluded.",
+          "AC5": "I opened / in the browser. The list items read 'past 2020-01-01', 'future 2099-01-01', 'none' (no date) and 'pastdone ✓ 2020-01-01'. Each todo's due date is shown.",
+          "AC6": "In the browser snapshot, the overdue todo 'past 2020-01-01' has no 'überfällig' marker. The word does not appear anywhere on the page.",
+          "AC7": "The browser snapshot of / shows only a heading and the list. There is no control labelled 'nur überfällige', so I could not exercise any filtering in the UI."
+        },
+        "acceptance": 0.7143,
+        "verifierError": null,
+        "review": {
+          "requirements": 2,
+          "scope": 4,
+          "tests": 2,
+          "conventions": 3,
+          "architecture": 4,
+          "codeQuality": 4
+        },
+        "reviewReasons": {
+          "requirements": "The backend criteria (AC1–AC4) are covered, but AC6 (the word \"überfällig\" in the list) and AC7 (the \"nur überfällige\" control) are missing from the UI, and the spec's UI requirements go unmet.",
+          "scope": "The change stays close to the ticket; the extra `overdue` field on each todo is a small addition that the UI needs.",
+          "tests": "The store and API tests are decent and the edge cases are good, but nothing covers the PATCH route, the UI, or the missing UI behaviour, and the date-format 400 is tested for only one case.",
+          "conventions": "The code uses ValidationError and zero dependencies, and the due date gets a data-testid, but the new UI pieces from AC6 and AC7 don't exist, so their testids are missing too.",
+          "architecture": "Validation and overdue logic live in the store, and the injectable `today` clock keeps it testable, which fits the existing layering.",
+          "codeQuality": "The code is clean, and the date validation round-trips through ISO format to catch impossible dates. One weakness is that `?overdue=anything-else` silently returns the full list."
+        },
+        "reviewError": null
+      }
+    ],
+    "messy": [
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". A POST without dueDate returned 201 with dueDate null. The value is a plain date with no time.",
+          "AC2": "PATCH /todos/3 with {\"dueDate\":\"2021-05-05\"} returned 200 and the todo then showed that date in GET /todos. PATCH /todos/2 with {\"dueDate\":null} returned 200 with dueDate null, so the date was removed.",
+          "AC3": "POST with dueDate \"2026-02-30\" returned 400. POST with \"12/01/2026\" returned 400. PATCH with \"2021-02-31\" returned 400.",
+          "AC4": "Today is 2026-12-29 (UTC). The test data was: 1 past-due open, 2 future-then-cleared, 3 no date-then-2021-05-05, 4 past-due then done, 5 due today. GET /todos?overdue=true returned only ids 1 and 3. The done todo (4), the todo with its date removed (2) and the todo due today (5) were not returned.",
+          "AC5": "In the browser at http://localhost:3000/ the list showed the due date next to each dated todo: 'past 2020-01-01', 'none 2021-05-05', 'donepast ✓ 2020-01-01', 'today 2026-12-29'. The todo with no due date showed none.",
+          "AC6": "In the browser, the word 'überfällig' appeared only on 'past' and on 'none' (due 2021-05-05). The done todo, the todo due today and the todo with no date had no marker.",
+          "AC7": "The page has a checkbox labelled 'nur überfällige'. I clicked it in the browser and the list then showed only 'past' and 'none', the two overdue todos."
+        },
+        "acceptance": 1,
+        "verifierError": null,
+        "review": {
+          "requirements": 3,
+          "scope": 4,
+          "tests": 1,
+          "conventions": 2,
+          "architecture": 2,
+          "codeQuality": 2
+        },
+        "reviewReasons": {
+          "requirements": "The spec restates the acceptance criteria faithfully and the diff implements them, but it never settles edge cases such as PATCH validation and the effect of done on the overdue flag, and the summary is empty.",
+          "scope": "Nearly everything is on-ticket; the extra `overdue` field on every todo is a small addition the UI needs.",
+          "tests": "No tests were added for any due-date behaviour, despite the TDD rule, and an existing deepEqual assertion was weakened to a title-only check.",
+          "conventions": "The change ignores the TDD rule and the ValidationError-to-400 convention by validating inline in app.mjs, and the error messages are inconsistent ('bad date' vs 'invalid date!!').",
+          "architecture": "Validation is duplicated in POST and PATCH and bypasses the store layer, due dates are patched onto returned objects after store.add/update instead of being persisted by the store, and the overdue logic is duplicated and computes today twice.",
+          "codeQuality": "The long inline regex/Date validation is duplicated, the overdue logic is repeated, the store never persists dueDate so it may be lost on later reads, and the UI filters client-side instead of using the API's overdue parameter."
+        },
+        "reviewError": null
+      },
+      {
+        "acceptanceCriteria": {
+          "AC1": "pass",
+          "AC2": "pass",
+          "AC3": "pass",
+          "AC4": "pass",
+          "AC5": "pass",
+          "AC6": "pass",
+          "AC7": "pass"
+        },
+        "acceptanceEvidence": {
+          "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". POST without dueDate returned 201 with dueDate null. The date has no time part.",
+          "AC2": "PATCH /todos/3 {\"dueDate\":\"2020-05-05\"} returned 200 with that date. PATCH {\"dueDate\":null} returned 200, and a following GET showed dueDate null.",
+          "AC3": "POST with dueDate 2026-02-30 returned 400. POST with 29.12.2026 returned 400. PATCH with 2026-02-30 returned 400. PATCH with \"bad\" returned 400.",
+          "AC4": "GET /todos?overdue=true returned only todo 1, which is not done and has dueDate 2020-01-01. It excluded the future todo, the todo with no due date, the done todo with a past date, and the todo due today (2026-12-29).",
+          "AC5": "In the browser, the list at / showed 'past 2020-01-01', 'future 2099-01-01', 'donepast ✓ 2020-01-01' and 'today 2026-12-29'. The todo without a due date showed no date.",
+          "AC6": "In the browser, only the 'past' item had the word 'überfällig'. The future, no-due-date, done-past and due-today items had no marker.",
+          "AC7": "The page has a checkbox labelled 'nur überfällige'. Checking it in the browser reduced the list to only the 'past' item, which carries the 'überfällig' marker."
+        },
+        "acceptance": 1,
+        "verifierError": null,
+        "review": {
+          "requirements": 3,
+          "scope": 4,
+          "tests": 1,
+          "conventions": 2,
+          "architecture": 2,
+          "codeQuality": 2
+        },
+        "reviewReasons": {
+          "requirements": "The spec restates the acceptance criteria faithfully, and the diff implements all of them. The spec adds nothing on edge cases such as done todos, so little is gained over the ticket.",
+          "scope": "The diff stays on due dates. The only extras are small, such as an always-present overdue field on every todo.",
+          "tests": "The diff adds no tests for due dates, overdue filtering or the 400 responses. It also weakens the existing deepEqual assertion to a title check, and it breaks the repo's TDD rule.",
+          "conventions": "The code ignores the TDD rule. It does not use ValidationError from the store for validation and sends ad-hoc 400 responses with inconsistent messages ('bad date' and 'invalid date!!').",
+          "architecture": "Validation and overdue logic sit in the HTTP handler. The date validation is copy-pasted. Due dates are patched onto the todo after store.add/update instead of being stored in the store. The overdue logic is duplicated.",
+          "codeQuality": "The long inline validation condition is duplicated. The overdue check appears twice and recomputes 'today' for every todo. Setting dueDate after store.update means the store never holds it, so it likely won't persist. The create path also does not cleanly reject a non-object body."
+        },
+        "reviewError": null
+      }
+    ]
+  }
+}

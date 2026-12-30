@@ -17,7 +17,7 @@
     "ghcr.io/marxxxx/ai-dev-workflow/playwright:1.0.2": {},
     "ghcr.io/marxxxx/ai-dev-workflow/context7:1.0.3": {},
     "ghcr.io/marxxxx/ai-dev-workflow/github-cli:1.0.0": {},
-    "ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:1.0.2": {}
+    "ghcr.io/marxxxx/ai-dev-workflow/docker-in-docker:1.0.3": {}
   },
   "remoteUser": "dev",
   "init": true,

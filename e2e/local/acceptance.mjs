@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseCriteria } from '../lib/criteria.mjs';
-import { InterruptError, callLlm } from '../lib/llm.mjs';
+import { InterruptError, callLlm, settled } from '../lib/llm.mjs';
 import { data } from './answerer.mjs';
 
 // The rules of e2e/tasks/_shared/acceptance-criteria.md, inlined (never read from there at runtime).
@@ -69,11 +69,14 @@ export function spawnEditor(file) {
 
 // `draft` is the rendered markdown, `prompt` is (question) => Promise<string>, `parse` turns the file's text into the
 // result or throws (its message is shown and the human asked again). Returns the accepted result, or null when
-// skipped (the file is deleted). A confirmation that throws (Ctrl-C) removes a draft it created, so a later run
-// never trusts unconfirmed content. `label` names what is confirmed.
+// skipped (the file is deleted). A confirmation that throws, or that the process does not survive (a Ctrl-C handler
+// exits it, as does the end of the input), removes a draft it created, so a later run never trusts unconfirmed content.
+// `label` names what is confirmed.
 export async function confirmDraft({ draft, file, prompt, editor = spawnEditor, parse, label }) {
   mkdirSync(dirname(file), { recursive: true });
   const existed = existsSync(file);
+  const discard = () => { if (!existed) rmSync(file, { force: true }); };
+  process.on('exit', discard);
   writeFileSync(file, draft);
   try {
     let note = '';
@@ -81,13 +84,15 @@ export async function confirmDraft({ draft, file, prompt, editor = spawnEditor, 
       const answer = String(await prompt(`${note}${label} in ${file}: [a]ccept / [e]dit / [s]kip? `)).trim().toLowerCase();
       note = '';
       if (answer === 's' || answer === 'skip') { rmSync(file, { force: true }); return null; }
-      if (answer === 'e' || answer === 'edit') await editor(file);
+      if (answer === 'e' || answer === 'edit') await settled(() => editor(file));
       else if (answer !== 'a' && answer !== 'accept') { note = 'Please answer a, e or s. '; continue; }
       try { return parse(readFileSync(file, 'utf8')); } catch (err) { note = `${err.message}. `; }
     }
   } catch (err) {
-    if (!existed) rmSync(file, { force: true });
+    discard();
     throw err;
+  } finally {
+    process.off('exit', discard);
   }
 }
 

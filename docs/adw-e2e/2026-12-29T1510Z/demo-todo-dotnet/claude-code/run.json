@@ -1,0 +1,258 @@
+{
+  "schema": 2,
+  "task": "demo-todo-dotnet",
+  "harness": "claude-code",
+  "fingerprint": {
+    "adw": {
+      "version": "0.49.0",
+      "sha": "3bba14c043f68bc9c38897f0ab1c8c370b77109f",
+      "dirty": true
+    },
+    "roles": {
+      "agent": {
+        "harness": "claude-code",
+        "model": "claude-opus-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "answerer": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "verifier": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "review": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      }
+    },
+    "models": {
+      "target": "claude-code/claude-opus-5-5",
+      "answerer": "claude-code/claude-sonnet-5-5",
+      "verifier": "claude-code/claude-sonnet-5-5",
+      "review": "claude-code/claude-sonnet-5-5",
+      "subagents": "claude-sonnet-5-5",
+      "reasoningEffort": null
+    },
+    "ticket": "6de21da03db80a58ad97dde3a50fff76b3ec5527034d93199216f1a90180599b",
+    "answers": "b2b89ff4ede987eed452cfa7382d7cd33d1462098beb81b0fd2c24d73ae6d069",
+    "acceptance": "97549d2cea98ef7abc75959a15e0cf270038ac38f90ed8d8cc55a6573c93469b",
+    "verifierHash": "72e686b8cef8159b96f320c3136824d9f8b9027f3cd943899a66dfbb8497aa9a",
+    "language": "de",
+    "e2eSection": "2bc735055634c0e2290874d659d6789ec7e137da6bc6e4edb7f82f2f7b0758e8",
+    "config": "bc60695c4f7fed84540e48e368c07b3fe0ff3e4fe7a02cfc58b64d7ba39fef59",
+    "image": {
+      "id": "sha256:5867fa2237a9508bb28d46dea2cb59ff75452fe6b2931e3d94bd5a16ab05ebae",
+      "e2e": "adw-e2e:8024296f1f1b"
+    },
+    "skill": {
+      "claude": "0098a3815cbaf03da082997d95b525d8548e0a3fa50ca8e01ba067af6ba36840",
+      "codex": null,
+      "opencode": null,
+      "includes": "607227626153304f5b3c50774d23bff532b226a5a609f8826ef1c86e6f01b482:d700a07165ad57695e2cd9437d2d4763f1a2b5a33c60231ebbe8fb9d1397797b"
+    },
+    "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "acp": {
+      "@agentclientprotocol/claude-agent-acp": "0.120.1",
+      "@agentclientprotocol/codex-acp": "2.18.0",
+      "acpx": "0.27.4"
+    },
+    "code": "3d40eaa1186258f02596b603535f926ad49f40e8a084136df532825144d006ec:80434a7cc300d27ed16c591c060326b9acf2ed4eccf9a879a1075369e7d95453:350a14eec41ec1574836ee1f62bdf4db0b5b2d694d7e7c478ca7cac6ac220d2d",
+    "task": "5818ef3b08510232e19abcd2701d06f54350a1d193e38895372418f5fe42e842"
+  },
+  "calibration": "2026-12-29T1415Z",
+  "config": {
+    "model": "claude-opus-5-5",
+    "subagentModel": "claude-sonnet-5-5",
+    "reasoningEffort": null
+  },
+  "personaAnswers": 0,
+  "trials": [
+    {
+      "id": "claude-code-1",
+      "reward": 1,
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 4,
+        "tests": 4,
+        "conventions": 5,
+        "architecture": 4,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "Every acceptance criterion (AC1–AC7) is covered by both the spec and the diff, including PATCH absent/null/value semantics, the UTC rule, the 400 cases and the UI labels.",
+        "scope": "The code stays within the ticket, but the diff adds a design doc under docs/superpowers and an .adw/project.json agentDev change that the ticket did not ask for.",
+        "tests": "Store and API tests cover validation, PATCH semantics, the overdue boundary, the UTC date, the filter and the page markup, and nothing was deleted or weakened; the checkbox toggle itself is only verified by hand through Playwright.",
+        "conventions": "Validation uses ValidationException in TodoStore, new UI elements carry data-testid, no new packages were added, and the work follows TDD with a test clock.",
+        "architecture": "The change reuses the singleton store, shares List(bool?) between the API and the page, and injects TimeProvider; the extra parameterless TodoStore constructor and storing the computed Overdue in the record are slightly awkward.",
+        "codeQuality": "The code is clear and handles the edges well (strict parsing, today not overdue, done todos never overdue), but ?overdue=TRUE is accepted despite the spec's \"other values → 400\", and the JsonElement and DueDateChange wrapper adds some complexity."
+      },
+      "reviewError": null,
+      "durations": {
+        "agent": 580
+      },
+      "tokens": {
+        "input": 170,
+        "output": 50324,
+        "cacheRead": 5098992,
+        "cacheWrite": 146910,
+        "total": 5296396
+      },
+      "cost": 3.068366,
+      "ccusage": {
+        "ccusageTotal": 5296396,
+        "deviation": 0,
+        "warning": null,
+        "cost": 3.068366,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 170,
+            "output": 50324,
+            "cacheRead": 5098992,
+            "cacheWrite": 146910,
+            "total": 5296396,
+            "cost": 3.068366
+          }
+        }
+      },
+      "userTokens": null,
+      "errors": {
+        "harbor": null,
+        "bridge": null,
+        "tool": 3,
+        "timeout": false,
+        "quota": false,
+        "no-branch": null
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "Bash": 46,
+          "ToolSearch": 2,
+          "Skill": 5,
+          "Write": 3,
+          "Agent": 1,
+          "Read": 2
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 3,
+            "browser_wait_for": 3,
+            "browser_click": 5,
+            "browser_close": 3,
+            "browser_snapshot": 1,
+            "browser_take_screenshot": 4
+          },
+          "context7": {}
+        }
+      },
+      "humanAsked": 0,
+      "nudged": 0,
+      "checks": {
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "screenshots_filed": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_selected_harnesses": 1
+      },
+      "contract": 1,
+      "prOpened": true
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "screenshots_filed": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_selected_harnesses": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 5296396,
+      "cost": 3.068366,
+      "agent": 580
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 19,
+        "trials": 1
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 4,
+      "tests": 4,
+      "conventions": 5,
+      "architecture": 4,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

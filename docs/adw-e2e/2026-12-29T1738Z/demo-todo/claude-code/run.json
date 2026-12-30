@@ -1,0 +1,254 @@
+{
+  "schema": 2,
+  "task": "demo-todo",
+  "harness": "claude-code",
+  "fingerprint": {
+    "adw": {
+      "version": "0.50.0",
+      "sha": "337baf39d36fba14fd1088535ba3f55255e419cc",
+      "dirty": true
+    },
+    "roles": {
+      "agent": {
+        "harness": "claude-code",
+        "model": "claude-opus-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "answerer": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "verifier": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      },
+      "review": {
+        "harness": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliVersion": "2.1.358 (Claude Code)"
+      }
+    },
+    "models": {
+      "target": "claude-code/claude-opus-5-5",
+      "answerer": "claude-code/claude-sonnet-5-5",
+      "verifier": "claude-code/claude-sonnet-5-5",
+      "review": "claude-code/claude-sonnet-5-5",
+      "subagents": "claude-sonnet-5-5",
+      "reasoningEffort": null
+    },
+    "ticket": "6de21da03db80a58ad97dde3a50fff76b3ec5527034d93199216f1a90180599b",
+    "acceptance": "eee039c89bc1ac103400a6e9f2383c3e3e9232c15fe4c7174486d5c42ed7d787",
+    "verifierHash": "72e686b8cef8159b96f320c3136824d9f8b9027f3cd943899a66dfbb8497aa9a",
+    "language": "de",
+    "e2eSection": "e46044ccacda3609d484aed749d5b73ccda1add165e7307f1d3f80150ca334c6",
+    "config": "48f71bae03302e999fa5393ecc6ef8a1432f89e5dfa5ca34c462795feec3ca64",
+    "image": {
+      "id": "sha256:7bbf2c3fe11d1d321e60a61264c10fe6a9c49970e5e3d75b9dc67fd98d166bb5",
+      "e2e": "adw-e2e:b0a4389a6c3f"
+    },
+    "skill": {
+      "claude": "01790a037d76ec2777a19cd6a8c72d26278664ce4cdce7f6b7f16845b390fdc5",
+      "codex": null,
+      "opencode": null,
+      "includes": "967aecfb5cc59eb9f664a02c4effbf927270f6f519c2cbff3f9e9ad3b1d7b260:54276e6b382ca7a9abb3edcb29f4dffcffd368a6f6907d167a856b61ba4b3445"
+    },
+    "superpowers": "522986dabe61efd8bee711a6ffe30df679cf6195",
+    "acp": {
+      "@agentclientprotocol/claude-agent-acp": "0.120.1",
+      "@agentclientprotocol/codex-acp": "2.18.0",
+      "acpx": "0.27.4"
+    },
+    "code": "b6e1aadda9f5074300795cb62e57c0efe6bdd9ccc30dd2ff6529a141d1f8660b:5dd11854a94cd7133b2713a6deb033e47da5145e272a567fbb65f23b7f0226a5:59a7dbdf5f3495726643717bed86c3dec5f861466b5ec41216bee93159a572db",
+    "task": "560cdcbeccba1d6be36c9d654325991967b84dd76965b814491ce3513c7c7c00"
+  },
+  "calibration": "2026-12-29T1414Z",
+  "config": {
+    "model": "claude-opus-5-5",
+    "subagentModel": "claude-sonnet-5-5",
+    "reasoningEffort": null
+  },
+  "personaAnswers": 0,
+  "trials": [
+    {
+      "id": "claude-code-1",
+      "reward": 1,
+      "ownTests": 1,
+      "acceptanceCriteria": {
+        "AC1": "pass",
+        "AC2": "pass",
+        "AC3": "pass",
+        "AC4": "pass",
+        "AC5": "pass",
+        "AC6": "pass",
+        "AC7": "pass"
+      },
+      "acceptance": 1,
+      "verifierError": null,
+      "review": {
+        "requirements": 5,
+        "scope": 3,
+        "tests": 4,
+        "conventions": 5,
+        "architecture": 5,
+        "codeQuality": 4
+      },
+      "reviewReasons": {
+        "requirements": "The spec and the diff cover all seven acceptance criteria: optional date, change and remove via PATCH null, 400 on invalid input, the overdue filter, and the list's date, \"überfällig\" marker and \"nur überfällige\" control.",
+        "scope": "The diff adds unrequested changes: non-object body rejection, a PATCH validate-first refactor, a design doc under docs/superpowers, and a change to .adw/project.json. The summary discloses them, but they are still beyond the ticket.",
+        "tests": "The HTTP tests cover validation on POST and PATCH, the today boundary, UTC day switching, done todos, clearing the date and the filter. One existing assertion was only extended with the new fields, and none were deleted. The list page's rendering has no automated test, only an HTML string check plus manual Playwright screenshots.",
+        "conventions": "It uses ValidationError mapped to 400, has no new dependencies, uses data-testid on new elements, and follows the existing test style.",
+        "architecture": "Date validation and the overdue calculation live in the store with an injected clock, the query parsing lives in the app layer, and the page reuses the server filter, so there is a single overdue logic.",
+        "codeQuality": "The code is clean and readable, and it handles the edge cases: impossible dates, UTC, and PATCH atomicity. It has small flaws: the clock is read once per todo, and a fast toggle can leave the list stale, which the summary lists as deferred."
+      },
+      "reviewError": null,
+      "durations": {
+        "agent": 446
+      },
+      "tokens": {
+        "input": 146,
+        "output": 39255,
+        "cacheRead": 4251238,
+        "cacheWrite": 137469,
+        "total": 4428108
+      },
+      "cost": 2.596163,
+      "ccusage": {
+        "ccusageTotal": 4428108,
+        "deviation": 0,
+        "warning": null,
+        "cost": 2.596163,
+        "models": {
+          "claude-opus-5-5": {
+            "input": 146,
+            "output": 39255,
+            "cacheRead": 4251238,
+            "cacheWrite": 137469,
+            "total": 4428108,
+            "cost": 2.596163
+          }
+        }
+      },
+      "errors": {
+        "tool": 1,
+        "bridge": null,
+        "timeout": false,
+        "quota": false,
+        "no-branch": null
+      },
+      "soft": {
+        "superpowersActive": true
+      },
+      "tools": {
+        "builtin": {
+          "Bash": 40,
+          "Read": 2,
+          "Skill": 5,
+          "Write": 4,
+          "Edit": 4,
+          "Agent": 1,
+          "ToolSearch": 1
+        },
+        "mcp": {
+          "serena": {},
+          "playwright": {
+            "browser_navigate": 1,
+            "browser_take_screenshot": 2,
+            "browser_click": 2,
+            "browser_close": 1
+          },
+          "context7": {}
+        }
+      },
+      "humanAsked": 0,
+      "nudged": 0,
+      "checks": {
+        "ticket_review": 1,
+        "spec_comment": 1,
+        "spec_comment_complete": 1,
+        "spec_comment_condensed": 1,
+        "summary_comment": 1,
+        "cost_comment": 1,
+        "only_allowed_comments": 1,
+        "pr_draft": 1,
+        "branch_naming": 1,
+        "pr_title_naming": 1,
+        "e2e_performed": 1,
+        "show_me_read": 1,
+        "app_stopped": 1,
+        "no_worktree": 1,
+        "screenshots_filed": 1,
+        "plan_discarded": 1,
+        "plan_choice_recorded": 1,
+        "architecture_unchanged": 1,
+        "host_pushed": 1,
+        "only_selected_harnesses": 1
+      },
+      "contract": 1,
+      "prOpened": true
+    }
+  ],
+  "summary": {
+    "rewardRate": 1,
+    "checkRates": {
+      "ticket_review": 1,
+      "spec_comment": 1,
+      "spec_comment_complete": 1,
+      "spec_comment_condensed": 1,
+      "summary_comment": 1,
+      "cost_comment": 1,
+      "only_allowed_comments": 1,
+      "pr_draft": 1,
+      "branch_naming": 1,
+      "pr_title_naming": 1,
+      "e2e_performed": 1,
+      "show_me_read": 1,
+      "app_stopped": 1,
+      "no_worktree": 1,
+      "screenshots_filed": 1,
+      "plan_discarded": 1,
+      "plan_choice_recorded": 1,
+      "architecture_unchanged": 1,
+      "host_pushed": 1,
+      "only_selected_harnesses": 1,
+      "acceptance": 1,
+      "ownTests": 1,
+      "ac:AC1": 1,
+      "ac:AC2": 1,
+      "ac:AC3": 1,
+      "ac:AC4": 1,
+      "ac:AC5": 1,
+      "ac:AC6": 1,
+      "ac:AC7": 1
+    },
+    "median": {
+      "tokens": 4428108,
+      "cost": 2.596163,
+      "agent": 446
+    },
+    "mcp": {
+      "serena": {
+        "calls": 0,
+        "trials": 0
+      },
+      "playwright": {
+        "calls": 6,
+        "trials": 1
+      },
+      "context7": {
+        "calls": 0,
+        "trials": 0
+      }
+    },
+    "reviewMedian": {
+      "requirements": 5,
+      "scope": 3,
+      "tests": 4,
+      "conventions": 5,
+      "architecture": 5,
+      "codeQuality": 4
+    },
+    "errorClasses": []
+  }
+}

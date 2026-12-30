@@ -45,6 +45,7 @@ export function compareRuns(base, cand, thresholds) {
   return { verdict, signals, fingerprintDiff: diffFingerprints(base.fingerprint, cand.fingerprint) };
 }
 
+// Never an aborted run or one with an unjudged trial, nor a Harbor result: it measured another run path (compare it by hand).
 export function findBaseline({ resultsDir, task, harness, before, isAncestor }) {
   if (!existsSync(resultsDir)) return null;
   for (const ts of readdirSync(resultsDir).filter((d) => d < before).sort().reverse()) {
@@ -52,6 +53,7 @@ export function findBaseline({ resultsDir, task, harness, before, isAncestor }) 
     if (!existsSync(file)) continue;
     const run = JSON.parse(readFileSync(file, 'utf8'));
     const sha = run.fingerprint?.adw?.sha;
+    if (run.fingerprint?.harbor || run.trials?.some((t) => t.judgeFailed)) continue;
     if (run.schema === 2 && !run.aborted && sha && isAncestor(sha)) return path.dirname(file);
   }
   return null;

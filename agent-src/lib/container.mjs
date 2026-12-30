@@ -25,7 +25,7 @@ export const HARNESS_FEATURE = Object.fromEntries(HARNESSES.map((h) => [h, HARNE
 export const BACKEND_FEATURE = { github: 'github-cli', gitea: 'tea', 'azure-devops': 'azure-cli', file: null };
 export const STACK_FEATURE = { node: 'node-stack', dotnet: 'dotnet-stack', generic: null };
 
-const PROXY_VARS = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];
+export const PROXY_VARS = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'];
 const HARDENING = [
   '--cap-drop=ALL',
   ...['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'KILL', 'SETUID', 'SETGID'].map((c) => `--cap-add=${c}`),

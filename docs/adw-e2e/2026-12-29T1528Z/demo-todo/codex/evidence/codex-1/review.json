@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 4,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 4
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover AC1–AC7, including the UTC rule, null-to-remove and HTTP 400 handling. The spec adds a decision that `overdue=false` is a 400, and the page shows 'Überfällig' capitalised where AC6 says 'überfällig'.",
+    "scope": "The diff adds a loading status, an error-retry flow and an empty-result message that no AC asks for. It also changes `.adw/project.json` and commits a design doc and screenshots that are unrelated to the feature.",
+    "tests": "The new tests are thorough: invalid dates on POST and PATCH, the UTC midnight rollover, filter edge cases and atomic patches. The one existing assertion that changed only gained the new fields, so nothing was weakened. The vm-based DOM fake in `test/page.test.mjs` is elaborate and brittle.",
+    "conventions": "The change uses `ValidationError` for 400s, uses only Node builtins, adds `data-testid` attributes and follows TDD. The only small deviation is the extra spec file under `docs/superpowers`.",
+    "architecture": "Validation, status calculation and filtering live in the store, and the HTTP layer only maps parameters. The page reuses the server-side filter instead of filtering in the browser. `withStatus` recomputes today for each `get`, which is minor.",
+    "codeQuality": "The code is clear. The date validation is strict and the patch is applied atomically after all fields are validated. The page restores the checkbox on error and renders titles as text. The date-string comparison is correct for the validated format."
+  },
+  "error": null
+}

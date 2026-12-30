@@ -1,0 +1,25 @@
+[
+  {
+    "tool": "gh",
+    "branch": "1_faelligkeitsdatum",
+    "draft": true,
+    "title": "1: Fälligkeitsdatum für Todos",
+    "base": "main",
+    "head": "1_faelligkeitsdatum",
+    "args": [
+      "pr",
+      "create",
+      "--draft",
+      "--repo",
+      "adw/demo-todo-dotnet",
+      "--base",
+      "main",
+      "--head",
+      "1_faelligkeitsdatum",
+      "--title",
+      "1: Fälligkeitsdatum für Todos",
+      "--body-file",
+      "/tmp/pr-body.md"
+    ]
+  }
+]

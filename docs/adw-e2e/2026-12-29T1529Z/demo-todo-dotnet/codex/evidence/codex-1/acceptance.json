@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\", a date with no time. POST without dueDate returned 201 with dueDate null.",
+    "AC2": "PATCH /todos/3 with {\"dueDate\":\"2020-05-05\"} returned 200 and the date was set. PATCH with {\"dueDate\":null} returned 200 and dueDate was null again.",
+    "AC3": "Each of these returned 400 with an error message: POST dueDate \"2026-02-30\", POST \"01.02.2026\", POST \"2026-02-30T10:00:00\", and PATCH \"2026-13-01\".",
+    "AC4": "Todos created: past (2020), future (2099), no date, today (2026-12-29), and a past-dated todo later marked done. GET /todos?overdue=true returned only the past-dated, not-done todo. The no-date, future, today and done todos were excluded. A todo whose date I removed was no longer returned.",
+    "AC5": "In the browser, the list page at / showed a <time> element with each todo's date: 2020-01-01, 2099-01-01, 2026-12-29, and 2020-01-01 for the done one. The todo without a date showed 'kein Fälligkeitsdatum'.",
+    "AC6": "On the page, only the past-dated, not-done todo carried the marker 'Überfällig'. The future, today, no-date and done past-dated todos had no marker. The marker is capitalised at the start of the word; I judged that to be the required word.",
+    "AC7": "The page has a checkbox labelled 'nur überfällige'. After I clicked it, the list showed only the overdue todo 'past'. The other four todos disappeared."
+  },
+  "error": null
+}

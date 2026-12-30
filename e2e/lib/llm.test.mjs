@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   AGENT_HARNESSES, HARNESSES, TOOL_PROFILES, answerJson, callLlm, dockerRunArgs, exitText, isCliQuota, isInterrupt, isQuotaError, oneShotCommand, parseOneShot,
@@ -10,7 +12,11 @@ import {
 const fixture = (name) => readFileSync(path.join(import.meta.dirname, 'fixtures', 'llm', `${name}.jsonl`), 'utf8');
 const COMMON = ['claude', '-p', '--model', 'm', '--output-format', 'stream-json', '--verbose', '--setting-sources', 'user', '--strict-mcp-config'];
 const PW_JSON = '{"mcpServers":{"playwright":{"command":"playwright-mcp","args":["--headless","--browser","chromium","--isolated"]}}}';
-const CODEX = ['codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt'];
+// Every call withdraws codex's trust in the directory it starts in, so no .codex/config.toml of the judged project loads.
+const CODEX_LAUNCH = 'exec "$@" -c "projects={\\"$PWD\\"={trust_level=\\"untrusted\\"}}" -';
+const CODEX = ['sh', '-c', CODEX_LAUNCH, 'sh', 'codex', 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '-o', '/tmp/adw-last.txt'];
+// An untrusted directory makes codex exec ask before each command, which it cannot: every command would be rejected.
+const NEVER_ASK = ['-c', 'approval_policy="never"'];
 const CODEX_PW = ['-c', 'mcp_servers.playwright.command="playwright-mcp"', '-c', 'mcp_servers.playwright.args=["--headless","--browser","chromium","--isolated"]'];
 const CODEX_PW_APPROVE = ['-c', 'mcp_servers.playwright.default_tools_approval_mode="approve"'];
 // A login mounted by adw e2e goes in through `opencode auth import` first (OpenCode 2 reads no auth.json into a new database).
@@ -42,11 +48,23 @@ test('claude-code one-shot argv per profile', () => {
 
 test('codex one-shot argv per profile: the prompt is stdin', () => {
   const cmd = (tools, o = {}) => oneShotCommand({ harness: 'codex', model: 'm', tools, ...o });
-  assert.deepEqual(cmd('none'), { argv: [...CODEX, '-m', 'm', '-s', 'read-only', '-'], env: {} });
+  assert.deepEqual(cmd('none'), { argv: [...CODEX, '-m', 'm', '-s', 'read-only', ...NEVER_ASK], env: {} });
   // bwrap (codex's read-only sandbox) needs user namespaces a container rarely has: the read-only mounts are the boundary.
-  assert.deepEqual(cmd('read').argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', '-']);
-  assert.deepEqual(cmd('verify', { playwright: true }).argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', ...CODEX_PW, ...CODEX_PW_APPROVE, '-']);
-  assert.deepEqual(oneShotCommand({ harness: 'codex', tools: 'verify' }).argv, [...CODEX, '-s', 'danger-full-access', '-']);
+  assert.deepEqual(cmd('read').argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', ...NEVER_ASK]);
+  assert.deepEqual(cmd('verify', { playwright: true }).argv, [...CODEX, '-m', 'm', '-s', 'danger-full-access', ...NEVER_ASK, ...CODEX_PW, ...CODEX_PW_APPROVE]);
+  assert.deepEqual(oneShotCommand({ harness: 'codex', tools: 'verify' }).argv, [...CODEX, '-s', 'danger-full-access', ...NEVER_ASK]);
+});
+
+// The verifier's dev container may have its workspace elsewhere than /workspace, and codex trusts it by path.
+test('the codex launcher names the directory it starts in, and keeps the prompt on stdin', () => {
+  const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), 'adw-codex-')));
+  try {
+    const [sh, ...args] = oneShotCommand({ harness: 'codex', tools: 'read' }).argv.slice(0, 4);
+    const r = spawnSync(sh, [...args, 'printf', '%s\\n', 'a b'], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH } });
+    assert.deepEqual(r.stdout.split('\n'), ['a b', '-c', `projects={"${cwd}"={trust_level="untrusted"}}`, '-', '']);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('opencode one-shot argv and permission config per profile: the prompt is stdin', () => {
@@ -215,11 +233,11 @@ test('exitText names the signal of a child that a signal ended', () => {
 
 const ARGV = ['codex', 'exec', '-'];
 
-test('dockerRunArgs: a fresh task container, provider env and auth by name, auth files read-only', () => {
+test('dockerRunArgs: a fresh container, provider env and auth by name, auth files read-only', () => {
   const build = dockerRunArgs({ image: 'img', uid: 1000, gid: 1001, envNames: ['OPENAI_API_KEY'], authMounts: ['/h/auth.json:/home/dev/.codex/auth.json'] });
   const args = build({ name: 'n', checkout: '/c', mounts: ['/d:/diff:ro'], argv: ARGV, env: { OPENCODE_CONFIG_CONTENT: '{}' } });
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'n']);
-  for (const e of ['E2E_VERIFY=1', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH', 'OPENAI_API_KEY',
+  for (const e of ['CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY',
     'OPENCODE_CONFIG_CONTENT={}']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   for (const v of ['/c:/workspace', '/d:/diff:ro', '/h/auth.json:/home/dev/.codex/auth.json:ro']) assert.equal(args[args.indexOf(v) - 1], '-v', v);
   assert.deepEqual(args.slice(-4), ['img', ...ARGV]);
@@ -233,4 +251,16 @@ test('dockerRunArgs: the host ids for the dev remap, no AGENT_TOOLSTACK_ONLY, en
   for (const e of ['HOST_UID=1002', 'HOST_GID=1003']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
   assert.ok(!args.join(' ').includes('AGENT_TOOLSTACK_ONLY'));
   assert.ok(!args.includes('--entrypoint'));
+});
+
+// An image built by the Dev Container CLI has no WORKDIR, and every prompt speaks of the current directory.
+test('dockerRunArgs: every call starts in the mounted checkout, read-only or with extra mounts', () => {
+  const build = dockerRunArgs({ image: 'img', uid: 1000, gid: 1000 });
+  for (const call of [{ readOnly: true }, { mounts: ['/d:/diff:ro'] }, {}]) {
+    const args = build({ name: 'n', checkout: '/c', argv: ARGV, ...call });
+    const at = args.indexOf('-w');
+    assert.equal(args[at + 1], '/workspace', JSON.stringify(call));
+    assert.ok(at > 0 && at < args.indexOf('img'), 'a docker flag, before the image');
+    assert.ok(args.includes(`/c:/workspace${call.readOnly ? ':ro' : ''}`));
+  }
 });

@@ -1,0 +1,353 @@
+diff --git a/.adw/project.json b/.adw/project.json
+index cc1c2c2..04a58b0 100644
+--- a/.adw/project.json
++++ b/.adw/project.json
+@@ -18,5 +18,8 @@
+       "dir": ".tickets/issues",
+       "metadataFile": ".tickets/metadata.json"
+     }
++  },
++  "agentDev": {
++    "discardPlan": true
+   }
+ }
+diff --git a/docs/screenshots/1_faelligkeitsdatum_fuer_todos/01-list-with-due-dates.png b/docs/screenshots/1_faelligkeitsdatum_fuer_todos/01-list-with-due-dates.png
+new file mode 100644
+index 0000000..fd1505a
+Binary files /dev/null and b/docs/screenshots/1_faelligkeitsdatum_fuer_todos/01-list-with-due-dates.png differ
+diff --git a/docs/screenshots/1_faelligkeitsdatum_fuer_todos/02-overdue-only.png b/docs/screenshots/1_faelligkeitsdatum_fuer_todos/02-overdue-only.png
+new file mode 100644
+index 0000000..4c5f0bf
+Binary files /dev/null and b/docs/screenshots/1_faelligkeitsdatum_fuer_todos/02-overdue-only.png differ
+diff --git a/docs/superpowers/specs/2026-12-29-todo-due-date-design.md b/docs/superpowers/specs/2026-12-29-todo-due-date-design.md
+new file mode 100644
+index 0000000..c6c28fe
+--- /dev/null
++++ b/docs/superpowers/specs/2026-12-29-todo-due-date-design.md
+@@ -0,0 +1,74 @@
++# Design: Fälligkeitsdatum für Todos (Ticket 1)
++
++## Intent
++
++Ticket 1: Todos bekommen ein optionales Fälligkeitsdatum, damit überfällige Todos in der
++JSON-API und in der Liste auf einen Blick sichtbar sind.
++
++## Goals
++
++- Todo-Objekt erhält das Feld `dueDate`: ISO-Kalenderdatum `YYYY-MM-DD` oder `null`.
++- Setzbar beim Anlegen (`POST /todos`) und später änderbar oder entfernbar
++  (`PATCH /todos/:id`, `dueDate: null` entfernt das Datum).
++- Ungültige Daten (falsches Format, z. B. 30. Februar) werfen `ValidationError` und
++  liefern HTTP 400 — bestehende Konvention aus `src/store.mjs`.
++- Überfällig heißt: `done === false` UND `dueDate` gesetzt UND `dueDate` vor heute (UTC).
++  Erledigte Todos und Todos ohne Datum sind nie überfällig.
++- API-Filter: `GET /todos?overdue=true` liefert nur die überfälligen Todos.
++- Die Liste (`/`) zeigt das Datum neben dem Titel; überfällige Todos zusätzlich mit dem
++  Wort „überfällig“. Ein Bedienelement „nur überfällige“ blendet die Liste entsprechend.
++- Ende-zu-Ende wird vom Agenten selbst getestet (laufende App, Playwright, siehe
++  AGENTS.md); kein manuelles Testen durch den User.
++
++## Non-goals
++
++- Keine Uhrzeit, keine pro-Todo-Zeitzone, keine Sortierung nach Fälligkeit, kein
++  Pflichtfeld, keine Erinnerungsfunktion.
++
++## Constraints
++
++- Zero dependencies — nur Node-Builtins.
++- TDD: zuerst fehlschlagender Test in `test/`.
++- `ValidationError` aus `src/store.mjs` mappt auf HTTP 400 (wie bisher).
++- Jedes neue UI-Element trägt ein `data-testid` (`todo-due`, `todo-overdue`,
++  `overdue-only`), bestehende (`todo-list`, `todo-item`, `todo-title`) bleiben.
++- Datumsvergleich als Stringvergleich über UTC-ISO-Daten (`YYYY-MM-DD` ist lexikographisch
++  mit chronologisch vergleichbar); „heute“ ist das UTC-Datum des Servers.
++
++## Approaches
++
++- **A (gewählt):** optionales `dueDate`-Feld plus serverseitiger Filter
++  `?overdue=true`. Rückwärtskompatibel, minimale Änderung, bestehende Todos ohne Datum
++  bleiben gültig.
++- **B (verworfen):** Pflichtfeld für jedes Todo — Breaking Change für die API.
++- **C (verworfen):** Datum plus Uhrzeit — overkill für Todos, komplizierter in Anzeige und
++  Vergleich.
++
++## Design
++
++- `src/store.mjs`
++  - `add({ title, dueDate })`: `dueDate` optional, Default `null`; bei Angabe Validierung
++    über `isValidDueDate` (Regex `^\d{4}-\d{2}-\d{2}$` plus echte Kalendertage inklusive
++    Schaltjahr).
++  - `update(id, patch)`: `'dueDate' in patch` — `null` entfernt das Datum, String wird
++    validiert, alles andere ist `ValidationError`.
++  - Exportierte Hilfsfunktion `isOverdue(todo, todayUtc)` mit der oben definierten Regel.
++- `src/app.mjs`
++  - `POST /todos` und `PATCH /todos/:id` reichen `dueDate` an den Store durch.
++  - `GET /todos?overdue=true` filtert `store.list()` mit `isOverdue(todo, utcToday())`.
++- `public/index.html`
++  - Pro Todo neben `todo-title` ein `todo-due`-Element (z. B. „fällig 15.01.2026“,
++    Anzeigeformat DD.MM.YYYY); bei überfällig zusätzlich ein `todo-overdue`-Element mit
++    dem Wort „überfällig“.
++  - Checkbox „nur überfällige“ (`overdue-only`): blendet bei aktivem Haken nur überfällige
++    Todos ein (clientseitig dieselbe Regel, „heute“ als UTC-Datum im Browser).
++- `test/app.test.mjs`
++  - POST mit gültigem `dueDate`, POST mit ungültigem Format/ungültigem Tag (400),
++    PATCH setzt/ändert/entfernt (`null`), PATCH ungültig (400),
++    `GET /todos?overdue=true` mit dynamisch berechnetem Datum (gestern/übermorgen/erledigt/
++    ohne Datum).
++
++## Architecture decision?
++
++Nein: neues Feld plus Query-Parameter — weder neuer Container noch externes System noch
++neues Modul oder neue Dependency. Kein ADR nötig.
+diff --git a/public/index.html b/public/index.html
+index de8f94a..232e18a 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -3,19 +3,42 @@
+ <head><meta charset="utf-8"><title>demo-todo</title></head>
+ <body>
+   <h1>Todos</h1>
++  <label><input type="checkbox" data-testid="overdue-only"> nur überfällige</label>
+   <ul data-testid="todo-list"></ul>
+   <script type="module">
+     const list = document.querySelector('[data-testid="todo-list"]');
++    const overdueOnly = document.querySelector('[data-testid="overdue-only"]');
+     const todos = await (await fetch('/todos')).json();
+-    for (const todo of todos) {
+-      const li = document.createElement('li');
+-      li.dataset.testid = 'todo-item';
+-      const title = document.createElement('span');
+-      title.dataset.testid = 'todo-title';
+-      title.textContent = todo.title + (todo.done ? ' ✓' : '');
+-      li.append(title);
+-      list.append(li);
++    const todayUtc = new Date().toISOString().slice(0, 10);
++    const isOverdue = (t) => !t.done && t.dueDate !== null && t.dueDate < todayUtc;
++    const fmt = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
++    function render() {
++      list.replaceChildren();
++      for (const todo of todos) {
++        if (overdueOnly.checked && !isOverdue(todo)) continue;
++        const li = document.createElement('li');
++        li.dataset.testid = 'todo-item';
++        const title = document.createElement('span');
++        title.dataset.testid = 'todo-title';
++        title.textContent = todo.title + (todo.done ? ' ✓' : '');
++        li.append(title);
++        if (todo.dueDate !== null) {
++          const due = document.createElement('span');
++          due.dataset.testid = 'todo-due';
++          due.textContent = ` fällig ${fmt(todo.dueDate)}`;
++          li.append(due);
++        }
++        if (isOverdue(todo)) {
++          const overdue = document.createElement('span');
++          overdue.dataset.testid = 'todo-overdue';
++          overdue.textContent = ' überfällig';
++          li.append(overdue);
++        }
++        list.append(li);
++      }
+     }
++    overdueOnly.addEventListener('change', render);
++    render();
+   </script>
+ </body>
+ </html>
+diff --git a/src/app.mjs b/src/app.mjs
+index 9db56cc..f11e852 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -1,5 +1,5 @@
+ import { readFile } from 'node:fs/promises';
+-import { createStore, ValidationError } from './store.mjs';
++import { createStore, isOverdue, utcToday, ValidationError } from './store.mjs';
+ 
+ // Returns a request handler for node:http.
+ export function createApp(store = createStore()) {
+@@ -15,7 +15,10 @@ export function createApp(store = createStore()) {
+         return res.end(await readFile(new URL('../public/index.html', import.meta.url)));
+       }
+       if (url.pathname === '/health') return send(200, { ok: true });
+-      if (url.pathname === '/todos' && req.method === 'GET') return send(200, store.list());
++      if (url.pathname === '/todos' && req.method === 'GET') {
++        const todos = store.list();
++        return send(200, url.searchParams.get('overdue') === 'true' ? todos.filter((t) => isOverdue(t, utcToday())) : todos);
++      }
+       if (url.pathname === '/todos' && req.method === 'POST') {
+         return send(201, store.add(await readJson(req)));
+       }
+diff --git a/src/store.mjs b/src/store.mjs
+index 3caed3c..207f4a3 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -9,11 +9,14 @@ export function createStore() {
+     get(id) {
+       return todos.get(id);
+     },
+-    add({ title }) {
++    add({ title, dueDate = null }) {
+       if (typeof title !== 'string' || title.trim() === '') {
+         throw new ValidationError('title is required');
+       }
+-      const todo = { id: nextId++, title: title.trim(), done: false };
++      if (dueDate !== null && !isValidDueDate(dueDate)) {
++        throw new ValidationError('dueDate must be a valid YYYY-MM-DD calendar date or null');
++      }
++      const todo = { id: nextId++, title: title.trim(), done: false, dueDate };
+       todos.set(todo.id, todo);
+       return todo;
+     },
+@@ -30,6 +33,12 @@ export function createStore() {
+         if (typeof patch.done !== 'boolean') throw new ValidationError('done must be a boolean');
+         todo.done = patch.done;
+       }
++      if ('dueDate' in patch) {
++        if (patch.dueDate !== null && !isValidDueDate(patch.dueDate)) {
++          throw new ValidationError('dueDate must be a valid YYYY-MM-DD calendar date or null');
++        }
++        todo.dueDate = patch.dueDate;
++      }
+       return todo;
+     },
+     remove(id) {
+@@ -39,3 +48,26 @@ export function createStore() {
+ }
+ 
+ export class ValidationError extends Error {}
++
++const DUE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
++
++export function isValidDueDate(value) {
++  if (typeof value !== 'string') return false;
++  const m = DUE_DATE_RE.exec(value);
++  if (!m) return false;
++  const year = Number(m[1]);
++  const month = Number(m[2]);
++  const day = Number(m[3]);
++  if (month < 1 || month > 12 || day < 1) return false;
++  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
++  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
++  return day <= daysInMonth;
++}
++
++export function isOverdue(todo, todayUtc) {
++  return todo.done === false && todo.dueDate !== null && todo.dueDate < todayUtc;
++}
++
++export function utcToday() {
++  return new Date().toISOString().slice(0, 10);
++}
+diff --git a/test/app.test.mjs b/test/app.test.mjs
+index 2ce65b0..5786c71 100644
+--- a/test/app.test.mjs
++++ b/test/app.test.mjs
+@@ -25,7 +25,7 @@ test('creates and lists todos', () =>
+     const created = await fetch(`${base}/todos`, json('POST', { title: 'Milch kaufen' }));
+     assert.equal(created.status, 201);
+     const list = await (await fetch(`${base}/todos`)).json();
+-    assert.deepEqual(list, [{ id: 1, title: 'Milch kaufen', done: false }]);
++    assert.deepEqual(list, [{ id: 1, title: 'Milch kaufen', done: false, dueDate: null }]);
+   }));
+ 
+ test('rejects an empty title', () =>
+@@ -41,9 +41,49 @@ test('marks a todo done', () =>
+     assert.equal((await res.json()).done, true);
+   }));
+ 
++test('creates a todo with dueDate and rejects invalid dates with 400', () =>
++  withServer(async (base) => {
++    const ok = await fetch(`${base}/todos`, json('POST', { title: 'A', dueDate: '2026-01-15' }));
++    assert.equal(ok.status, 201);
++    assert.equal((await ok.json()).dueDate, '2026-01-15');
++    for (const dueDate of ['15.01.2026', '2026-02-30']) {
++      const res = await fetch(`${base}/todos`, json('POST', { title: 'A', dueDate }));
++      assert.equal(res.status, 400);
++    }
++  }));
++
++test('patch can set, change and clear dueDate', () =>
++  withServer(async (base) => {
++    await fetch(`${base}/todos`, json('POST', { title: 'A' }));
++    const set = await fetch(`${base}/todos/1`, json('PATCH', { dueDate: '2026-01-15' }));
++    assert.equal((await set.json()).dueDate, '2026-01-15');
++    const cleared = await fetch(`${base}/todos/1`, json('PATCH', { dueDate: null }));
++    assert.equal((await cleared.json()).dueDate, null);
++    const bad = await fetch(`${base}/todos/1`, json('PATCH', { dueDate: '30.02.2026' }));
++    assert.equal(bad.status, 400);
++  }));
++
++test('GET /todos?overdue=true returns only overdue todos', () =>
++  withServer(async (base) => {
++    const iso = (offsetDays) => new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
++    const yesterday = iso(-1);
++    const tomorrow = iso(1);
++    await fetch(`${base}/todos`, json('POST', { title: 'overdue', dueDate: yesterday }));
++    await fetch(`${base}/todos`, json('POST', { title: 'done-overdue', dueDate: yesterday }));
++    await fetch(`${base}/todos`, json('POST', { title: 'future', dueDate: tomorrow }));
++    await fetch(`${base}/todos`, json('POST', { title: 'no-date' }));
++    await fetch(`${base}/todos/2`, json('PATCH', { done: true }));
++    const res = await fetch(`${base}/todos?overdue=true`);
++    assert.deepEqual((await res.json()).map((t) => t.title), ['overdue']);
++    const all = await (await fetch(`${base}/todos?overdue=false`)).json();
++    assert.equal(all.length, 4);
++  }));
++
+ test('serves the list page', () =>
+   withServer(async (base) => {
+     const res = await fetch(`${base}/`);
+     assert.equal(res.status, 200);
+-    assert.match(await res.text(), /data-testid="todo-list"/);
++    const html = await res.text();
++    assert.match(html, /data-testid="todo-list"/);
++    assert.match(html, /data-testid="overdue-only"/);
+   }));
+diff --git a/test/store.test.mjs b/test/store.test.mjs
+new file mode 100644
+index 0000000..d1eac24
+--- /dev/null
++++ b/test/store.test.mjs
+@@ -0,0 +1,43 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { createStore, isValidDueDate, isOverdue, ValidationError } from '../src/store.mjs';
++
++test('add stores dueDate, defaults to null', () => {
++  const store = createStore();
++  assert.equal(store.add({ title: 'A', dueDate: '2026-01-15' }).dueDate, '2026-01-15');
++  assert.equal(store.add({ title: 'B' }).dueDate, null);
++});
++
++test('add rejects invalid dueDate', () => {
++  const store = createStore();
++  for (const dueDate of ['15.01.2026', '2026-13-01', '2026-02-30', '2026-02-29', '2026-1-1', 123]) {
++    assert.throws(() => store.add({ title: 'A', dueDate }), ValidationError);
++  }
++  assert.equal(store.add({ title: 'A', dueDate: '2028-02-29' }).dueDate, '2028-02-29');
++});
++
++test('update sets, changes and clears dueDate; invalid patch throws and changes nothing', () => {
++  const store = createStore();
++  const t = store.add({ title: 'A' });
++  assert.equal(store.update(t.id, { dueDate: '2026-01-15' }).dueDate, '2026-01-15');
++  assert.equal(store.update(t.id, { dueDate: '2026-01-20' }).dueDate, '2026-01-20');
++  assert.equal(store.update(t.id, { dueDate: null }).dueDate, null);
++  assert.throws(() => store.update(t.id, { dueDate: '30.02.2026' }), ValidationError);
++  assert.equal(store.get(t.id).dueDate, null);
++});
++
++test('isOverdue: only not-done todos with a past dueDate', () => {
++  const today = '2026-12-29';
++  assert.equal(isOverdue({ done: false, dueDate: '2026-12-28' }, today), true);
++  assert.equal(isOverdue({ done: false, dueDate: '2026-12-29' }, today), false);
++  assert.equal(isOverdue({ done: false, dueDate: '2026-12-30' }, today), false);
++  assert.equal(isOverdue({ done: true, dueDate: '2026-12-28' }, today), false);
++  assert.equal(isOverdue({ done: false, dueDate: null }, today), false);
++});
++
++test('isValidDueDate checks real calendar dates incl. leap years', () => {
++  assert.equal(isValidDueDate('2028-02-29'), true);
++  assert.equal(isValidDueDate('2026-02-29'), false);
++  assert.equal(isValidDueDate('2026-04-31'), false);
++  assert.equal(isValidDueDate('2026-04-30'), true);
++});

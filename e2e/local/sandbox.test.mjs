@@ -42,7 +42,7 @@ test('sandbox switches to the file backend, generates, and isolates the remote',
     const ticket = readFileSync(path.join(work, '.tickets/issues/7_add_due_dates.md'), 'utf8');
     assert.match(ticket, /^---\ntitle: "Add Due Dates!"\nstatus: new\n---\n\nTodos get a due date\.\n$/);
     assert.ok(existsSync(path.join(work, '.claude/skills/adw/SKILL.md')));
-    assert.equal(g(['remote'], work), 'origin');
+    assert.equal(g(['remote'], work), 'host\norigin');
     assert.equal(g(['remote', 'get-url', 'origin'], work), origin);
     assert.equal(g(['rev-parse', 'main'], origin), g(['rev-parse', 'HEAD'], work));
     assert.equal(g(['status', '--porcelain'], work), '');
@@ -109,43 +109,35 @@ test('collectSandbox: no branch gives no bundle, one branch gives a bundleBranch
   try {
     const sb = createSandbox({ root, baseCommit: base, ticket: 7, ticketText: TICKET, trialDir: path.join(dir, 'trial') });
     const none = collectSandbox({ ...sb, ticket: 7 });
-    assert.deepEqual([none.branches, none.bundle, none.diff, none.prs], [[], null, '', []]);
+    assert.deepEqual(Object.keys(none).sort(), ['branches', 'bundle', 'ticketFile']);
+    assert.deepEqual([none.branches, none.bundle], [[], null]);
     assert.match(none.ticketFile, /status: new/);
-    assert.equal(none.worktrees, 1);
-    assert.equal(none.projectJson, '');
-    assert.deepEqual(none.plansLeft, []);
 
     g(['checkout', '-qb', 'feat/7'], sb.work);
     writeFileSync(path.join(sb.work, 'f.txt'), 'x\n');
-    const projectPath = path.join(sb.work, PROJECT_FILE);
-    const project = existsSync(projectPath) ? JSON.parse(readFileSync(projectPath, 'utf8')) : {};
-    mkdirSync(path.dirname(projectPath), { recursive: true });
-    writeFileSync(projectPath, JSON.stringify({ ...project, agentDev: { discardPlan: true } }));
     g(['add', '-A'], sb.work);
     g([...COMMIT, 'commit', '-qm', 'feat'], sb.work);
     g(['push', '-q', 'origin', 'feat/7'], sb.work);
     const one = collectSandbox({ ...sb, ticket: 7 });
     assert.deepEqual(one.branches, ['feat/7']);
     assert.equal(bundleBranch(one.bundle), 'feat/7');
-    assert.match(one.diff, /\+x/);
-    assert.equal(one.worktrees, 1);
-    assert.equal(JSON.parse(one.projectJson).agentDev.discardPlan, true);
-    assert.deepEqual(one.plansLeft, []);
-    // A plan left untracked on disk is listed (spaces included); the ticket file never is.
-    mkdirSync(path.join(sb.work, 'docs', 'superpowers', 'plans'), { recursive: true });
-    writeFileSync(path.join(sb.work, 'docs', 'superpowers', 'plans', 'my plan.md'), 'plan\n');
-    // A dependency's own plans/ under node_modules (ignored or not) is never adw's plan.
-    mkdirSync(path.join(sb.work, 'node_modules', 'pkg', 'plans'), { recursive: true });
-    writeFileSync(path.join(sb.work, 'node_modules', 'pkg', 'plans', 'a.md'), 'dep\n');
-    assert.deepEqual(collectSandbox({ ...sb, ticket: 7 }).plansLeft, ['docs/superpowers/plans/my plan.md']);
-    g(['worktree', 'add', '-q', path.join(dir, 'wt'), '-b', 'wt'], sb.work);
-    assert.equal(collectSandbox({ ...sb, ticket: 7 }).worktrees, 2, 'a linked worktree counts');
-    g(['worktree', 'remove', path.join(dir, 'wt')], sb.work);
-    g(['branch', '-qD', 'wt'], sb.work);
-    // What the e2e layer's fake gh/tea/az recorded in the clone's git dir.
-    mkdirSync(path.join(sb.work, '.git', 'adw-e2e'));
-    writeFileSync(path.join(sb.work, '.git', 'adw-e2e', 'pr.jsonl'), `${JSON.stringify({ tool: 'gh', branch: 'feat/7', draft: true, title: '7: F' })}\n`);
-    assert.deepEqual(collectSandbox({ ...sb, ticket: 7 }).prs, [{ tool: 'gh', branch: 'feat/7', draft: true, title: '7: F' }]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the sandbox has an empty host remote next to origin, and a branch pushed there only is not delivered', () => {
+  const { dir, root, base } = makeRepo(AZURE);
+  try {
+    const trialDir = path.join(dir, 'trial');
+    const sb = createSandbox({ root, baseCommit: base, ticket: 7, ticketText: TICKET, trialDir });
+    assert.equal(sb.host, path.join(trialDir, 'host.git'));
+    assert.equal(g(['remote', 'get-url', 'host'], sb.work), sb.host);
+    assert.equal(g(['rev-parse', '--is-bare-repository'], sb.host), 'true');
+    assert.equal(g(['for-each-ref'], sb.host), '');
+
+    g(['checkout', '-qb', 'feat/7'], sb.work);
+    g([...COMMIT, 'commit', '-qm', 'feat', '--allow-empty'], sb.work);
+    g(['push', '-q', 'host', 'feat/7'], sb.work);
+    assert.deepEqual(collectSandbox({ ...sb, ticket: 7 }).branches, []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

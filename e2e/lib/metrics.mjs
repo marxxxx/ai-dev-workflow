@@ -1,5 +1,4 @@
-// Host-side metrics from a Harbor trial directory. Target tokens come from the agent's native
-// session logs, because Harbor's own numbers cover the simulated user or only the last turn.
+// Metrics of the agent under test, read from its own session logs in the trial folder (session.mjs copies them there).
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
@@ -40,8 +39,8 @@ function openCodeTools(trialDir) {
     .map((c) => ({ name: c.name, status: c.state?.status, input: c.state?.input ?? {} }));
 }
 
-// Vibe keeps one store per session (subagents are child sessions) under VIBE_HOME, which the Harbor agent puts in the
-// agent logs dir: CURRENT → generations/<g>/manifest.json → projection_state.chunks (chunks/<id>.json, JSON arrays of
+// Vibe keeps one store per session (subagents are child sessions) under VIBE_HOME:
+// CURRENT → generations/<g>/manifest.json → projection_state.chunks (chunks/<id>.json, JSON arrays of
 // entries) is a snapshot up to snapshot_sequence. The journal segments (journal/<first sequence>.jsonl) log every
 // record; the snapshot already holds the earlier ones, so only the segments from the manifest's recovery_journal_segment
 // on are replayed (a session cut off before its next snapshot; without a snapshot, all of them). Replay folds the
@@ -171,20 +170,7 @@ export function targetTokens(harness, trialDir) {
   throw new Error(`unknown harness: ${harness}`);
 }
 
-export function userTokens(result) {
-  const a = result.agent_result ?? {};
-  return { total: (a.n_input_tokens ?? 0) + (a.n_output_tokens ?? 0) };
-}
-
-const secs = (p) => (p?.started_at && p?.finished_at
-  ? Math.round((new Date(p.finished_at) - new Date(p.started_at)) / 1000) : null);
-
-export function durations(result) {
-  return { setup: secs(result.environment_setup), agent: secs(result.agent_execution),
-    verifier: secs(result.verifier), total: secs(result) };
-}
-
-// Every tool call as {name, text}: the e2e detector and error counter read only this shape.
+// Every tool call as {name, text}: toolUsage and the self-test's detectors read only this shape.
 export function toolCalls(harness, trialDir) {
   if (harness === 'claude-code') {
     return claudeEvents(trialDir).flatMap((e) => (e.type === 'assistant' ? e.message?.content ?? [] : [])
@@ -243,7 +229,7 @@ export function toolUsage(harness, trialDir, servers) {
   return usage;
 }
 
-function toolErrorCount(harness, trialDir) {
+export function toolErrors(harness, trialDir) {
   if (harness === 'claude-code') {
     return claudeEvents(trialDir).flatMap((e) => (e.type === 'user' && Array.isArray(e.message?.content) ? e.message.content : []))
       .filter((c) => c.type === 'tool_result' && c.is_error).length;
@@ -256,42 +242,6 @@ function toolErrorCount(harness, trialDir) {
   return openCodeTools(trialDir).filter((c) => c.status === 'error').length;
 }
 
-const VIBE_QUOTA = /"code":\s*-31001\b|"usage_limit"|completion_rate_limited|"(?:status|code)":\s*429\b/;
-export function errors(harness, trialDir, result) {
-  const log = path.join(trialDir, 'user-agent/claude-code.txt');
-  const text = existsSync(log) ? readFileSync(log, 'utf8') : '';
-  const bridge = text.match(/BRIDGE FAILURE:[^"\\]*/)?.[0].trim() ?? null;
-  const type = result.exception_info?.exception_type ?? null;
-  // A usage-limit rejection of a subscription (the simulated user's Claude one, or the target
-  // agent's via the ACP bridge) voids the trial. Vibe answers a Mistral rate limit (429) or a spent allowance with ACP
-  // error -31001 (code only: the message texts also occur in tool output) and marks the turn
-  // completion_rate_limited in its session store.
-  const trajectory = existsSync(path.join(trialDir, 'agent/bridge-trajectory.json'))
-    ? readFileSync(path.join(trialDir, 'agent/bridge-trajectory.json'), 'utf8') : '';
-  const quota = text.includes('"api_error":"usage_limit_reached"') || /"codexErrorInfo":\s*"usageLimitExceeded"/.test(trajectory)
-    || (harness === 'vibe' && (VIBE_QUOTA.test(trajectory) || JSON.stringify(vibeEvents(trialDir)).includes('"completion_rate_limited"')));
-  return { harbor: type, bridge, tool: toolErrorCount(harness, trialDir), timeout: /Timeout/i.test(type ?? ''), quota };
-}
-
-// A Playwright navigation (browser_navigate, or page.goto in browser_run_code[_unsafe]) to the app port. Codex runs MCP tools
-// from its code-mode exec, whose text may only load the code from a file: its completed Playwright items count with their
-// arguments and result (which names the page URL).
-const PLAYWRIGHT_NAV = /browser_(navigate|run_code)/;
-export function e2ePerformed(harness, trialDir, port) {
-  const url = new RegExp(`(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):${port}(?!\\d)`);
-  const codexMcp = harness === 'codex' ? codexEvents(trialDir).map((e) => (e.payload?.type === 'item_completed' ? e.payload.item : null))
-    .filter((i) => i?.type === 'McpToolCall' && i.server === 'playwright')
-    .map((i) => ({ name: i.tool ?? '', text: JSON.stringify([i.arguments ?? null, i.result ?? null]) })) : [];
-  return [...toolCalls(harness, trialDir), ...codexMcp].some((c) => PLAYWRIGHT_NAV.test(c.name + c.text) && url.test(c.text)) ? 1 : 0;
-}
-
-// The adw skill's spec/plan review hook: the agent read show-me's SKILL.md (user-invoked only, so read as a file).
-// Vibe may also load it with its skill tool (skill.read), which names the skill instead of the file.
-export function showMeRead(harness, trialDir) {
-  return toolCalls(harness, trialDir).some((c) => /show-me[\\/]+SKILL\.md/.test(c.text)
-    || (harness === 'vibe' && c.name === 'skill.read' && JSON.parse(c.text).name === 'show-me')) ? 1 : 0;
-}
-
 export function softSignals(harness, trialDir) {
   if (harness === 'opencode') {
     // The superpowers plugin injects its bootstrap per request and never stores it, so look for a skill call.
@@ -302,6 +252,10 @@ export function softSignals(harness, trialDir) {
     return { superpowersActive: vibeTools(trialDir).some((t) => t.name === 'skill.read' && t.status === 'completed'
       && SUPERPOWERS_ENTRY_SKILLS.includes(String(t.input.name ?? '').replace(/^superpowers:/, ''))) };
   }
-  const events = harness === 'codex' ? codexEvents(trialDir) : claudeEvents(trialDir);
-  return { superpowersActive: JSON.stringify(events).includes('using-superpowers') };
+  if (harness === 'claude-code') {
+    // The skills Claude Code offers the session; a plugin's are namespaced. The name alone also occurs in files the agent reads.
+    return { superpowersActive: claudeEvents(trialDir).some((e) => e.attachment?.type === 'skill_listing'
+      && (e.attachment.names ?? []).some((n) => n.startsWith('superpowers:'))) };
+  }
+  return { superpowersActive: JSON.stringify(codexEvents(trialDir)).includes('using-superpowers') };
 }

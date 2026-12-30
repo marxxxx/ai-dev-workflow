@@ -1,11 +1,12 @@
 // Trial records, run.json, report.md and the baseline compare for local runs (adw e2e).
-// Same record and run shape as the Harbor self-test, so summary, report and compare are shared.
+// The self-test adds its checks to this record, so summary, report and compare are shared.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as metrics from '../lib/metrics.mjs';
 import { ccusageUsage } from '../lib/ccusage.mjs';
+import { redactStrings } from '../lib/secrets.mjs';
 import { emptyOutcome, rewardOf } from '../lib/trial.mjs';
 import { summarizeTrials } from '../lib/summary.mjs';
 import { renderCompare, renderRunReport } from '../lib/report.mjs';
@@ -22,31 +23,24 @@ const roleName = ({ harness, model }) => `${harness}/${model ?? 'default'}`;
 const hashIfAny = (file) => (existsSync(file) ? sha256File(file) : null);
 const writeJson = (file, value) => writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 
-// Unchecked (null) checks count in neither direction; no test command (ownTests null) fails nothing.
-export const localReward = (t) => {
-  const contract = Object.values(t.checks ?? {}).every((v) => v === null || v === 1) ? 1 : 0;
-  return rewardOf({ acceptance: t.acceptance, contract, ownTests: t.ownTests });
+// A run delivers on exactly one branch; anything else is named, for report and terminal.
+const noBranch = (branches) => {
+  if (branches.length === 1) return null;
+  return branches.length ? `the agent pushed ${branches.length} branches: ${branches.join(', ')}` : 'the agent pushed no branch';
 };
 
-// Share of the non-null checks that pass.
-const contractOf = (checks) => {
-  const v = Object.values(checks).filter((x) => x !== null);
-  return v.length ? Number((v.filter((x) => x === 1).length / v.length).toFixed(4)) : null;
-};
-
-export function buildLocalTrialRecord({ id, harness, trialDir, config, criteria, checks, ownTests, conversation, agentSeconds, deps = DEFAULT_DEPS }) {
-  const all = { ...checks, e2e_performed: config.appPort ? deps.e2ePerformed(harness, trialDir, config.appPort) : null };
+export function buildLocalTrialRecord({ id, harness, trialDir, config, criteria, branches, ownTests, conversation, agentSeconds, deps = DEFAULT_DEPS }) {
   const tokens = deps.targetTokens(harness, trialDir);
   const ccusage = deps.ccusageUsage(harness, trialDir, tokens, { version: config.ccusage?.version });
   const record = {
-    id, reward: 0, contract: contractOf(all), checks: all, ownTests, ...emptyOutcome(criteria),
-    durations: { agent: agentSeconds }, tokens, cost: ccusage.cost, ccusage, userTokens: null,
-    errors: { ...deps.errors(harness, trialDir, {}), harbor: null, bridge: conversation.error,
-      timeout: conversation.error === 'agent-timeout', quota: conversation.error === 'quota' },
+    id, reward: 0, ownTests, ...emptyOutcome(criteria),
+    durations: { agent: agentSeconds }, tokens, cost: ccusage.cost, ccusage,
+    errors: { tool: deps.toolErrors(harness, trialDir), bridge: conversation.error,
+      timeout: conversation.error === 'agent-timeout', quota: conversation.error === 'quota', 'no-branch': noBranch(branches) },
     soft: deps.softSignals(harness, trialDir), tools: deps.toolUsage(harness, trialDir, config.mcpServers ?? []),
     humanAsked: conversation.humanAsked, nudged: conversation.nudged ?? 0,
   };
-  return { ...record, reward: localReward(record) };
+  return { ...record, reward: rewardOf(record) };
 }
 
 // `root` is the adw package root. Every role's harness, model and CLI version is part of it, so a
@@ -64,16 +58,17 @@ export function localFingerprint({ root = PACKAGE_ROOT, image, imageId, e2eImage
   };
 }
 
-// A run that asked the human is no baseline: its answers were not yet all stored.
-// `error` is the failure that aborted the run, if any.
-export function writeRun({ runDir, ticket, fingerprint, trials, aborted, error = null }) {
-  const run = {
+// A run that asked the human is no baseline: its answers were not yet all stored. Nor is one with a failed judge.
+// `error` is the failure that aborted the run, if any. `redact` (text → text) goes over every string of the run, which both
+// files and the returned run get: the trials quote CLI output and the judges.
+export function writeRun({ runDir, ticket, fingerprint, trials, aborted, error = null, redact = (text) => text }) {
+  const run = redactStrings({
     schema: 2, local: true, task: `#${ticket}`, harness: fingerprint.roles.agent.harness,
-    ...(aborted ? { aborted } : {}), ...(error ? { error } : {}), comparable: !aborted && trials.every((t) => t.humanAsked === 0),
+    ...(aborted ? { aborted } : {}), ...(error ? { error } : {}), comparable: !aborted && trials.every((t) => t.humanAsked === 0 && !t.judgeFailed),
     humanAsked: trials.reduce((a, t) => a + (t.humanAsked ?? 0), 0), nudged: trials.reduce((a, t) => a + (t.nudged ?? 0), 0), selfJudged: selfJudged(fingerprint.roles),
     fingerprint, calibration: null, config: { model: fingerprint.roles.agent.model ?? 'default' },
     trials, summary: summarizeTrials(trials),
-  };
+  }, redact);
   mkdirSync(runDir, { recursive: true });
   writeJson(path.join(runDir, 'run.json'), run);
   writeFileSync(path.join(runDir, 'report.md'), renderRunReport(run));

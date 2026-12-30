@@ -35,20 +35,20 @@ codex_forwards_key() {
     }' "$out"
 }
 
-# Harbor starts its ACP targets with their own CLAUDE_CONFIG_DIR / CODEX_HOME / VIBE_HOME: --register-only registers there too,
-# and the keys already in that config.toml stay. Not below /tmp: there Codex warns about its helper binaries on stderr,
+# A harness may run with a CLAUDE_CONFIG_DIR / CODEX_HOME / VIBE_HOME of its own: --register-only registers there too, and the keys
+# already in that config.toml stay. Not below /tmp: there Codex warns about its helper binaries on stderr,
 # which codex_forwards_key reads along with the JSON.
 other_dirs="$(mktemp -d -p "$HOME")"
 register_into_other_dirs() {
   mkdir -p "$other_dirs/codex"
-  printf 'model = "harbor"\n' >"$other_dirs/codex/config.toml"
+  printf 'model = "own"\n' >"$other_dirs/codex/config.toml"
   CLAUDE_CONFIG_DIR="$other_dirs/claude" CODEX_HOME="$other_dirs/codex" VIBE_HOME="$other_dirs/vibe" adw-configure --register-only
 }
 other_dirs_registered() (
   export CLAUDE_CONFIG_DIR="$other_dirs/claude" CODEX_HOME="$other_dirs/codex" VIBE_HOME="$other_dirs/vibe"
   claude_lists serena playwright context7 && claude_has_superpowers && codex_forwards_key || return 1
   vibe_lists serena playwright context7 && vibe_has_superpowers_link && vibe_trusts_workspace || return 1
-  grep -q '^model = "harbor"$' "$CODEX_HOME/config.toml" || { cat "$CODEX_HOME/config.toml"; return 1; }
+  grep -q '^model = "own"$' "$CODEX_HOME/config.toml" || { cat "$CODEX_HOME/config.toml"; return 1; }
   codex plugin list --json | node -e '
     const { installed } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
     if (!installed.some(plugin => plugin.pluginId === "superpowers@agent-runtime" && plugin.enabled)) { console.error(installed); process.exit(1); }'
@@ -81,7 +81,7 @@ check "~/.vibe/plugins/superpowers links to /opt/superpowers" vibe_has_superpowe
 check "vibe-acp trusts the workspace and offers superpowers:brainstorming" vibe_trusts_workspace
 check "the CONTEXT7_API_KEY value is in no config" no_secret_in_configs
 check "adw-configure --register-only registers into \$CLAUDE_CONFIG_DIR, \$CODEX_HOME and \$VIBE_HOME" register_into_other_dirs
-check "claude, codex and vibe list the servers and Superpowers in those dirs; Harbor's config.toml keys stay" other_dirs_registered
+check "claude, codex and vibe list the servers and Superpowers in those dirs; the config.toml keys already there stay" other_dirs_registered
 check "a second adw-configure leaves managed.json and the harness configs untouched" second_start_writes_nothing
 
 reportResults

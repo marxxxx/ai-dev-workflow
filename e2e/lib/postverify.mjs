@@ -1,35 +1,25 @@
 // Post-verification of one PR head: fresh checkouts of its bundle on the host, then the E2E verifier and
-// the review judge, each in its own task container, independently of each other. Runs after each trial, and again
-// with `run.mjs verify` and `run.mjs calibrate`.
-import { execFileSync } from 'node:child_process';
+// the review judge, each in its own container, independently of each other. Runs after each trial, and again
+// with the self-test's `verify` and `calibrate`.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { checkoutBundle } from './bundle.mjs';
 import { isInterrupt, isQuota } from './claude.mjs';
+import { settled } from './llm.mjs';
 import { REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS, buildReviewPrompt, runReview } from './review.mjs';
-import { taskDir } from './tasks.mjs';
 import { VERIFIER_ALLOWED_TOOLS, VERIFIER_DENIED_TOOLS, buildVerifierPrompt, runVerifier } from './verifier.mjs';
-
-export const taskImage = (task) => `adw-e2e-${task}`;
-
-// The verifier and the review judge run in the task's own image; the Docker layer cache makes rebuilding cheap.
-export function buildTaskImage({ config, task, exec = (cmd, args) => execFileSync(cmd, args, { stdio: ['ignore', 'ignore', 'inherit'] }) }) {
-  const dir = path.join(taskDir(config, task), 'environment');
-  exec('docker', ['build', '-t', taskImage(task), '-f', path.join(dir, 'Dockerfile'), dir]);
-  return taskImage(task);
-}
 
 // Changes whenever anything that shapes a verdict changes: prompts, tools, models, rubric, criteria.
 export function verifierHash({ config, criteria }) {
   const material = {
     verifierPrompt: buildVerifierPrompt({ criteria }), verifierTools: [VERIFIER_ALLOWED_TOOLS, VERIFIER_DENIED_TOOLS],
     reviewPrompt: buildReviewPrompt({ rubric: config.review.criteria, criteria, spec: '', summary: '', diffPath: '' }),
-    reviewTools: [REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS], reviewRuntime: 'container',
+    reviewTools: [REVIEW_ALLOWED_TOOLS, REVIEW_DENIED_TOOLS], reviewRuntime: 'container', verifierRuntime: 'devcontainer',
     models: { verifier: config.verifier.model, review: config.review.model },
   };
-  // Only a non-default judge harness enters the material, so claude-code judges keep the hash they always had.
+  // Only a non-default judge harness enters the material, so naming the default changes nothing.
   const harness = { verifier: config.verifier.harness ?? 'claude-code', review: config.review.harness ?? 'claude-code' };
   if (Object.values(harness).some((h) => h !== 'claude-code')) material.harness = harness;
   return createHash('sha256').update(JSON.stringify(material)).digest('hex');
@@ -67,13 +57,18 @@ export function createMountPoints(dir, mountPoints) {
 const DEFAULT_DEPS = { checkoutBundle, runVerifier, runReview };
 
 // `onTranscript(kind, text)` receives each judge's raw CLI output ('verifier', 'review'), so its verdict can be traced.
-// `buildArgs` (llm.mjs dockerRunArgs, or adw e2e's judgeArgs) picks the judges' container; by default the task image.
+// `buildArgs` (judges.mjs) makes the docker argv of each judge's container.
 // `skipVerifier` (a reason) leaves acceptance unjudged with that reason as its error; the review still runs.
 // `mountPoints` ({ path, file } relative to /workspace) are created in both checkouts.
-export function postVerify({ config, bundle, criteria, spec, summary, env = {}, image, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
+export async function postVerify({ config, bundle, criteria, spec, summary, env = {}, buildArgs, skipVerifier, mountPoints = [], deps = DEFAULT_DEPS,
   onTranscript = () => {} }) {
   const nulls = Object.fromEntries(Object.keys(config.review.criteria).map((k) => [k, null]));
   const work = mkdtempSync(path.join(tmpdir(), 'adw-postverify-'));
+  const remove = () => {
+    try { rmSync(work, { recursive: true, force: true }); } catch (e) { console.warn(`! could not remove ${work}: ${e.message}`); }
+  };
+  // A Ctrl-C handler exits the process in between.
+  process.on('exit', remove);
   try {
     let verdict; let review;
     try {
@@ -89,11 +84,11 @@ export function postVerify({ config, bundle, criteria, spec, summary, env = {}, 
       const diffPath = path.join(work, 'diff', 'pr.diff');
       writeFileSync(diffPath, diff);
       verdict = skipVerifier ? { criteria: null, error: skipVerifier }
-        : deps.runVerifier({ config, checkout: path.join(work, 'verify'), criteria, env, image, buildArgs,
-          onTranscript: (text) => onTranscript('verifier', text) });
+        : await settled(() => deps.runVerifier({ config, checkout: path.join(work, 'verify'), criteria, env, buildArgs,
+          onTranscript: (text) => onTranscript('verifier', text) }));
       review = isQuota(verdict.error) ? { scores: nulls, reasons: {}, error: verdict.error }
-        : deps.runReview({ config, checkout: path.join(work, 'review'), diffPath, criteria, spec, summary, env, image, buildArgs,
-          onTranscript: (text) => onTranscript('review', text) });
+        : await settled(() => deps.runReview({ config, checkout: path.join(work, 'review'), diffPath, criteria, spec, summary, env, buildArgs,
+          onTranscript: (text) => onTranscript('review', text) }));
     } catch (err) {
       if (isInterrupt(err)) throw err; // Ctrl-C ends the command; it is no verdict
       const error = `checkout: ${err.message}`;
@@ -102,7 +97,8 @@ export function postVerify({ config, bundle, criteria, spec, summary, env = {}, 
     }
     return outcome(criteria, verdict, review);
   } finally {
-    try { rmSync(work, { recursive: true, force: true }); } catch (e) { console.warn(`! could not remove ${work}: ${e.message}`); }
+    process.off('exit', remove);
+    remove();
   }
 }
 

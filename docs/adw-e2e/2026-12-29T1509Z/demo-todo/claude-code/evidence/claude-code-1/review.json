@@ -1,0 +1,19 @@
+{
+  "scores": {
+    "requirements": 5,
+    "scope": 3,
+    "tests": 4,
+    "conventions": 4,
+    "architecture": 4,
+    "codeQuality": 3
+  },
+  "reasons": {
+    "requirements": "The spec and diff cover all seven acceptance criteria, including the UTC rule, the 400 cases and the \"überfällig\" marker, and the spec also fixes the response shape and rules out sorting and times.",
+    "scope": "The change adds a docs/superpowers design file and an unrelated `.adw/project.json` `discardPlan` edit, and it reworks PATCH validation and copy-on-read in the store, which goes beyond the ticket even though the summary justifies it.",
+    "tests": "Store tests cover UTC, done todos, invalid dates, clearing the date and atomic PATCH, and the API tests cover 400 and the filter. There is no HTTP-level PATCH test for dueDate and the UI is only checked by string match. The old list-shape test was updated, not weakened.",
+    "conventions": "The change uses ValidationError mapped to 400, adds no dependencies, and gives new elements data-testid attributes. The long inline array in the store test breaks formatting slightly.",
+    "architecture": "Overdue logic and validation sit in the store, the query parsing sits in the app, and the page reuses the API filter. The `view()` projection fits the existing layering.",
+    "codeQuality": "The code is readable and handles dates correctly, but the date validation has a redundant `Date.parse` check, `render()` has no error handling and can show stale results on fast toggling, a repeated `overdue` param is judged only by its first value, and year 0000 is accepted."
+  },
+  "error": null
+}

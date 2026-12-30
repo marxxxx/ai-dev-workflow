@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { isInterrupt } from './claude.mjs';
 import { loadConfig } from './config.mjs';
 import { buildReviewPrompt, runReview, validateReviewAnswer } from './review.mjs';
-import { oneShotCommand } from './llm.mjs';
+import { dockerRunArgs, oneShotCommand } from './llm.mjs';
 
 const config = loadConfig();
 const rubric = config.review.criteria;
+const inImage = (image) => dockerRunArgs({ image, uid: 1000, gid: 1000 });
 const criteria = [{ id: 'AC1', text: 'A todo can get a due date.' }];
 const input = { criteria, spec: 'SPEC', summary: 'SUM', diffPath: '/tmp/pv/pr.diff' };
 const good = Object.fromEntries(Object.keys(rubric).map((k, i) => [k, { score: (i % 5) + 1, reason: `r-${k}` }]));
@@ -30,16 +31,15 @@ test('answer validation rejects a missing criterion and out-of-range or non-inte
   assert.throws(() => validateReviewAnswer({ ...good, scope: { score: 3.5 } }, rubric), /scope/);
 });
 
-test('runReview runs in a task container: checkout at /workspace, the diff read-only at /diff, auth by name only', () => {
+test('runReview runs in a container: checkout at /workspace, the diff read-only at /diff, auth by name only', () => {
   const calls = [];
   const run = (cmd, args, o) => { calls.push({ cmd, args, ...o }); return args[0] === 'run' ? { status: 0, stdout: JSON.stringify({ result: JSON.stringify(good) }) } : { status: 0 }; };
-  const ok = runReview({ config, checkout: '/tmp/pv/review', ...input, env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-secret' }, image: 'img', name: 'r1', run, uid: 1000, gid: 1001 });
+  const ok = runReview({ config, checkout: '/tmp/pv/review', ...input, env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-secret' }, buildArgs: inImage('img'), name: 'r1', run });
   const seen = calls[0];
   const { args } = seen;
   assert.equal(seen.cmd, 'docker');
   assert.deepEqual(args.slice(0, 5), ['run', '--rm', '-i', '--name', 'r1']);
-  for (const e of ['E2E_VERIFY=1']) assert.equal(args[args.indexOf(e) - 1], '-e', e);
-  for (const k of ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_FORCE_OAUTH']) assert.equal(args[args.indexOf(k) - 1], '-e', `${k} by name`);
+  assert.equal(args[args.indexOf('CLAUDE_CODE_OAUTH_TOKEN') - 1], '-e', 'the token by name');
   assert.ok(!args.some((a) => a.includes('sk-secret')), 'token value on argv');
   assert.equal(seen.env.CLAUDE_CODE_OAUTH_TOKEN, 'sk-secret', 'docker inherits the token through its env');
   assert.equal(args[args.indexOf('/tmp/pv/review:/workspace:ro') - 1], '-v', 'the review checkout is read-only');
@@ -63,7 +63,7 @@ test('runReview runs in a task container: checkout at /workspace, the diff read-
 test('a failed review gives null scores and an error, and the container is still removed', () => {
   const calls = [];
   const run = (cmd, args) => { calls.push(args); return args[0] === 'run' ? { status: 1, stdout: '', stderr: 'boom' } : { status: 0 }; };
-  const bad = runReview({ config, checkout: '/c', ...input, image: 'img', name: 'r2', run, uid: 1, gid: 1 });
+  const bad = runReview({ config, checkout: '/c', ...input, buildArgs: inImage('img'), name: 'r2', run });
   assert.deepEqual(bad.scores, Object.fromEntries(Object.keys(rubric).map((k) => [k, null])));
   assert.match(bad.error, /^review \(claude-code\): exit 1: boom$/);
   assert.deepEqual(calls.at(-1), ['rm', '-f', 'r2']);
@@ -72,14 +72,14 @@ test('a failed review gives null scores and an error, and the container is still
 test('an interrupted review run propagates instead of becoming null scores, and the container is still removed', () => {
   const calls = [];
   const run = (cmd, args) => { calls.push(args); return args[0] === 'run' ? { status: 130 } : { status: 0 }; };
-  assert.throws(() => runReview({ config, checkout: '/c', ...input, image: 'img', name: 'r3', run, uid: 1, gid: 1 }), (e) => isInterrupt(e));
+  assert.throws(() => runReview({ config, checkout: '/c', ...input, buildArgs: inImage('img'), name: 'r3', run }), (e) => isInterrupt(e));
   assert.deepEqual(calls.at(-1), ['rm', '-f', 'r3']);
 });
 
 test('runReview hands the raw transcript to onTranscript', () => {
   const seen = [];
   const stdout = JSON.stringify({ result: JSON.stringify(good) });
-  runReview({ config, checkout: '/c', ...input, image: 'img', name: 'r4', uid: 1, gid: 1, onTranscript: (s) => seen.push(s),
+  runReview({ config, checkout: '/c', ...input, buildArgs: inImage('img'), name: 'r4', onTranscript: (s) => seen.push(s),
     run: (cmd, args) => (args[0] === 'run' ? { status: 0, stdout } : { status: 0 }) });
   assert.deepEqual(seen, [stdout]);
 });

@@ -26,7 +26,7 @@ const LOGS = {
 };
 
 // Env names a harness may log in with; only the agent's own go into its container.
-const AUTH_ENV = {
+export const AUTH_ENV = {
   'claude-code': ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'],
   codex: ['OPENAI_API_KEY'],
   opencode: [],
@@ -38,7 +38,7 @@ export const authEnvNames = (creds, harnesses) => creds.envNames.filter((n) => h
 
 // No config/data dir overrides: adw-configure (the postStartCommand) configures MCP and tools in the default homes.
 // `cli` is the image's own claude/codex (resolved in the container), which the adapters run instead of their bundled ones.
-// The model: claude-agent-acp takes it from ANTHROPIC_MODEL (as Harbor also sets it), else settings.json (writeModelConfig),
+// The model: claude-agent-acp takes it from ANTHROPIC_MODEL, else settings.json (writeModelConfig),
 // codex-acp only from CODEX_CONFIG (it ignores argv), opencode from an OPENCODE_CONFIG file, since the image's
 // wrapper overwrites OPENCODE_CONFIG_CONTENT, vibe-acp from VIBE_ACTIVE_MODEL (ACP's set_config_option would persist it
 // into config.toml). Vibe runs without the Mistral account's connectors (mail, chat, … as tools) and telemetry.
@@ -151,9 +151,9 @@ export function listening(procNetTcp, port) {
 
 // `exec` has spawnSync's signature. Starts the trial's dev container on `work` (devcontainer up: its postStartCommand,
 // adw-configure, has run when it returns), stages the agent's auth and opens the acpx session. `devcontainer` and `tag`
-// are ensureE2eImage's; the override config goes below `containerDir`. `origin` (the sandbox's bare remote) is mounted
-// at its host path: the clone's remote URL then works in the container too.
-export function startSession({ root, work, origin = null, harness, model, project, creds, envNames = [], exec = defaultExec, env = process.env,
+// are ensureE2eImage's; the override config goes below `containerDir`. `origin` and `host` (the sandbox's bare remotes) are
+// mounted at their host paths: the clone's remote URLs then work in the container too.
+export function startSession({ root, work, origin = null, host = null, harness, model, project, creds, envNames = [], exec = defaultExec, env = process.env,
   turnTimeoutSec = 1800, devcontainer, tag, containerDir, warn = (m) => console.warn(m) }) {
   const label = `agent (${harness})`;
   const idLabel = trialIdLabel(project);
@@ -168,6 +168,10 @@ export function startSession({ root, work, origin = null, harness, model, projec
   };
   let containerId = null; let user; let execArgs;
   const inAgent = (argv, opts) => run(execArgs(argv), opts);
+  // Without it acpx starts Claude on the project's settings only: no MCP server or plugin that adw-configure registers
+  // for the user, and the model in the settings.json below is ignored.
+  const acpxEnv = harness === 'claude-code' ? { ACPX_CLAUDE_INCLUDE_USER_SETTINGS: '1' } : {};
+  const acpxArgs = (args, opts) => execArgs(['acpx', ...args], { ...opts, env: acpxEnv });
   const writeIn = (to, input) => writeInContainer({ exec: dexec, containerId, user, to, input });
   const dir = path.join(containerDir, project);
   const teardown = () => removeDevcontainer({ containerId, composeProject: project, idLabel, checkout: work, dir, exec: dexec, warn });
@@ -176,7 +180,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
   const names = [...authEnvNames(creds, [harness]), ...envNames];
   try {
     const c = upDevcontainer({ dir, checkout: work, devcontainer, tag, idLabel, composeProject: project,
-      mounts: origin ? [`source=${origin},target=${origin},type=bind`] : [], env: lenv, exec });
+      mounts: [origin, host].filter(Boolean).map((r) => `source=${r},target=${r},type=bind`), env: lenv, exec });
     ({ containerId } = c);
     user = c.remoteUser;
     execArgs = dockerExecArgs({ containerId, user, workspace: c.remoteWorkspaceFolder, envNames: names });
@@ -197,7 +201,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
     // Only the claude and codex adapters run a CLI of their own; opencode and vibe are their own ACP servers.
     const cli = ['claude-code', 'codex'].includes(harness) ? inAgent(['sh', '-c', `command -v ${CLI[harness]}`]).trim() : null;
     writeFileSync(path.join(work, '.acpxrc.json'), `${JSON.stringify(acpxConfig(acpCommand(harness, model, { cli }), turnTimeoutSec), null, 2)}\n`);
-    inAgent(['acpx', 'sessions', 'ensure']);
+    run(acpxArgs(['sessions', 'ensure']));
   } catch (e) {
     teardown();
     throw e;
@@ -206,7 +210,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
   return {
     // The agent's final message of the turn; acpx's own timeout fires first, ours is the backstop.
     prompt(text) {
-      const r = dexec('docker', execArgs(['acpx', 'prompt', text], { interactive: true }), { input: '', timeout: (turnTimeoutSec + 60) * 1000 });
+      const r = dexec('docker', acpxArgs(['prompt', text], { interactive: true }), { input: '', timeout: (turnTimeoutSec + 60) * 1000 });
       if (r.error?.code === 'ETIMEDOUT') return Promise.reject(new Error(`${label}: timed out after ${turnTimeoutSec} s`));
       if (r.error) return Promise.reject(new Error(`${label}: ${r.error.message}`));
       if (r.status !== 0) {
@@ -222,7 +226,7 @@ export function startSession({ root, work, origin = null, harness, model, projec
       const agentDir = path.join(trialDir, 'agent');
       let scrubbed = null;
       try {
-        dexec('docker', execArgs(['acpx', 'sessions', 'close']));
+        dexec('docker', acpxArgs(['sessions', 'close']));
         if (dexec('docker', execArgs(['test', '-d', from])).status === 0) {
           mkdirSync(path.join(trialDir, to), { recursive: true });
           run(['cp', `${containerId}:${from}/.`, path.join(trialDir, to)]);

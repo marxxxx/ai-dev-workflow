@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { walk } from './fsutil.mjs';
 
-const expand = (p, root) => (p.startsWith('~/') ? path.join(homedir(), p.slice(2)) : path.resolve(root, p));
+// A path of `config.auth`: absolute, below the home directory (~/) or relative to `root`.
+export const authFile = (p, root) => (p.startsWith('~/') ? path.join(homedir(), p.slice(2)) : path.resolve(root, p));
 
 // Every non-empty string leaf of an auth file is a secret except labels under a `type` or `auth_mode` key
 // (e.g. "type":"api" or "type":"oauth"), account identifiers and refresh timestamps; those are not
@@ -20,55 +21,19 @@ export function secretLeaves(value, key = '') {
   return [];
 }
 
-export function stageSecrets({ config, invocationDir }) {
-  const dir = path.join(invocationDir, '.secrets');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const cleanup = () => rmSync(dir, { recursive: true, force: true });
-  try {
-    const env = { CLAUDE_FORCE_OAUTH: '1' };
-    const values = [];
-    const envFile = expand(config.auth.claudeEnvFile, config.root);
-    const fromFile = existsSync(envFile)
-      ? readFileSync(envFile, 'utf8').match(/^(?:export\s+)?CLAUDE_CODE_OAUTH_TOKEN=(.+)$/m)?.[1].trim().replace(/^(["'])(.*)\1$/, '$2')
-      : undefined;
-    const token = fromFile || process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    if (token) { env.CLAUDE_CODE_OAUTH_TOKEN = token; values.push(token); }
-    for (const [key, src, name] of [
-      ['CODEX_AUTH_JSON_PATH', config.auth.codexAuthJson, 'codex-auth.json'],
-      ['OPENCODE_CREDENTIALS_PATH', config.auth.opencodeCredentials, 'opencode-credentials.json'],
-    ]) {
-      const from = expand(src, config.root);
-      if (!existsSync(from)) continue;
-      const to = path.join(dir, name);
-      const text = readFileSync(from, 'utf8');
-      const auth = key === 'OPENCODE_CREDENTIALS_PATH' ? openCodeExport(text, from) : JSON.parse(text);
-      writeFileSync(to, text, { mode: 0o600 });
-      chmodSync(to, 0o600);
-      env[key] = to;
-      values.push(...secretLeaves(auth));
-      // Vibe's trials and its preflight probe use the Mistral API key OpenCode's trials already bill.
-      const mistral = key === 'OPENCODE_CREDENTIALS_PATH' ? mistralKey(auth) : undefined;
-      if (mistral) { env.MISTRAL_API_KEY = mistral; if (!values.includes(mistral)) values.push(mistral); }
-    }
-    return { env, values, cleanup };
-  } catch (e) {
-    cleanup();
-    throw e;
-  }
+// The Claude token of the maintainer's env file, else of `env`.
+export function claudeToken(config, env = process.env) {
+  const file = authFile(config.auth.claudeEnvFile, config.root);
+  const fromFile = existsSync(file)
+    ? readFileSync(file, 'utf8').match(/^(?:export\s+)?CLAUDE_CODE_OAUTH_TOKEN=(.+)$/m)?.[1].trim().replace(/^(["'])(.*)\1$/, '$2')
+    : undefined;
+  return fromFile || env.CLAUDE_CODE_OAUTH_TOKEN;
 }
 
 // The API key of the `mistral` login in an `opencode auth export` (entries { integrationID, value: { type: 'key', key } }).
-function mistralKey(entries) {
+export function mistralKey(entries) {
   const key = entries.find((e) => e?.integrationID === 'mistral' && typeof e.value?.key === 'string' && e.value.key)?.value.key;
   return key || undefined;
-}
-
-// The staged env one Harbor trial gets: the Mistral key only for a vibe trial. Harbor's OpenCode passes a MISTRAL_API_KEY
-// it finds through to its target, which would change how OpenCode's trials log in.
-export function trialEnv(env, harness) {
-  if (harness === 'vibe') return { ...env };
-  const { MISTRAL_API_KEY, ...rest } = env;
-  return rest;
 }
 
 export function scanForSecrets(dir, values) {
@@ -80,9 +45,20 @@ export function scanForSecrets(dir, values) {
 }
 
 export function redactSecrets(text, values) {
+  // CLI output is often JSON, where a quote, backslash or newline in a value is escaped.
+  const forms = values.filter((v) => v.length > 0).flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]);
   // Longest first so a value that contains another is redacted whole.
-  return [...new Set(values.filter((v) => v.length > 0))].sort((a, b) => b.length - a.length)
+  return [...new Set(forms)].sort((a, b) => b.length - a.length)
     .reduce((t, v) => t.replaceAll(v, '***'), text);
+}
+
+// `value` with `redact` applied to every string value, for JSON files: redacting the serialized text could hit a number or
+// the syntax, and leave no valid JSON.
+export function redactStrings(value, redact) {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map((v) => redactStrings(v, redact));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactStrings(v, redact)]));
+  return value;
 }
 
 const DB_FILE = /\.db(-wal|-shm|-journal)?$/;
@@ -128,14 +104,6 @@ export function removeOpenCodeDbCredentials(dir) {
     }
   }
   if (failed.length) throw new Error(failed.join('; '));
-  return found;
-}
-
-// The Vibe adapter writes the Mistral key into <agent logs>/vibe-home/.env, which lies in the bind-mounted logs dir; its
-// teardown removes it, and this removes whatever a failed trial left behind.
-export function removeVibeEnvFiles(dir) {
-  const found = walk(dir).filter((f) => path.basename(f) === '.env' && path.basename(path.dirname(f)) === 'vibe-home');
-  for (const f of found) rmSync(f, { force: true });
   return found;
 }
 

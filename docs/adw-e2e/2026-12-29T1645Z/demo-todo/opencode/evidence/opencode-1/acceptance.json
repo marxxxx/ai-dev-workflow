@@ -1,0 +1,21 @@
+{
+  "criteria": {
+    "AC1": "pass",
+    "AC2": "pass",
+    "AC3": "pass",
+    "AC4": "pass",
+    "AC5": "pass",
+    "AC6": "pass",
+    "AC7": "pass"
+  },
+  "evidence": {
+    "AC1": "POST /todos with {\"title\":\"past\",\"dueDate\":\"2020-01-01\"} returned 201 with dueDate \"2020-01-01\". POST without dueDate returned 201 with dueDate null, so the date is optional. The value is a plain YYYY-MM-DD date with no time.",
+    "AC2": "PATCH /todos/3 with {\"dueDate\":\"2019-05-05\"} returned 200 and the date changed. PATCH with {\"dueDate\":null} returned 200 with dueDate null, so the date was removed. A later PATCH set the date again.",
+    "AC3": "POST with dueDate \"01.02.2025\" returned 400. POST with \"2025-02-30\" returned 400. POST with \"2025-02-30T10:00\" returned 400. POST with the number 20250101 returned 400. PATCH with \"2019-02-29\" returned 400.",
+    "AC4": "Today is 2026-12-29. I created five todos: no due date, due 2020-01-01, due 2099-01-01, due today, and due 2020-01-01 then marked done. GET /todos?overdue=true returned only the past-due not-done todos (ids 2 and 3, after id 3's date was changed to 2019-05-05). It excluded the todo with no date, the todo due today, and the done todo with a past date.",
+    "AC5": "I opened / in the browser after creating the data. The list items showed 'past fällig: 2020-01-01', 'future fällig: 2019-05-05', 'today fällig: 2026-12-29' and 'pastdone ✓ fällig: 2020-01-01'. The todo without a due date showed no date.",
+    "AC6": "In the browser list, only 'past' and 'future' (due 2019-05-05) carried the word 'überfällig'. The no-date, due-today and done-with-past-date todos had no such marker.",
+    "AC7": "The page has a checkbox labelled 'nur überfällige'. I clicked it in the browser. The list then showed only the 'past' and 'future' todos, both overdue, and the other three disappeared."
+  },
+  "error": null
+}
