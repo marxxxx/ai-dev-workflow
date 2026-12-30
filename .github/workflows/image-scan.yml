@@ -97,6 +97,9 @@ jobs:
       # cadence stays with the regular dependency update.
       - name: Check npm and Node advisories
         id: outdated
+        env:
+          # Reads the latest uv release: without a token, runners share GitHub's per-IP rate limit (HTTP 403).
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           status=0
           node docker/tools/inventory.mjs outdated --json > "$RUNNER_TEMP/outdated.json" || status=$?
@@ -157,6 +160,8 @@ jobs:
           node-version: 24.x
       - name: Refresh the core pins
         if: steps.open-pr.outputs.number == ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           node docker/tools/inventory.mjs update --core
           node docker/tools/inventory.mjs check
